@@ -32,6 +32,7 @@ import { ItemFilters, type UseFilter } from "../components/ItemFilters";
 import { ItemForm } from "../components/ItemForm";
 import { ItemTable } from "../components/ItemTable";
 import { ProductLabelsDialog } from "../components/ProductLabelsDialog";
+import { RestoreItemsDialog } from "../components/RestoreItemsDialog";
 import { useAddStockBulk } from "../hooks/useAddStockBulk";
 import { ItemImageSaveError, useCreateItem } from "../hooks/useCreateItem";
 import { useDeleteItem } from "../hooks/useDeleteItem";
@@ -122,6 +123,8 @@ export function ItemsPage() {
   const [editingSheet, setEditingSheet] = useState<TechnicalSheet | null>(null);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
   const [deletingItem, setDeletingItem] = useState<Item | null>(null);
+  // Si la ventana de «Restaurar productos» está abierta
+  const [isRestoreOpen, setIsRestoreOpen] = useState(false);
   // El aviso de que un producto se creó pero su imagen no (la ventana de crear ya se cerró).
   const [imageWarning, setImageWarning] = useState<string | null>(null);
   // El producto del que se están imprimiendo etiquetas (null: la ventana está cerrada)
@@ -373,6 +376,10 @@ export function ItemsPage() {
           >
             Agregar existencias
           </Button>
+          {/* Siempre a la vista: si se eliminan todos los productos, desde aquí se restauran. */}
+          <Button variant="outline" onClick={() => setIsRestoreOpen(true)}>
+            Restaurar productos
+          </Button>
           <Button variant="outline" onClick={handleOpenCreateSheet}>
             Crear ficha técnica
           </Button>
@@ -582,7 +589,7 @@ export function ItemsPage() {
                     todavía se borra de verdad (historia 7d). */}
                 <Text>
                   {deletingItem
-                    ? `¿Seguro que quieres eliminar ${deletingName}? Dejará de aparecer en tus listas, pero los recibos y reportes viejos lo conservan. Por ahora no se puede restaurar.`
+                    ? `¿Seguro que quieres eliminar ${deletingName}? Dejará de aparecer en tus listas, pero los recibos y reportes viejos lo conservan. Podrás restaurarlo desde «Restaurar productos».`
                     : `¿Seguro que quieres eliminar ${deletingName}? Esta acción no se puede deshacer.`}
                 </Text>
                 {deleteErrorMessage && (
@@ -638,6 +645,8 @@ export function ItemsPage() {
           )}
         />
       )}
+
+      {isRestoreOpen && <RestoreItemsDialog onClose={() => setIsRestoreOpen(false)} />}
 
       {labelsItem && (
         <ProductLabelsDialog item={labelsItem} onClose={() => setLabelsItem(null)} />

@@ -353,7 +353,7 @@ async function abrirInactivos(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "Inactivos" }));
 }
 
-it("eliminar un producto con movimientos explica que el historial se conserva y lo saca de la tabla", async () => {
+it("eliminar un producto con movimientos explica que el historial se conserva, dónde se restaura, y lo saca de la tabla", async () => {
   let items = [HARINA];
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
@@ -371,7 +371,7 @@ it("eliminar un producto con movimientos explica que el historial se conserva y 
 
   expect(
     within(dialog).getByText(
-      "¿Seguro que quieres eliminar Harina de trigo? Dejará de aparecer en tus listas, pero los recibos y reportes viejos lo conservan. Por ahora no se puede restaurar.",
+      "¿Seguro que quieres eliminar Harina de trigo? Dejará de aparecer en tus listas, pero los recibos y reportes viejos lo conservan. Podrás restaurarlo desde «Restaurar productos».",
     ),
   ).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: /eliminar/i }));
