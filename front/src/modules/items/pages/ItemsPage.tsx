@@ -391,7 +391,12 @@ export function ItemsPage({ kind = "products" }: Props) {
           >
             Agregar existencias
           </Button>
-          {/* En Insumos todavía no: «Crear insumo» llega con la 3p y «Restaurar insumos» con la 3r. */}
+          {/* «Restaurar insumos» llega con la 3r; las fichas técnicas solo viven en Productos. */}
+          {isSupplies && (
+            <Button colorPalette="brand" onClick={handleOpenCreate}>
+              Crear insumo
+            </Button>
+          )}
           {!isSupplies && (
             <>
               {/* Siempre a la vista: si se eliminan todos los productos, desde aquí se restauran. */}
@@ -496,10 +501,11 @@ export function ItemsPage({ kind = "products" }: Props) {
           <Dialog.Positioner>
             <Dialog.Content>
               <Dialog.Header>
-                <Dialog.Title>Crear producto</Dialog.Title>
+                <Dialog.Title>{isSupplies ? "Crear insumo" : "Crear producto"}</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
                 <ItemForm
+                  kind={kind}
                   onSubmit={handleCreate}
                   onCancel={() => setCreating(false)}
                   isSubmitting={createItem.isPending}

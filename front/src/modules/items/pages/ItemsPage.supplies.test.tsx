@@ -213,3 +213,53 @@ it("sin ningún insumo, Insumos dice que no hay insumos registrados", async () =
     await screen.findByText("No tienes insumos registrados todavía."),
   ).toBeInTheDocument();
 });
+
+// Crear devuelve lo enviado y lo suma a la lista, para que la tabla lo muestre al recargarse.
+function mockCreate(inicial: unknown[]) {
+  const enviado: { body: Record<string, unknown> | null } = { body: null };
+  let items = inicial;
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    http.post(ITEMS_URL, async ({ request }) => {
+      enviado.body = (await request.json()) as Record<string, unknown>;
+      const creado = { ...BASE, id: 99, codigo: "P-99", existencias: "0", ...enviado.body };
+      items = [...items, creado];
+      return HttpResponse.json(creado, { status: 201 });
+    }),
+  );
+  return enviado;
+}
+
+it("Crear insumo abre su ventana con También se vende sin marcar, envía solo la marca de insumo y lo muestra en Insumos", async () => {
+  const enviado = mockCreate([HARINA]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear insumo" }));
+  const dialog = await screen.findByRole("dialog", { name: "Crear insumo" });
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  expect(
+    within(dialog).getByRole("checkbox", { name: "También se vende" }),
+  ).not.toBeChecked();
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Levadura");
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  expect(await screen.findByText("Levadura")).toBeInTheDocument();
+  expect(enviado.body).toMatchObject({ es_insumo: true, se_vende: false });
+});
+
+it("al marcar También se vende, el insumo se crea con las dos marcas", async () => {
+  const enviado = mockCreate([HARINA]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear insumo" }));
+  const dialog = await screen.findByRole("dialog", { name: "Crear insumo" });
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Levadura");
+  await user.click(within(dialog).getByText("También se vende"));
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  expect(await screen.findByText("Levadura")).toBeInTheDocument();
+  expect(enviado.body).toMatchObject({ es_insumo: true, se_vende: true });
+});

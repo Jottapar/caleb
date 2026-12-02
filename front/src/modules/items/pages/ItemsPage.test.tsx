@@ -102,38 +102,42 @@ it("registra un producto y aparece en la lista", async () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("envía se_vende y es_insumo según los checks del formulario", async () => {
-  let enviado: Record<string, unknown> = {};
+it("Crear producto ofrece solo También se usa como insumo y envía las marcas según esa casilla", async () => {
+  const enviados: Record<string, unknown>[] = [];
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
     http.get(ITEMS_URL, () => HttpResponse.json([])),
     http.post(ITEMS_URL, async ({ request }) => {
-      enviado = (await request.json()) as Record<string, unknown>;
+      const enviado = (await request.json()) as Record<string, unknown>;
+      enviados.push(enviado);
       return HttpResponse.json({ ...HARINA, ...enviado }, { status: 201 });
     }),
   );
   const user = userEvent.setup();
 
-  renderPage();
-  await user.click(
-    await screen.findByRole("button", { name: "Crear producto" }),
-  );
-  const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByRole("option", { name: "Sin impuesto" });
-  expect(
-    within(dialog).getByRole("checkbox", { name: "Se vende" }),
-  ).toBeChecked();
-  expect(
-    within(dialog).getByRole("checkbox", { name: "Es insumo" }),
-  ).not.toBeChecked();
-  await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
-  await user.click(within(dialog).getByText("Se vende"));
-  await user.click(within(dialog).getByText("Es insumo"));
-  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+  async function crear(nombre: string, comoInsumo: boolean) {
+    await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: "Sin impuesto" });
+    expect(within(dialog).queryByRole("checkbox", { name: "Se vende" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox", { name: "Es insumo" })).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("checkbox", { name: "También se usa como insumo" }),
+    ).not.toBeChecked();
+    await user.type(within(dialog).getByLabelText(/nombre/i), nombre);
+    if (comoInsumo) {
+      await user.click(within(dialog).getByText("También se usa como insumo"));
+    }
+    await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  }
 
-  await waitFor(() =>
-    expect(enviado).toMatchObject({ se_vende: false, es_insumo: true }),
-  );
+  renderPage();
+  await crear("Pan", false);
+  await crear("Agua", true);
+
+  expect(enviados[0]).toMatchObject({ se_vende: true, es_insumo: false });
+  expect(enviados[1]).toMatchObject({ se_vende: true, es_insumo: true });
 });
 
 it("deja la ventana abierta y muestra el error si crear el producto falla", async () => {
@@ -159,7 +163,6 @@ it("deja la ventana abierta y muestra el error si crear el producto falla", asyn
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
-  await user.click(within(dialog).getByText("Se vende"));
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
   expect(

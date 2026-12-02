@@ -13,6 +13,8 @@ type Props = (
   | { initialValues: Item; onSubmit: (data: ItemUpdate, imagen: PendingImage) => void }
 ) & {
   onCancel?: () => void;
+  // Al crear, la pantalla desde donde se crea: pone su marca y ofrece la otra como casilla.
+  kind?: "products" | "supplies";
   isSubmitting: boolean;
   errorMessage: string | null;
 };
@@ -21,6 +23,7 @@ export function ItemForm({
   initialValues,
   onSubmit,
   onCancel,
+  kind = "products",
   isSubmitting,
   errorMessage,
 }: Props) {
@@ -32,9 +35,10 @@ export function ItemForm({
   const [cantidadInicial, setCantidadInicial] = useState("");
   const [unidad, setUnidad] = useState(initialValues?.unidad ?? "und");
   const [impuestoId, setImpuestoId] = useState(initialValues?.impuesto_id.toString() ?? "");
-  // Al crear, por defecto un producto se vende y no es insumo (igual que los defaults del backend).
-  const [seVende, setSeVende] = useState(initialValues?.se_vende ?? true);
-  const [esInsumo, setEsInsumo] = useState(initialValues?.es_insumo ?? false);
+  // Al crear, el ítem lleva la marca de la pantalla: en Productos se vende, en Insumos es insumo.
+  const creatingSupply = !initialValues && kind === "supplies";
+  const [seVende, setSeVende] = useState(initialValues?.se_vende ?? !creatingSupply);
+  const [esInsumo, setEsInsumo] = useState(initialValues?.es_insumo ?? creatingSupply);
   // La imagen elegida o quitada todavia no se sube: viaja al pulsar Guardar.
   const [pendingImage, setPendingImage] = useState<PendingImage>(null);
 
@@ -143,16 +147,35 @@ export function ItemForm({
       </Field.Root>
 
       <Stack gap="2">
-        <Checkbox.Root checked={seVende} onCheckedChange={(e) => setSeVende(e.checked === true)}>
-          <Checkbox.HiddenInput />
-          <Checkbox.Control />
-          <Checkbox.Label>Se vende</Checkbox.Label>
-        </Checkbox.Root>
-        <Checkbox.Root checked={esInsumo} onCheckedChange={(e) => setEsInsumo(e.checked === true)}>
-          <Checkbox.HiddenInput />
-          <Checkbox.Control />
-          <Checkbox.Label>Es insumo</Checkbox.Label>
-        </Checkbox.Root>
+        {creatingSupply ? (
+          // Ya es insumo por crearse en Insumos: solo se pregunta si además se vende.
+          <Checkbox.Root checked={seVende} onCheckedChange={(e) => setSeVende(e.checked === true)}>
+            <Checkbox.HiddenInput />
+            <Checkbox.Control />
+            <Checkbox.Label>También se vende</Checkbox.Label>
+          </Checkbox.Root>
+        ) : !initialValues ? (
+          // Ya se vende por crearse en Productos: solo se pregunta si además es insumo.
+          <Checkbox.Root checked={esInsumo} onCheckedChange={(e) => setEsInsumo(e.checked === true)}>
+            <Checkbox.HiddenInput />
+            <Checkbox.Control />
+            <Checkbox.Label>También se usa como insumo</Checkbox.Label>
+          </Checkbox.Root>
+        ) : (
+          // Al editar se pueden cambiar las dos marcas.
+          <>
+            <Checkbox.Root checked={seVende} onCheckedChange={(e) => setSeVende(e.checked === true)}>
+              <Checkbox.HiddenInput />
+              <Checkbox.Control />
+              <Checkbox.Label>Se vende</Checkbox.Label>
+            </Checkbox.Root>
+            <Checkbox.Root checked={esInsumo} onCheckedChange={(e) => setEsInsumo(e.checked === true)}>
+              <Checkbox.HiddenInput />
+              <Checkbox.Control />
+              <Checkbox.Label>Es insumo</Checkbox.Label>
+            </Checkbox.Root>
+          </>
+        )}
       </Stack>
 
       <ImageField
