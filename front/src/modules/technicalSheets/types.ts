@@ -15,8 +15,10 @@ export type SheetItemLine = {
   item_id: number;
   codigo: string;
   nombre: string;
-  cantidad: string;
-  costo_unitario: string;
+  cantidad: string; // → "250.0000", en `unidad`
+  unidad: string; // en la que se escribio la cantidad ("g")
+  unidad_insumo: string; // en la que estan el costo y las existencias del insumo ("kg")
+  costo_unitario: string; // el costo del insumo en su unidad
 };
 
 export type SheetServiceLine = {
@@ -31,7 +33,7 @@ export type TechnicalSheetCreate = {
   nombre: string;
   impuesto_id: number;
   precio_venta: string;
-  insumos: { item_id: number; cantidad: string }[];
+  insumos: { item_id: number; cantidad: string; unidad: string }[];
   servicios: { servicio_id: number; cantidad: string }[];
 };
 
@@ -42,4 +44,5 @@ export type Supply = {
   codigo: string;
   nombre: string;
   costo: string;
+  unidad: string; // en la que estan su costo y sus existencias ("kg")
 };

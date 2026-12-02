@@ -6,6 +6,7 @@ from sqlmodel import SQLModel
 class SheetItemLineCreate(SQLModel):
     item_id: int
     cantidad: Decimal
+    unidad: str
 
 
 class SheetServiceLineCreate(SQLModel):
@@ -31,6 +32,8 @@ class SheetItemLineRead(SQLModel):
     codigo: str
     nombre: str
     cantidad: Decimal
+    unidad: str  # en la que se escribio la cantidad
+    unidad_insumo: str  # en la que estan el costo y las existencias del insumo, para convertir
     costo_unitario: Decimal  # el costo actual del insumo, no una copia
 
 

@@ -33,12 +33,15 @@ def _sin_impuesto_id(session) -> int:
     ).one().id
 
 
-def _insumo(session, nombre, costo, es_insumo=True, se_vende=False, empresa_id=None):
+def _insumo(
+    session, nombre, costo, es_insumo=True, se_vende=False, empresa_id=None, unidad="und"
+):
     return items_service.create_item(
         session,
         empresa_id=empresa_id or _empresa(session).id,
         nombre=nombre,
         impuesto_id=_sin_impuesto_id(session),
+        unidad=unidad,
         costo=costo,
         se_vende=se_vende,
         es_insumo=es_insumo,
@@ -70,7 +73,7 @@ def test_create_sheet_returns_201_with_code_and_cost_from_supplies_and_services(
     response = _post(
         logged_in_client,
         session,
-        insumos=[{"item_id": gel.id, "cantidad": "0.1"}],
+        insumos=[{"item_id": gel.id, "cantidad": "0.1", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id, "cantidad": "1"}],
     )
 
@@ -121,7 +124,7 @@ def test_sheet_cost_follows_the_current_cost_of_supplies_and_services(logged_in_
     _post(
         logged_in_client,
         session,
-        insumos=[{"item_id": gel.id, "cantidad": "2"}],
+        insumos=[{"item_id": gel.id, "cantidad": "2", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id, "cantidad": "1"}],
     )
 
@@ -140,7 +143,7 @@ def test_sheet_cost_follows_the_current_cost_of_supplies_and_services(logged_in_
 def test_create_sheet_accepts_supply_that_is_also_sold(logged_in_client, session):
     agua = _insumo(session, "Agua", 800, es_insumo=True, se_vende=True)
 
-    response = _post(logged_in_client, session, insumos=[{"item_id": agua.id, "cantidad": "1"}])
+    response = _post(logged_in_client, session, insumos=[{"item_id": agua.id, "cantidad": "1", "unidad": "und"}])
 
     assert response.status_code == 201
 
@@ -148,7 +151,7 @@ def test_create_sheet_accepts_supply_that_is_also_sold(logged_in_client, session
 def test_create_sheet_rejects_item_that_is_not_a_supply(logged_in_client, session):
     pan = _insumo(session, "Pan", 300, es_insumo=False, se_vende=True)
 
-    response = _post(logged_in_client, session, insumos=[{"item_id": pan.id, "cantidad": "1"}])
+    response = _post(logged_in_client, session, insumos=[{"item_id": pan.id, "cantidad": "1", "unidad": "und"}])
 
     assert response.status_code == 422
     assert response.json()["error"] == "business_error"
@@ -167,7 +170,7 @@ def test_create_sheet_rejects_repeated_supply(logged_in_client, session):
     response = _post(
         logged_in_client,
         session,
-        insumos=[{"item_id": gel.id, "cantidad": "1"}, {"item_id": gel.id, "cantidad": "2"}],
+        insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}, {"item_id": gel.id, "cantidad": "2", "unidad": "und"}],
     )
 
     assert response.status_code == 422
@@ -191,7 +194,7 @@ def test_create_sheet_rejects_repeated_service(logged_in_client, session):
 def test_create_sheet_rejects_zero_quantity_in_supply(logged_in_client, session):
     gel = _insumo(session, "Gel", 1000)
 
-    response = _post(logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "0"}])
+    response = _post(logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "0", "unidad": "und"}])
 
     assert response.status_code == 422
 
@@ -231,7 +234,7 @@ def test_create_sheet_rejects_supply_from_another_company(logged_in_client, sess
         es_insumo=True,
     )
 
-    response = _post(logged_in_client, session, insumos=[{"item_id": ajeno.id, "cantidad": "1"}])
+    response = _post(logged_in_client, session, insumos=[{"item_id": ajeno.id, "cantidad": "1", "unidad": "und"}])
 
     assert response.status_code == 422
 
@@ -252,7 +255,7 @@ def test_create_sheet_rejects_service_from_another_company(logged_in_client, ses
 def test_create_sheet_does_not_touch_supply_stock(logged_in_client, session):
     gel = _insumo(session, "Gel", 1000)
 
-    _post(logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "2"}])
+    _post(logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "2", "unidad": "und"}])
     items = logged_in_client.get("/api/v1/items").json()
 
     assert Decimal(items[0]["existencias"]) == 0
@@ -284,7 +287,7 @@ def test_update_sheet_changes_header_and_replaces_all_lines(logged_in_client, se
     creada = _post(
         logged_in_client,
         session,
-        insumos=[{"item_id": gel.id, "cantidad": "0.1"}],
+        insumos=[{"item_id": gel.id, "cantidad": "0.1", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id, "cantidad": "1"}],
     ).json()
 
@@ -292,7 +295,7 @@ def test_update_sheet_changes_header_and_replaces_all_lines(logged_in_client, se
         logged_in_client,
         session,
         creada["id"],
-        insumos=[{"item_id": cera.id, "cantidad": "2"}],
+        insumos=[{"item_id": cera.id, "cantidad": "2", "unidad": "und"}],
         servicios=[{"servicio_id": lavado.id, "cantidad": "1"}],
     )
 
@@ -314,7 +317,7 @@ def test_update_sheet_can_remove_all_supplies_if_a_service_remains(logged_in_cli
     creada = _post(
         logged_in_client,
         session,
-        insumos=[{"item_id": gel.id, "cantidad": "1"}],
+        insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id}],
     ).json()
 
@@ -340,14 +343,14 @@ def test_update_sheet_rejects_without_any_line_and_keeps_the_old_ones(logged_in_
 def test_update_sheet_rejects_repeated_supply(logged_in_client, session):
     gel = _insumo(session, "Gel", 1000)
     creada = _post(
-        logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "1"}]
+        logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}]
     ).json()
 
     response = _put(
         logged_in_client,
         session,
         creada["id"],
-        insumos=[{"item_id": gel.id, "cantidad": "1"}, {"item_id": gel.id, "cantidad": "2"}],
+        insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}, {"item_id": gel.id, "cantidad": "2", "unidad": "und"}],
     )
 
     assert response.status_code == 422
@@ -411,7 +414,7 @@ def test_delete_sheet_returns_204_and_removes_it_with_its_lines(logged_in_client
     creada = _post(
         logged_in_client,
         session,
-        insumos=[{"item_id": gel.id, "cantidad": "1"}],
+        insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id}],
     ).json()
 
@@ -477,7 +480,7 @@ def _desactivar_item(logged_in_client, item_id):
 
 def test_cannot_deactivate_supply_used_by_an_active_sheet(logged_in_client, session):
     gel = _insumo(session, "Gel", 1000)
-    _post(logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "1"}])
+    _post(logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}])
 
     response = _desactivar_item(logged_in_client, gel.id)
 
@@ -492,7 +495,7 @@ def test_cannot_deactivate_supply_used_by_an_active_sheet(logged_in_client, sess
 
 def test_deactivate_error_names_every_active_sheet_using_the_supply(logged_in_client, session):
     gel = _insumo(session, "Gel", 1000)
-    linea = [{"item_id": gel.id, "cantidad": "1"}]
+    linea = [{"item_id": gel.id, "cantidad": "1", "unidad": "und"}]
     _post(logged_in_client, session, nombre="Corte B", insumos=linea)
     _post(logged_in_client, session, nombre="Corte A", insumos=linea)
 
@@ -505,7 +508,7 @@ def test_deactivate_error_names_every_active_sheet_using_the_supply(logged_in_cl
 def test_can_deactivate_supply_when_its_sheets_are_inactive(logged_in_client, session):
     gel = _insumo(session, "Gel", 1000)
     creada = _post(
-        logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "1"}]
+        logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}]
     ).json()
     logged_in_client.patch(
         f"{URL}/{creada['id']}", json={"activo": False}, headers=_csrf_headers(logged_in_client)
@@ -568,7 +571,7 @@ def test_creating_a_sheet_saves_the_user_as_author_of_the_sheet_and_all_its_line
     creada = _post(
         logged_in_client,
         session,
-        insumos=[{"item_id": gel.id, "cantidad": "0.1"}],
+        insumos=[{"item_id": gel.id, "cantidad": "0.1", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id, "cantidad": "1"}],
     ).json()
 
@@ -590,7 +593,7 @@ def test_editing_a_sheet_saves_the_editor_as_updated_by_and_keeps_the_creator(
     creada = _post(
         logged_in_client,
         session,
-        insumos=[{"item_id": gel.id, "cantidad": "0.1"}],
+        insumos=[{"item_id": gel.id, "cantidad": "0.1", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id, "cantidad": "1"}],
     ).json()
     johan = _user_id(session, EMAIL)
@@ -600,7 +603,7 @@ def test_editing_a_sheet_saves_the_editor_as_updated_by_and_keeps_the_creator(
         logged_in_client,
         session,
         creada["id"],
-        insumos=[{"item_id": cera.id, "cantidad": "2"}],
+        insumos=[{"item_id": cera.id, "cantidad": "2", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id, "cantidad": "1"}],
     )
 
@@ -624,7 +627,7 @@ def test_editing_only_the_lines_of_a_sheet_counts_as_editing_the_sheet(
     creada = _post(
         logged_in_client,
         session,
-        insumos=[{"item_id": gel.id, "cantidad": "0.1"}],
+        insumos=[{"item_id": gel.id, "cantidad": "0.1", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id, "cantidad": "1"}],
     ).json()
     johan = _user_id(session, EMAIL)
@@ -637,7 +640,7 @@ def test_editing_only_the_lines_of_a_sheet_counts_as_editing_the_sheet(
         creada["id"],
         nombre="Corte de pelo para hombre",
         precio_venta="25000",
-        insumos=[{"item_id": cera.id, "cantidad": "2"}],
+        insumos=[{"item_id": cera.id, "cantidad": "2", "unidad": "und"}],
         servicios=[{"servicio_id": corte.id, "cantidad": "1"}],
     )
 
@@ -654,7 +657,7 @@ def test_saving_a_sheet_with_the_same_data_still_counts_as_an_edit(
     gel = _insumo(session, "Gel", 1000)
     corte = _servicio(session)
     lineas = {
-        "insumos": [{"item_id": gel.id, "cantidad": "0.1"}],
+        "insumos": [{"item_id": gel.id, "cantidad": "0.1", "unidad": "und"}],
         "servicios": [{"servicio_id": corte.id, "cantidad": "1"}],
     }
     creada = _post(logged_in_client, session, **lineas).json()
@@ -683,7 +686,7 @@ def test_activating_or_deactivating_a_sheet_counts_as_editing_it(
 ):
     gel = _insumo(session, "Gel", 1000)
     creada = _post(
-        logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "0.1"}]
+        logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "0.1", "unidad": "und"}]
     ).json()
     johan = _user_id(session, EMAIL)
     maria = log_in_as_other_admin(logged_in_client)
@@ -699,3 +702,88 @@ def test_activating_or_deactivating_a_sheet_counts_as_editing_it(
     assert ficha.updated_at > ficha.created_at
     # Activar o desactivar no toca las líneas: siguen como las dejó Johan.
     assert [linea.updated_by_id for linea in insumos] == [johan]
+
+
+# --- Unidad de cada insumo (historia 3l) ---
+
+
+def test_create_sheet_saves_the_unit_of_each_supply_line(logged_in_client, session):
+    harina = _insumo(session, "Harina", 4000, unidad="kg")
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Pan",
+        insumos=[{"item_id": harina.id, "cantidad": "250", "unidad": "g"}],
+    )
+
+    assert response.status_code == 201
+    linea = response.json()["insumos"][0]
+    assert Decimal(linea["cantidad"]) == Decimal("250")
+    assert linea["unidad"] == "g"
+    guardada = session.exec(
+        select(TechnicalSheetItemLine).where(
+            TechnicalSheetItemLine.ficha_tecnica_id == response.json()["id"]
+        )
+    ).one()
+    assert guardada.unidad == "g"
+
+
+def test_create_sheet_rejects_a_supply_line_without_unit(logged_in_client, session):
+    harina = _insumo(session, "Harina", 4000, unidad="kg")
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Pan",
+        insumos=[{"item_id": harina.id, "cantidad": "250"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"error": "validation_error", "message": "Falta el campo «unidad»"}
+    assert session.exec(select(TechnicalSheet).where(TechnicalSheet.nombre == "Pan")).first() is None
+
+
+def test_create_sheet_rejects_a_unit_from_another_family(logged_in_client, session):
+    harina = _insumo(session, "Harina", 4000, unidad="kg")
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Pan",
+        insumos=[{"item_id": harina.id, "cantidad": "1", "unidad": "l"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert "Harina" in response.json()["message"]
+    assert session.exec(select(TechnicalSheet).where(TechnicalSheet.nombre == "Pan")).first() is None
+
+
+def test_sheet_cost_converts_each_supply_quantity_to_its_unit(logged_in_client, session):
+    harina = _insumo(session, "Harina", 4000, unidad="kg")
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Pan",
+        insumos=[{"item_id": harina.id, "cantidad": "250", "unidad": "g"}],
+    )
+
+    assert response.status_code == 201
+    assert response.json()["costo"] == "1000.00"
+
+
+def test_sheet_returns_the_supply_unit_on_each_line(logged_in_client, session):
+    harina = _insumo(session, "Harina", 4000, unidad="kg")
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Pan",
+        insumos=[{"item_id": harina.id, "cantidad": "250", "unidad": "g"}],
+    )
+
+    linea = response.json()["insumos"][0]
+    assert linea["unidad"] == "g"
+    assert linea["unidad_insumo"] == "kg"

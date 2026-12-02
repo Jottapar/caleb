@@ -11,7 +11,8 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 
-import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
+import { formatCop, formatStock, sanitizeDecimal } from "../../../shared/lib/formatters";
+import { convertQuantity, unitSymbol, unitsOfFamily } from "../../../shared/lib/units";
 import { AddServiceDialog, useServices } from "../../services";
 import { useTaxes } from "../../taxes";
 import type { Supply, TechnicalSheet, TechnicalSheetCreate } from "../types";
@@ -22,6 +23,9 @@ type SheetLine = {
   id: number;
   cantidad: string;
 };
+
+// Un insumo ademas guarda la unidad en que se escribio su cantidad ("250" en "g").
+type SupplyLine = SheetLine & { unidad: string };
 
 type Props = {
   supplies: Supply[]; // solo productos activos marcados como insumo
@@ -54,10 +58,14 @@ export function TechnicalSheetForm({
 
   const [supplyId, setSupplyId] = useState(supplies[0]?.id.toString() ?? "");
   const [supplyCantidad, setSupplyCantidad] = useState("");
-  const [supplyLines, setSupplyLines] = useState<SheetLine[]>(
+  // La unidad en que se escribe la cantidad: arranca en la del insumo y solo ofrece su familia
+  const [supplyUnidad, setSupplyUnidad] = useState(supplies[0]?.unidad ?? "");
+  const selectedSupply = supplies.find((supply) => supply.id === Number(supplyId));
+  const [supplyLines, setSupplyLines] = useState<SupplyLine[]>(
     (initialValues?.insumos ?? []).map((l) => ({
       id: l.item_id,
       cantidad: l.cantidad,
+      unidad: l.unidad,
     })),
   );
 
@@ -82,7 +90,9 @@ export function TechnicalSheetForm({
         .map((previa) => ({
           nombre: previa.nombre,
           costo: previa.costo_unitario,
+          unidad: previa.unidad_insumo,
         }))[0];
+    // El costo del insumo esta en su unidad: 250 g de una harina de 4.000 el kg = 0,25 x 4.000
     return supply
       ? [
           {
@@ -90,8 +100,10 @@ export function TechnicalSheetForm({
             tipo: "Insumo",
             id: linea.id,
             nombre: supply.nombre,
-            cantidad: linea.cantidad,
-            costoLinea: Number(supply.costo) * Number(linea.cantidad),
+            cantidad: `${formatStock(linea.cantidad)} ${unitSymbol(linea.unidad)}`,
+            costoLinea:
+              Number(supply.costo) *
+              convertQuantity(Number(linea.cantidad), linea.unidad, supply.unidad),
           },
         ]
       : [];
@@ -131,14 +143,17 @@ export function TechnicalSheetForm({
     // Si el insumo ya estaba, se reemplaza su cantidad: un insumo no se repite en la ficha.
     setSupplyLines((actuales) => [
       ...actuales.filter((linea) => linea.id !== id),
-      { id, cantidad: supplyCantidad },
+      { id, cantidad: supplyCantidad, unidad: supplyUnidad },
     ]);
     setSupplyCantidad("");
   }
 
   function handleRemove(row: { tipo: string; id: number }) {
-    const setLines = row.tipo === "Insumo" ? setSupplyLines : setServiceLines;
-    setLines((actuales) => actuales.filter((linea) => linea.id !== row.id));
+    if (row.tipo === "Insumo") {
+      setSupplyLines((actuales) => actuales.filter((linea) => linea.id !== row.id));
+      return;
+    }
+    setServiceLines((actuales) => actuales.filter((linea) => linea.id !== row.id));
   }
 
   // Un servicio ya estaba en la ficha: se reemplaza su cantidad, como con los insumos (no se repite).
@@ -159,6 +174,7 @@ export function TechnicalSheetForm({
       insumos: supplyLines.map((linea) => ({
         item_id: linea.id,
         cantidad: linea.cantidad,
+        unidad: linea.unidad,
       })),
       servicios: serviceLines.map((linea) => ({
         servicio_id: linea.id,
@@ -219,7 +235,13 @@ export function TechnicalSheetForm({
               <NativeSelect.Root>
                 <NativeSelect.Field
                   value={supplyId}
-                  onChange={(event) => setSupplyId(event.target.value)}
+                  onChange={(event) => {
+                    setSupplyId(event.target.value);
+                    const elegido = supplies.find(
+                      (supply) => supply.id === Number(event.target.value),
+                    );
+                    setSupplyUnidad(elegido?.unidad ?? "");
+                  }}
                 >
                   {supplies.map((supply) => (
                     <option key={supply.id} value={supply.id}>
@@ -238,6 +260,23 @@ export function TechnicalSheetForm({
                   setSupplyCantidad(sanitizeDecimal(event.target.value))
                 }
               />
+            </Field.Root>
+            <Field.Root flex="1" minW="28">
+              <Field.Label>Unidad de insumo</Field.Label>
+              <NativeSelect.Root>
+                <NativeSelect.Field
+                  value={supplyUnidad}
+                  onChange={(event) => setSupplyUnidad(event.target.value)}
+                >
+                  {unitsOfFamily(selectedSupply?.unidad ?? "").map(
+                    ({ abreviatura, simbolo, nombre }) => (
+                      <option key={abreviatura} value={abreviatura}>
+                        {nombre} ({simbolo})
+                      </option>
+                    ),
+                  )}
+                </NativeSelect.Field>
+              </NativeSelect.Root>
             </Field.Root>
             <Button type="button" onClick={handleAddSupply}>
               Agregar insumo

@@ -1100,7 +1100,7 @@ it("crea un servicio desde la ficha, entra a ella y se guarda la ficha con insum
     nombre: "Corte de pelo para hombre",
     precio_venta: "25000",
     impuesto_id: 1,
-    insumos: [{ item_id: 10, cantidad: "2" }],
+    insumos: [{ item_id: 10, cantidad: "2", unidad: "und" }],
     servicios: [{ servicio_id: 1, cantidad: "1" }],
   });
 });
@@ -1113,6 +1113,8 @@ const FICHA_CON_LINEAS = {
       codigo: "P-0011",
       nombre: "Gel",
       cantidad: "2.0000",
+      unidad: "und",
+      unidad_insumo: "und",
       costo_unitario: "500.00",
     },
   ],
@@ -1184,7 +1186,7 @@ it("al guardar la edición de una ficha envía la ficha completa y la tabla se a
     nombre: "Corte clásico",
     precio_venta: "25000.00",
     impuesto_id: 1,
-    insumos: [{ item_id: 11, cantidad: "2.0000" }],
+    insumos: [{ item_id: 11, cantidad: "2.0000", unidad: "und" }],
     servicios: [{ servicio_id: 1, cantidad: "1.0000" }],
   });
 });
@@ -1630,4 +1632,119 @@ it("la tabla muestra los litros con L mayúscula", async () => {
   renderPage();
 
   expect(await screen.findByRole("cell", { name: "2 L" })).toBeInTheDocument();
+});
+
+// --- Unidad de los insumos de una ficha (historia 3l) ---
+
+const HARINA_KG = {
+  ...HARINA,
+  id: 20,
+  codigo: "P-0020",
+  nombre: "Harina en kilos",
+  unidad: "kg",
+  costo: "4000.00",
+  se_vende: false,
+  es_insumo: true,
+};
+
+it("la unidad de un insumo en la ficha ofrece solo las de su familia, con la del insumo por defecto", async () => {
+  mockItems([HARINA_KG]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await within(dialog).findByRole("option", { name: "Harina en kilos" });
+  const unidad = within(dialog).getByRole("combobox", { name: "Unidad de insumo" });
+
+  expect(unidad).toHaveValue("kg");
+  expect(
+    within(unidad).getAllByRole("option").map((option) => option.textContent),
+  ).toEqual(["Miligramo (mg)", "Gramo (g)", "Kilogramo (kg)", "Libra (lb)"]);
+});
+
+it("el costo de la línea de un insumo se calcula con la cantidad convertida", async () => {
+  mockItems([HARINA_KG]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await within(dialog).findByRole("option", { name: "Harina en kilos" });
+  await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "250");
+  await user.selectOptions(
+    within(dialog).getByRole("combobox", { name: "Unidad de insumo" }),
+    "Gramo (g)",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));
+
+  // 250 g de una harina de 4.000 el kg = 1.000
+  expect(within(dialog).getByRole("cell", { name: "250 g" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("cell", { name: /^1\.000\sCOP$/ })).toBeInTheDocument();
+  expect(within(dialog).getByText(/costo de la ficha: 1\.000\sCOP/i)).toBeInTheDocument();
+});
+
+it("al guardar la ficha envía la unidad de cada insumo", async () => {
+  let fichaEnviada: Record<string, unknown> = {};
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([HARINA_KG])),
+    http.post(SHEETS_URL, async ({ request }) => {
+      fichaEnviada = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...FICHA, nombre: "Pan" }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  await user.type(within(dialog).getByLabelText(/^nombre/i), "Pan");
+  await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "250");
+  await user.selectOptions(
+    within(dialog).getByRole("combobox", { name: "Unidad de insumo" }),
+    "Gramo (g)",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));
+  await user.click(within(dialog).getByRole("button", { name: "Crear ficha técnica" }));
+
+  await waitFor(() =>
+    expect(fichaEnviada).toMatchObject({
+      insumos: [{ item_id: 20, cantidad: "250", unidad: "g" }],
+    }),
+  );
+});
+
+it("el drawer de editar una ficha muestra cada insumo con su unidad y su costo convertido, aunque el insumo ya no esté en la lista", async () => {
+  // La harina no viene en GET /items (por ejemplo, la desactivaron): el drawer usa lo que trae la ficha
+  mockItems([]);
+  server.use(
+    http.get(SHEETS_URL, () =>
+      HttpResponse.json([
+        {
+          ...FICHA,
+          nombre: "Pan",
+          insumos: [
+            {
+              item_id: 20,
+              codigo: "P-0020",
+              nombre: "Harina en kilos",
+              cantidad: "250.0000",
+              unidad: "g",
+              unidad_insumo: "kg",
+              costo_unitario: "4000.00",
+            },
+          ],
+        },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const fila = (await screen.findByText("Pan")).closest("tr") as HTMLElement;
+  await user.click(within(fila).getByRole("button", { name: /editar/i }));
+  const drawer = await screen.findByRole("dialog", { name: /editar ficha técnica/i });
+
+  expect(within(drawer).getByRole("cell", { name: "250 g" })).toBeInTheDocument();
+  // 250 g de una harina de 4.000 el kg = 1.000
+  expect(within(drawer).getByRole("cell", { name: /^1\.000\sCOP$/ })).toBeInTheDocument();
 });

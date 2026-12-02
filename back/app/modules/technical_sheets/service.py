@@ -6,6 +6,7 @@ from sqlmodel import Session, select
 from app.core.codes import next_code
 from app.core.errors import BusinessError, NotFoundError
 from app.core.logger import logger
+from app.core.units import convert, same_family
 from app.modules.items.models import Item
 from app.modules.receipts.models import ReceiptSheetLine
 from app.modules.services.models import Service
@@ -51,6 +52,10 @@ def _validate_supplies(
             raise BusinessError(f"Insumo invalido: {linea.item_id}")
         if not item.es_insumo:
             raise BusinessError(f"{item.nombre} no esta marcado como insumo")
+        if not same_family(linea.unidad, item.unidad):
+            raise BusinessError(
+                f"La unidad «{linea.unidad}» no sirve para {item.nombre}, que está en {item.unidad}"
+            )
 
 
 def _validate_services(
@@ -97,6 +102,8 @@ def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
             codigo=item.codigo,
             nombre=item.nombre,
             cantidad=linea.cantidad,
+            unidad=linea.unidad,
+            unidad_insumo=item.unidad,
             costo_unitario=item.costo,
         )
         for linea, item in filas_insumos
@@ -111,10 +118,19 @@ def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
         )
         for linea, service in filas_servicios
     ]
-    costo = sum(
-        (linea.costo_unitario * linea.cantidad for linea in [*insumos, *servicios]),
+    # El costo del insumo esta en su unidad: la cantidad de la linea se convierte a esa unidad
+    # antes de multiplicar (250 g de una harina de $4.000 el kg → 0.25 x 4.000 = $1.000).
+    costo_insumos = sum(
+        (
+            item.costo * convert(linea.cantidad, linea.unidad, item.unidad)
+            for linea, item in filas_insumos
+        ),
         Decimal(0),
     )
+    costo_servicios = sum(
+        (linea.costo_unitario * linea.cantidad for linea in servicios), Decimal(0)
+    )
+    costo = costo_insumos + costo_servicios
     return TechnicalSheetRead(
         **sheet.model_dump(),
         costo=costo.quantize(Decimal("0.01")),
@@ -146,6 +162,7 @@ def _add_lines(
                 ficha_tecnica_id=sheet_id,
                 item_id=linea.item_id,
                 cantidad=linea.cantidad,
+                unidad=linea.unidad,
             )
         )
     for linea in data.servicios:

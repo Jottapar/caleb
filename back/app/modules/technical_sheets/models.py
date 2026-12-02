@@ -29,7 +29,10 @@ class TechnicalSheetItemLine(AuditMixin, table=True):
     empresa_id: int = Field(foreign_key="empresas.id")
     ficha_tecnica_id: int = Field(foreign_key="fichas_tecnicas.id")
     item_id: int = Field(foreign_key="items.id")  # solo items con es_insumo verdadero
+    # La cantidad va en `unidad`, que es de la misma familia que la unidad del insumo
+    # (250 g de una harina que esta en kg). Valores validos: app/core/units.py
     cantidad: Decimal = Field(sa_type=Numeric(14, 4))
+    unidad: str = Field(max_length=20)
 
 
 class TechnicalSheetServiceLine(AuditMixin, table=True):

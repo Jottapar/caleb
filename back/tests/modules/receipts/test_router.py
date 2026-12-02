@@ -545,7 +545,10 @@ def _create_sheet(logged_in_client, session, insumos, **overrides) -> dict:
         "nombre": "Corte completo",
         "impuesto_id": _sin_impuesto_id(session),
         "precio_venta": "25000",
-        "insumos": [{"item_id": item["id"], "cantidad": str(cantidad)} for item, cantidad in insumos],
+        "insumos": [
+            {"item_id": item["id"], "cantidad": str(cantidad), "unidad": item["unidad"]}
+            for item, cantidad in insumos
+        ],
         "servicios": [{"servicio_id": servicio["id"], "cantidad": "1"}],
     }
     body.update(overrides)
@@ -745,16 +748,17 @@ def test_cancel_gives_back_what_was_discounted_even_if_the_sheet_changed_later(
         lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1"}],
     ).json()
     # La ficha se edita despues de la venta: ahora gasta 5 de gel
-    logged_in_client.put(
+    editada = logged_in_client.put(
         f"{SHEETS_URL}/{ficha['id']}",
         json={
             "nombre": ficha["nombre"],
             "impuesto_id": ficha["impuesto_id"],
             "precio_venta": "25000",
-            "insumos": [{"item_id": gel["id"], "cantidad": "5"}],
+            "insumos": [{"item_id": gel["id"], "cantidad": "5", "unidad": "und"}],
         },
         headers=_csrf_headers(logged_in_client),
     )
+    assert editada.status_code == 200
 
     logged_in_client.post(f"{URL}/{recibo['id']}/cancel", headers=_csrf_headers(logged_in_client))
 
