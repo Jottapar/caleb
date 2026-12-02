@@ -1,11 +1,17 @@
 from authx.exceptions import AuthXException
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import router as v1_router
 from app.core.config import settings
 from app.core.errors import AppError
-from app.core.handlers import app_error_handler, authx_error_handler, unexpected_error_handler
+from app.core.handlers import (
+    app_error_handler,
+    authx_error_handler,
+    unexpected_error_handler,
+    validation_error_handler,
+)
 from app.core.logger import logger
 
 app = FastAPI(title="Caleb API", version="0.1.0")
@@ -19,8 +25,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],)
-# Tres handlers: los errores de dominio, los de AuthX, y todo lo demas.
+# Cuatro handlers: los errores de dominio, los de validacion, los de AuthX, y todo lo demas.
 app.add_exception_handler(AppError, app_error_handler)
+app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.add_exception_handler(AuthXException, authx_error_handler)
 app.add_exception_handler(Exception, unexpected_error_handler)
 

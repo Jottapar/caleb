@@ -1,5 +1,6 @@
 from authx.exceptions import AuthXException
 from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.errors import AppError
@@ -12,6 +13,26 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
         content={"error": exc.code, "message": exc.message},
+    )
+
+
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Traduce los errores de validacion de FastAPI (un campo que falta o llega con otro tipo)
+    al formato {"error", "message"} de la API, en español, y los deja en el log.
+
+    Se reporta solo el primer error: el front muestra un mensaje, no una lista.
+    """
+    error = exc.errors()[0]
+    # loc es la ruta del campo: ("body", "insumos", 0, "unidad") → se nombra el ultimo texto
+    campo = next((parte for parte in reversed(error["loc"]) if isinstance(parte, str)), "")
+    if error["type"] == "missing":
+        message = f"Falta el campo «{campo}»"
+    else:
+        message = f"El campo «{campo}» no es válido"
+    logger.warning(f"VALIDATION_ERROR | {error['loc']} {error['type']} | {request.method} {request.url}")
+    return JSONResponse(
+        status_code=422,
+        content={"error": "validation_error", "message": message},
     )
 
 
