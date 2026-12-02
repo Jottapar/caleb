@@ -2,9 +2,11 @@ import { Box, Button, Dialog, HStack, Portal, Slider, Text } from "@chakra-ui/re
 import { useState } from "react";
 import Cropper, { type Area } from "react-easy-crop";
 
-import { cropImage } from "../../../shared/lib/cropImage";
+import { cropImage } from "../../lib/cropImage";
 
 type Props = {
+  // El título del diálogo: «Recortar logo», «Recortar imagen».
+  title: string;
   // El archivo original que eligió el usuario: de él salen el nombre y el tipo del recorte.
   file: File;
   // Dirección temporal del navegador (blob:...) de ese mismo archivo, para mostrarlo.
@@ -15,7 +17,11 @@ type Props = {
   onCancel: () => void;
 };
 
-export function LogoCropDialog({ file, imageSrc, onConfirm, onCancel }: Props) {
+/**
+ * Recorte cuadrado (1:1) de una imagen antes de subirla: el logo de la empresa, la imagen de un
+ * producto. El marco queda fijo y lo que se mueve es la imagen (reglas en "02. Reglas del Negocio").
+ */
+export function ImageCropDialog({ title, file, imageSrc, onConfirm, onCancel }: Props) {
   // El Cropper es "controlado": no guarda por sí mismo dónde está la imagen ni cuánto zoom
   // tiene, así que ese estado lo llevamos aquí. `crop` es el desplazamiento de la imagen
   // → { x: 0, y: 0 } es centrada; `zoom` → 1 es la imagen entera.
@@ -52,7 +58,7 @@ export function LogoCropDialog({ file, imageSrc, onConfirm, onCancel }: Props) {
   }
 
   return (
-    // Portal: el diálogo se pinta fuera del <form> de la empresa. Así, sus botones no pueden
+    // Portal: el diálogo se pinta fuera del <form> que lo abre. Así, sus botones no pueden
     // enviar ese formulario por accidente.
     <Portal>
       <Dialog.Root open onOpenChange={(details) => !details.open && onCancel()}>
@@ -60,7 +66,7 @@ export function LogoCropDialog({ file, imageSrc, onConfirm, onCancel }: Props) {
         <Dialog.Positioner>
           <Dialog.Content>
             <Dialog.Header>
-              <Dialog.Title>Recortar logo</Dialog.Title>
+              <Dialog.Title>{title}</Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
               {/* El Cropper se estira para llenar a su contenedor: necesita uno con alto propio. */}

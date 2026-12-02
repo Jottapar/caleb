@@ -1,10 +1,10 @@
-import { Button, Field, Image, Input, Stack, Text } from "@chakra-ui/react";
-import { useEffect, useRef, useState } from "react";
+import { Button, Field, Input, Stack, Text } from "@chakra-ui/react";
+import { useState } from "react";
 
 import { CompanyLogo } from "../../../shared/components/ui/CompanyLogo";
+import { ImageField, type PendingImage } from "../../../shared/components/ui/ImageField";
 import { FORMATO_CORREO, SOLO_DIGITOS } from "../../../shared/lib/validators";
 import type { Company } from "../types";
-import { LogoCropDialog } from "./LogoCropDialog";
 
 type FormErrors = {
   nit?: string;
@@ -28,20 +28,6 @@ function validate(nit: string, telefono: string, email: string) {
   return errors;
 }
 
-// Las mismas reglas del backend (es quien manda), para avisar antes de enviar. Los pixeles solo
-// los revisa el backend: leerlos aqui exigiria decodificar la imagen.
-const TIPOS_LOGO = ["image/png", "image/jpeg", "image/webp"];
-
-const PESO_MAXIMO_LOGO = 5 * 1024 * 1024; // bytes
-
-// Solo el formato del archivo original: el peso se revisa después, sobre el logo ya recortado.
-function validateLogo(file: File): string | null {
-  if (!TIPOS_LOGO.includes(file.type)) {
-    return "El logo debe ser una imagen PNG, JPG o WebP";
-  }
-  return null;
-}
-
 type Props = {
   initialValues: Company;
   // El logo que la empresa tiene hoy ('' si no tiene). Viene de /auth/me, no de /company.
@@ -50,7 +36,7 @@ type Props = {
   // aviso (exito o error) del intento anterior.
   onSubmitAttempt: () => void;
   // `onSaved` hay que llamarlo cuando el guardado termino bien: reinicia lo que se hizo con el logo.
-  onSubmit: (data: Company, logo: File | "remove" | null, onSaved: () => void) => void;
+  onSubmit: (data: Company, logo: PendingImage, onSaved: () => void) => void;
   isSubmitting: boolean;
   errorMessage: string | null;
 };
@@ -64,99 +50,16 @@ export function CompanyForm({ initialValues, currentLogoVersion, onSubmitAttempt
   const [telefono, setTelefono] = useState(initialValues.telefono);
   const [email, setEmail] = useState(initialValues.email);
   const [errors, setErrors] = useState<FormErrors>({});
-  // El logo elegido todavia no se sube: viaja al pulsar Guardar. `previewUrl` es una direccion
-  // temporal del navegador para ver la imagen elegida; se crea al elegir el archivo (no en el
-  // render) y se libera en el efecto de abajo.
-  const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
-  const [logoError, setLogoError] = useState<string | null>(null);
-  // La imagen original que el usuario está recortando y su dirección temporal; null si no hay
-  // recorte abierto.
-  const [cropTarget, setCropTarget] = useState<{ file: File; src: string } | null>(null);
-  // "Quitar logo" solo lo marca; el borrado ocurre al pulsar Guardar, como el resto de los cambios.
-  const [logoRemoved, setLogoRemoved] = useState(false);
-  const logoInputRef = useRef<HTMLInputElement>(null);
-
-  // La direccion temporal retiene la imagen en memoria hasta que se libera. Este efecto la libera
-  // cada vez que cambia (se elige otro archivo o se limpia) y al salir de la pantalla.
-  useEffect(() => {
-    return () => {
-      if (logoPreviewUrl) {
-        URL.revokeObjectURL(logoPreviewUrl);
-      }
-    };
-  }, [logoPreviewUrl]);
-
-  // Igual que con la vista previa: la dirección temporal de la imagen que se está recortando se
-  // libera cuando el recorte se cierra y también si el usuario sale de la pantalla con él abierto.
-  useEffect(() => {
-    return () => {
-      if (cropTarget) {
-        URL.revokeObjectURL(cropTarget.src);
-      }
-    };
-  }, [cropTarget]);
+  // El logo elegido o quitado todavia no se sube: viaja al pulsar Guardar.
+  const [pendingLogo, setPendingLogo] = useState<PendingImage>(null);
+  // Cambiarla vuelve a montar el campo del logo, limpio, y libera su vista previa.
+  const [logoFieldKey, setLogoFieldKey] = useState(0);
 
   // Tras guardar, el logo elegido o quitado ya es el actual: se limpia lo pendiente para que
   // el siguiente Guardar no lo vuelva a enviar (ni a borrar otro que se subio mientras tanto).
   function resetLogo() {
-    setLogoFile(null);
-    setLogoPreviewUrl(null);
-    setLogoRemoved(false);
-    if (logoInputRef.current) {
-      logoInputRef.current.value = "";
-    }
-  }
-
-  function handleLogoChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null;
-    const error = file ? validateLogo(file) : null;
-    setLogoError(error);
-    if (error) {
-      // Un archivo rechazado no se queda elegido, y el campo se vacia para que no siga mostrando
-      // el nombre de un archivo que no vale. Un logo que ya se habia recortado y confirmado no se
-      // toca: solo lo reemplaza otro cuyo recorte se confirme.
-      event.target.value = "";
-      return;
-    }
-    // El archivo elegido todavía no es el logo: primero se recorta. Guardar nunca envía la imagen
-    // original sin recortar, porque el logo pendiente solo cambia al confirmar el recorte.
-    setCropTarget(file ? { file, src: URL.createObjectURL(file) } : null);
-  }
-
-  // Cierra el recorte. La dirección temporal de la imagen original la libera el efecto de abajo.
-  function closeCrop() {
-    setCropTarget(null);
-  }
-
-  // Igual que un archivo rechazado: no se queda elegido y el campo se vacía para que no siga
-  // mostrando el nombre de un archivo que no se va a usar.
-  function clearLogoInput() {
-    if (logoInputRef.current) {
-      logoInputRef.current.value = "";
-    }
-  }
-
-  function handleCropCancel() {
-    closeCrop();
-    clearLogoInput();
-  }
-
-  // Recibe el logo ya recortado. Cierra el recorte y, si el recorte no pesa de más, lo deja como
-  // el logo pendiente, con su vista previa.
-  function handleCropConfirm(cropped: File) {
-    closeCrop();
-    if (cropped.size > PESO_MAXIMO_LOGO) {
-      setLogoError("El logo no puede pesar más de 5 MB");
-      clearLogoInput();
-      return;
-    }
-    setLogoFile(cropped);
-    setLogoPreviewUrl(URL.createObjectURL(cropped));
-    // El logo ya quedó elegido (recortado, con su vista previa). Se vacía el campo del archivo
-    // original: si siguiera ahí, el navegador no avisaría al elegir ese mismo archivo otra vez
-    // y el usuario no podría volver a recortarlo.
-    clearLogoInput();
+    setPendingLogo(null);
+    setLogoFieldKey((key) => key + 1);
   }
 
   function handleSubmit(event: React.FormEvent) {
@@ -183,7 +86,7 @@ export function CompanyForm({ initialValues, currentLogoVersion, onSubmitAttempt
     if (Object.keys(nuevosErrores).length > 0) {
       return;
     }
-    onSubmit(data, logoFile ?? (logoRemoved ? "remove" : null), resetLogo);
+    onSubmit(data, pendingLogo, resetLogo);
   }
 
   return (
@@ -221,36 +124,20 @@ export function CompanyForm({ initialValues, currentLogoVersion, onSubmitAttempt
         <Field.ErrorText>{errors.email}</Field.ErrorText>
       </Field.Root>
 
-      <Field.Root invalid={Boolean(logoError)}>
-        <Field.Label>Logo</Field.Label>
-        <Input
-          ref={logoInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          onChange={handleLogoChange}
-        />
-        <Field.HelperText>PNG, JPG o WebP, de hasta 5 MB.</Field.HelperText>
-        <Field.ErrorText>{logoError}</Field.ErrorText>
-      </Field.Root>
-      {!logoPreviewUrl && currentLogoVersion && !logoRemoved && (
-        <Stack alignSelf="start" gap="2">
-          <CompanyLogo version={currentLogoVersion} maxH="32" />
-          <Button type="button" variant="outline" size="sm" onClick={() => setLogoRemoved(true)}>
-            Quitar logo
-          </Button>
-        </Stack>
-      )}
-      {currentLogoVersion && logoRemoved && !logoPreviewUrl && (
-        <Stack alignSelf="start" gap="2">
-          <Text color="fg.muted">El logo se quitará al guardar.</Text>
-          <Button type="button" variant="outline" size="sm" onClick={() => setLogoRemoved(false)}>
-            Deshacer
-          </Button>
-        </Stack>
-      )}
-      {logoPreviewUrl && (
-        <Image src={logoPreviewUrl} alt="Vista previa del logo" maxH="32" alignSelf="start" />
-      )}
+      <ImageField
+        key={logoFieldKey}
+        texts={{
+          label: "Logo",
+          typeError: "El logo debe ser una imagen PNG, JPG o WebP",
+          sizeError: "El logo no puede pesar más de 5 MB",
+          remove: "Quitar logo",
+          removedNote: "El logo se quitará al guardar.",
+          previewAlt: "Vista previa del logo",
+          cropTitle: "Recortar logo",
+        }}
+        current={currentLogoVersion ? <CompanyLogo version={currentLogoVersion} maxH="32" /> : null}
+        onChange={setPendingLogo}
+      />
 
       {errorMessage && <Text color="fg.error">{errorMessage}</Text>}
 
@@ -258,14 +145,6 @@ export function CompanyForm({ initialValues, currentLogoVersion, onSubmitAttempt
         Guardar
       </Button>
 
-      {cropTarget && (
-        <LogoCropDialog
-          file={cropTarget.file}
-          imageSrc={cropTarget.src}
-          onConfirm={handleCropConfirm}
-          onCancel={handleCropCancel}
-        />
-      )}
     </Stack>
   );
 }
