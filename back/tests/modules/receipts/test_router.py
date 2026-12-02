@@ -1175,3 +1175,42 @@ def test_receipt_rejects_sheet_when_converted_supply_stock_is_not_enough(logged_
     # 21 panes de 250 g piden 5,25 kg y solo hay 5 kg
     assert response.status_code == 422
     assert _existencias(logged_in_client, harina["id"]) == Decimal("5")
+
+
+# --- Productos eliminados (historia 3h) ---
+
+
+def _delete_item(logged_in_client, item_id):
+    return logged_in_client.delete(f"{ITEMS_URL}/{item_id}", headers=_csrf_headers(logged_in_client))
+
+
+def test_receipt_rejects_a_deleted_item(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session)
+    _delete_item(logged_in_client, item["id"])
+
+    response = _post_receipt(
+        logged_in_client, cliente_id, lineas=[{"item_id": item["id"], "cantidad": "1"}]
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"] == "not_found"
+
+
+def test_receipt_of_a_deleted_item_still_shows_its_name_and_data(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session, cantidad_inicial="10")
+    recibo = _post_receipt(
+        logged_in_client, cliente_id, lineas=[{"item_id": item["id"], "cantidad": "2"}]
+    ).json()
+    _delete_item(logged_in_client, item["id"])
+
+    detalle = logged_in_client.get(f"{URL}/{recibo['id']}").json()
+    en_lista = next(r for r in logged_in_client.get(URL).json() if r["id"] == recibo["id"])
+
+    for vista in (detalle, en_lista):
+        linea = vista["lineas"][0]
+        assert linea["item_id"] == item["id"]
+        assert linea["descripcion"] == "Pan"
+        assert linea["precio_unitario"] == "5000.00"
+        assert linea["total_linea"] == "10000.00"

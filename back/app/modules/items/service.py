@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 from app.core.codes import next_code
 from app.core.errors import BusinessError, NotFoundError
 from app.core.images import TIPO_POR_EXTENSION, delete_unused_file, prepare_image, slug
+from app.core.mixins import utc_now
 from app.core.storage import Storage
 from app.core.units import UNITS
 from app.modules.companies.models import Company
@@ -52,18 +53,29 @@ def _validate_code(
         raise BusinessError(f"Ya existe un producto con el codigo {codigo}")
 
 
-def _validate_not_used_by_active_sheets(session: Session, item: Item) -> None:
-    """Un insumo que una ficha tecnica activa necesita no se puede desactivar."""
-    nombres = session.exec(
+def _names_of_sheets_using(session: Session, item: Item, solo_activas: bool) -> list[str]:
+    """Los nombres (ordenados) de las fichas tecnicas que llevan este insumo.
+
+    `solo_activas` en True cuenta solo las activas (lo que bloquea desactivar); en False, todas
+    (lo que bloquea eliminar: las fichas todavia no tienen borrado logico, historia 7d).
+    """
+    consulta = (
         select(TechnicalSheet.nombre)
         .join(TechnicalSheetItemLine, TechnicalSheetItemLine.ficha_tecnica_id == TechnicalSheet.id)
         .where(
             TechnicalSheetItemLine.item_id == item.id,
             TechnicalSheet.empresa_id == item.empresa_id,
-            TechnicalSheet.activo,
         )
         .order_by(TechnicalSheet.nombre)
-    ).all()
+    )
+    if solo_activas:
+        consulta = consulta.where(TechnicalSheet.activo)
+    return list(session.exec(consulta).all())
+
+
+def _validate_not_used_by_active_sheets(session: Session, item: Item) -> None:
+    """Un insumo que una ficha tecnica activa necesita no se puede desactivar."""
+    nombres = _names_of_sheets_using(session, item, solo_activas=True)
     if not nombres:
         return
     if len(nombres) == 1:
@@ -77,6 +89,22 @@ def _validate_not_used_by_active_sheets(session: Session, item: Item) -> None:
     )
 
 
+def _validate_not_used_by_any_sheet(session: Session, item: Item) -> None:
+    """Un insumo que una ficha tecnica usa, activa o inactiva, no se puede eliminar."""
+    nombres = _names_of_sheets_using(session, item, solo_activas=False)
+    if not nombres:
+        return
+    if len(nombres) == 1:
+        raise BusinessError(
+            f"No se puede eliminar {item.nombre} porque la ficha técnica "
+            f"{nombres[0]} lo está utilizando"
+        )
+    raise BusinessError(
+        f"No se puede eliminar {item.nombre} porque las fichas técnicas "
+        f"{', '.join(nombres)} lo están utilizando"
+    )
+
+
 def get_stock(session: Session, item_id: int) -> Decimal:
     signo = case((InventoryMovement.tipo == "salida", -1), else_=1)
     total = session.exec(
@@ -87,19 +115,10 @@ def get_stock(session: Session, item_id: int) -> Decimal:
     return total if total is not None else Decimal(0)
 
 
-def has_movements(session: Session, item_id: int) -> bool:
-    """True si el producto ya tiene al menos un movimiento de inventario."""
-    primero = session.exec(
-        select(InventoryMovement.id).where(InventoryMovement.item_id == item_id).limit(1)
-    ).first()
-    return primero is not None
-
-
 def _with_stock(session: Session, item: Item) -> ItemRead:
     return ItemRead(
         **item.model_dump(),
         existencias=get_stock(session, item.id),
-        tiene_movimientos=has_movements(session, item.id),
     )
 
 
@@ -157,14 +176,22 @@ def create_item(
     return _with_stock(session, item)
 
 
+def active_items():
+    """El `select` de productos que NO estan eliminados. Es el unico filtro de borrado logico:
+    listar, buscar por id, vender en un recibo y agregar un insumo a una ficha parten de aqui, asi
+    ninguna consulta se acuerda del filtro a mano. El historial (recibos, fichas ya guardadas) no
+    lo usa: sigue viendo todo."""
+    return select(Item).where(Item.deleted_at.is_(None))
+
+
 def list_items(session: Session, empresa_id: int) -> list[ItemRead]:
-    items = session.exec(select(Item).where(Item.empresa_id == empresa_id)).all()
+    items = session.exec(active_items().where(Item.empresa_id == empresa_id)).all()
     return [_with_stock(session, item) for item in items]
 
 
 def get_by_id(session: Session, item_id: int, empresa_id: int) -> Item:
     item = session.exec(
-        select(Item).where(Item.id == item_id, Item.empresa_id == empresa_id)
+        active_items().where(Item.id == item_id, Item.empresa_id == empresa_id)
     ).first()
     if not item:
         raise NotFoundError("Producto", item_id)
@@ -252,10 +279,11 @@ def add_stock_bulk(
 
 def delete_item(session: Session, item_id: int, empresa_id: int) -> None:
     item = get_by_id(session, item_id, empresa_id)
-    if has_movements(session, item_id):
-        raise BusinessError("No se puede eliminar un producto que ya tiene movimientos de inventario")
-
-    session.delete(item)
+    _validate_not_used_by_any_sheet(session, item)
+    # Borrado logico: la fila se queda (los recibos y los movimientos la siguen apuntando) y solo se
+    # marca la fecha. El autor lo llena la auditoria.
+    item.deleted_at = utc_now()
+    session.add(item)
     session.commit()
 
 

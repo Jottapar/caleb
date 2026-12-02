@@ -479,27 +479,6 @@ def test_delete_item_from_other_company_returns_404(logged_in_client, session):
     assert response.status_code == 404
 
 
-def test_delete_item_with_movements_rejects_deletion(logged_in_client, session):
-    created = logged_in_client.post(
-        URL,
-        json={
-            "nombre": "Harina",
-            "impuesto_id": _sin_impuesto_id(session),
-            "cantidad_inicial": "5",
-        },
-        headers=_csrf_headers(logged_in_client),
-    ).json()
-
-    response = logged_in_client.delete(
-        f"{URL}/{created['id']}", headers=_csrf_headers(logged_in_client)
-    )
-
-    assert response.status_code == 422
-    assert response.json()["error"] == "business_error"
-    nombres = [item["nombre"] for item in logged_in_client.get(URL).json()]
-    assert "Harina" in nombres
-
-
 def test_update_item_can_deactivate(logged_in_client, session):
     created = logged_in_client.post(
         URL,
@@ -702,37 +681,6 @@ def test_create_item_code_ignores_codes_written_by_hand(logged_in_client, sessio
     ).json()
 
     assert nuevo["codigo"] == "P-0001"
-
-
-def test_item_reports_whether_it_has_movements(logged_in_client, session):
-    impuesto_id = _sin_impuesto_id(session)
-    headers = _csrf_headers(logged_in_client)
-    sin = logged_in_client.post(
-        URL, json={"nombre": "Sin stock", "impuesto_id": impuesto_id}, headers=headers
-    ).json()
-    con = logged_in_client.post(
-        URL,
-        json={"nombre": "Con stock", "impuesto_id": impuesto_id, "cantidad_inicial": "5"},
-        headers=headers,
-    ).json()
-
-    assert sin["tiene_movimientos"] is False
-    assert con["tiene_movimientos"] is True
-    listados = {i["nombre"]: i["tiene_movimientos"] for i in logged_in_client.get(URL).json()}
-    assert listados == {"Sin stock": False, "Con stock": True}
-
-
-def test_item_gets_movements_after_adding_stock(logged_in_client, session):
-    headers = _csrf_headers(logged_in_client)
-    creado = logged_in_client.post(
-        URL, json={"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)}, headers=headers
-    ).json()
-
-    actualizado = logged_in_client.post(
-        f"{URL}/{creado['id']}/stock-movements", json={"cantidad": "3"}, headers=headers
-    ).json()
-
-    assert actualizado["tiene_movimientos"] is True
 
 
 def _create_item(logged_in_client, session, **overrides) -> dict:

@@ -7,6 +7,7 @@ from app.core.codes import next_code
 from app.core.errors import BusinessError, NotFoundError
 from app.core.logger import logger
 from app.core.units import convert, same_family
+from app.modules.items import service as items_service
 from app.modules.items.models import Item
 from app.modules.receipts.models import ReceiptSheetLine
 from app.modules.services.models import Service
@@ -44,9 +45,12 @@ def _validate_supplies(
     for linea in insumos:
         if linea.cantidad <= 0:
             raise BusinessError("La cantidad de cada insumo debe ser mayor a cero")
-        # Filtrar por empresa hace que un item de otra empresa se trate como inexistente
+        # Filtrar por empresa hace que un item de otra empresa se trate como inexistente, y
+        # active_items() hace lo mismo con uno eliminado
         item = session.exec(
-            select(Item).where(Item.id == linea.item_id, Item.empresa_id == empresa_id)
+            items_service.active_items().where(
+                Item.id == linea.item_id, Item.empresa_id == empresa_id
+            )
         ).first()
         if not item:
             raise BusinessError(f"Insumo invalido: {linea.item_id}")

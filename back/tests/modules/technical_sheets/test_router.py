@@ -787,3 +787,67 @@ def test_sheet_returns_the_supply_unit_on_each_line(logged_in_client, session):
     linea = response.json()["insumos"][0]
     assert linea["unidad"] == "g"
     assert linea["unidad_insumo"] == "kg"
+
+
+# --- Productos eliminados (historia 3h) ---
+
+
+def test_create_sheet_rejects_a_deleted_supply(logged_in_client, session):
+    gel = _insumo(session, "Gel", 1000)
+    logged_in_client.delete(f"/api/v1/items/{gel.id}", headers=_csrf_headers(logged_in_client))
+
+    response = _post(
+        logged_in_client,
+        session,
+        insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert response.json()["message"] == f"Insumo invalido: {gel.id}"
+
+
+def test_delete_supply_used_by_a_sheet_is_rejected_naming_the_sheet(logged_in_client, session):
+    gel = _insumo(session, "Gel", 1000)
+    _post(
+        logged_in_client,
+        session,
+        nombre="Corte de pelo para hombre",
+        insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}],
+    )
+
+    response = logged_in_client.delete(
+        f"/api/v1/items/{gel.id}", headers=_csrf_headers(logged_in_client)
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert response.json()["message"] == (
+        "No se puede eliminar Gel porque la ficha técnica "
+        "Corte de pelo para hombre lo está utilizando"
+    )
+    # El producto sigue en la lista
+    ids = [i["id"] for i in logged_in_client.get("/api/v1/items").json()]
+    assert gel.id in ids
+
+
+def test_delete_supply_used_by_an_inactive_sheet_is_also_rejected_naming_every_sheet(
+    logged_in_client, session
+):
+    gel = _insumo(session, "Gel", 1000)
+    linea = [{"item_id": gel.id, "cantidad": "1", "unidad": "und"}]
+    activa = _post(logged_in_client, session, nombre="Corte clásico", insumos=linea).json()
+    inactiva = _post(logged_in_client, session, nombre="Barba", insumos=linea).json()
+    logged_in_client.patch(
+        f"{URL}/{inactiva['id']}", json={"activo": False}, headers=_csrf_headers(logged_in_client)
+    )
+
+    response = logged_in_client.delete(
+        f"/api/v1/items/{gel.id}", headers=_csrf_headers(logged_in_client)
+    )
+
+    assert activa["activo"] is True
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "No se puede eliminar Gel porque las fichas técnicas Barba, Corte clásico lo están utilizando"
+    )

@@ -54,5 +54,3 @@ class ItemRead(SQLModel):
     # version en la URL de la miniatura, para que el navegador no muestre la vieja guardada en cache.
     imagen_ruta: str
     existencias: Decimal
-    # Calculado: si ya tiene entradas o salidas de inventario. Un producto con movimientos no se elimina.
-    tiene_movimientos: bool

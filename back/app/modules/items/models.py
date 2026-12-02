@@ -27,6 +27,10 @@ class Item(AuditMixin, table=True):
     # Ruta de la imagen dentro del bucket de R2 del entorno ('' si no tiene). La imagen no se guarda aqui.
     imagen_ruta: str = Field(max_length=200, default="")
     activo: bool = Field(default=True)
+    # Borrado logico (historia 3h): vacios mientras el producto no este eliminado. `deleted_by_id` lo
+    # llena solo la auditoria (core/audit.py). Son las unicas columnas que admiten vacio en el proyecto.
+    deleted_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
+    deleted_by_id: int | None = Field(default=None, foreign_key="usuarios.id")
 
 
 class InventoryMovement(AuditMixin, table=True):

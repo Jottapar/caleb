@@ -56,8 +56,9 @@ def _validate_condicion(condicion: str, fecha_vencimiento: date | None) -> None:
 
 
 def _get_item_for_line(session: Session, item_id: int, empresa_id: int) -> Item:
+    # active_items(): un producto eliminado se trata como inexistente en un recibo nuevo
     item = session.exec(
-        select(Item).where(Item.id == item_id, Item.empresa_id == empresa_id)
+        items_service.active_items().where(Item.id == item_id, Item.empresa_id == empresa_id)
     ).first()
     if not item:
         raise NotFoundError("Producto", item_id)
