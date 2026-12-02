@@ -1114,3 +1114,64 @@ def test_create_receipt_accepts_a_restored_client(logged_in_client, session):
     )
 
     assert response.status_code == 201
+
+
+# --- Unidad de los insumos de una ficha (historia 3l) ---
+
+
+def _harina_en_kg(logged_in_client, session, cantidad_inicial) -> dict:
+    return _create_item(
+        logged_in_client,
+        session,
+        nombre="Harina",
+        unidad="kg",
+        costo="4000",
+        se_vende=False,
+        es_insumo=True,
+        cantidad_inicial=cantidad_inicial,
+    )
+
+
+def _ficha_pan_con_250_g(logged_in_client, session, harina) -> dict:
+    return logged_in_client.post(
+        SHEETS_URL,
+        json={
+            "nombre": "Pan",
+            "impuesto_id": _sin_impuesto_id(session),
+            "precio_venta": "1000",
+            "insumos": [{"item_id": harina["id"], "cantidad": "250", "unidad": "g"}],
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()
+
+
+def test_receipt_discounts_sheet_supplies_converted_to_their_unit(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    harina = _harina_en_kg(logged_in_client, session, cantidad_inicial="10")
+    ficha = _ficha_pan_con_250_g(logged_in_client, session, harina)
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "21"}],
+    )
+
+    assert response.status_code == 201
+    # 21 panes de 250 g = 5,25 kg: de 10 kg quedan 4,75 kg
+    assert _existencias(logged_in_client, harina["id"]) == Decimal("4.75")
+
+
+def test_receipt_rejects_sheet_when_converted_supply_stock_is_not_enough(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    harina = _harina_en_kg(logged_in_client, session, cantidad_inicial="5")
+    ficha = _ficha_pan_con_250_g(logged_in_client, session, harina)
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "21"}],
+    )
+
+    # 21 panes de 250 g piden 5,25 kg y solo hay 5 kg
+    assert response.status_code == 422
+    assert _existencias(logged_in_client, harina["id"]) == Decimal("5")

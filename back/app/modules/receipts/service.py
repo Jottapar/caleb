@@ -4,6 +4,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlmodel import Session, select
 
 from app.core.errors import BusinessError, NotFoundError
+from app.core.units import convert
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item
 from app.modules.receipts.models import (
@@ -132,7 +133,8 @@ def create_receipt(
         ).all()
         sheets_by_line.append((linea, sheet, tax, insumos))
         for insumo, item in insumos:
-            necesario = insumo.cantidad * linea.cantidad
+            # Las existencias estan en la unidad del insumo: 250 g de una harina en kg son 0.25 kg
+            necesario = convert(insumo.cantidad, insumo.unidad, item.unidad) * linea.cantidad
             demanda[item.id] = demanda.get(item.id, Decimal(0)) + necesario
 
     _validate_stock(session, demanda)
@@ -203,7 +205,7 @@ def create_receipt(
                     empresa_id=empresa_id,
                     item_id=item.id,
                     tipo="salida",
-                    cantidad=insumo.cantidad * linea.cantidad,
+                    cantidad=convert(insumo.cantidad, insumo.unidad, item.unidad) * linea.cantidad,
                     costo_unitario=item.costo,
                     origen="recibo",
                     origen_id=receipt.id,
