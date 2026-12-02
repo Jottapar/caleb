@@ -21,6 +21,7 @@ export type ItemCreate = {
   nombre: string;
   impuesto_id: number;
   codigo?: string;
+  unidad?: string;
   costo?: string;
   precio_venta?: string;
   cantidad_inicial?: string;

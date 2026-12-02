@@ -1514,3 +1514,84 @@ it("agregar de nuevo un servicio que ya está en la ficha reemplaza su cantidad"
     within(dialog).getByText(/costo de la ficha: 24\.000\sCOP/i),
   ).toBeInTheDocument();
 });
+
+// --- Unidad de medida (historia 3j) ---
+
+it("la lista de unidad al crear ofrece solo las unidades agrupadas por familia, con und por defecto", async () => {
+  mockItems([]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(
+    await screen.findByRole("button", { name: "Crear producto" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  const unidad = within(dialog).getByRole("combobox", { name: /unidad/i });
+
+  expect(unidad).toHaveValue("und");
+  const familias = {
+    Peso: ["Miligramo (mg)", "Gramo (g)", "Kilogramo (kg)", "Libra (lb)"],
+    Volumen: ["Mililitro (ml)", "Litro (l)"],
+    Longitud: ["Centímetro (cm)", "Metro (m)"],
+    Unidad: ["Unidad (und)"],
+  };
+  for (const [familia, opciones] of Object.entries(familias)) {
+    const grupo = within(unidad).getByRole("group", { name: familia });
+    expect(
+      within(grupo).getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(opciones);
+  }
+  expect(within(unidad).getAllByRole("option")).toHaveLength(9);
+});
+
+it("al crear un producto envía la unidad elegida", async () => {
+  let enviado: Record<string, unknown> = {};
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.post(ITEMS_URL, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...HARINA, ...enviado }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(
+    await screen.findByRole("button", { name: "Crear producto" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
+  await user.selectOptions(
+    within(dialog).getByRole("combobox", { name: /unidad/i }),
+    "Kilogramo (kg)",
+  );
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  await waitFor(() => expect(enviado).toMatchObject({ unidad: "kg" }));
+});
+
+it("el drawer de editar muestra la unidad del producto sin dejar cambiarla", async () => {
+  let enviado: Record<string, unknown> = {};
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([{ ...HARINA, unidad: "kg" }])),
+    http.patch(`${ITEMS_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...HARINA, unidad: "kg", ...enviado });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: /editar/i }));
+  const drawer = await screen.findByRole("dialog");
+  const unidad = within(drawer).getByRole("combobox", { name: /unidad/i });
+
+  expect(unidad).toHaveValue("kg");
+  expect(unidad).toBeDisabled();
+  await user.click(within(drawer).getByRole("button", { name: /guardar/i }));
+  await waitFor(() => expect(enviado).toHaveProperty("nombre"));
+  expect(enviado).not.toHaveProperty("unidad");
+});

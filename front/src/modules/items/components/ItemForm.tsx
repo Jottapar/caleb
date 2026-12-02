@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTaxes } from "../../taxes/hooks/useTaxes";
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
 import type { Item, ItemCreate, ItemUpdate } from "../types";
+import { UNIT_FAMILIES } from "../units";
 
 type Props = (
   | { initialValues?: undefined; onSubmit: (data: ItemCreate) => void }
@@ -27,6 +28,7 @@ export function ItemForm({
   const [costo, setCosto] = useState(initialValues?.costo ?? "");
   const [precioVenta, setPrecioVenta] = useState(initialValues?.precio_venta ?? "");
   const [cantidadInicial, setCantidadInicial] = useState("");
+  const [unidad, setUnidad] = useState(initialValues?.unidad ?? "und");
   const [impuestoId, setImpuestoId] = useState(initialValues?.impuesto_id.toString() ?? "");
   // Al crear, por defecto un producto se vende y no es insumo (igual que los defaults del backend).
   const [seVende, setSeVende] = useState(initialValues?.se_vende ?? true);
@@ -51,6 +53,7 @@ export function ItemForm({
     onSubmit({
       nombre,
       codigo,
+      unidad,
       costo,
       precio_venta: precioVenta,
       cantidad_inicial: cantidadInicial,
@@ -70,6 +73,24 @@ export function ItemForm({
       <Field.Root>
         <Field.Label>Código</Field.Label>
         <Input value={codigo} onChange={(event) => setCodigo(event.target.value)} />
+      </Field.Root>
+
+      {/* La unidad no se edita nunca: cambiaría el significado de las existencias y del historial. */}
+      <Field.Root disabled={!!initialValues}>
+        <Field.Label>Unidad</Field.Label>
+        <NativeSelect.Root>
+          <NativeSelect.Field value={unidad} onChange={(event) => setUnidad(event.target.value)}>
+            {UNIT_FAMILIES.map(({ familia, unidades }) => (
+              <optgroup key={familia} label={familia}>
+                {unidades.map(({ abreviatura, nombre }) => (
+                  <option key={abreviatura} value={abreviatura}>
+                    {nombre} ({abreviatura})
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </NativeSelect.Field>
+        </NativeSelect.Root>
       </Field.Root>
 
       <Field.Root>
