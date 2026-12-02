@@ -43,6 +43,7 @@ export type ItemUpdate = {
 export type StockCartLine = {
   itemId: number;
   nombre: string;
+  unidad: string;
   cantidad: string;
 };
 

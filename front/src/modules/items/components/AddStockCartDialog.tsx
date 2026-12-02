@@ -27,13 +27,13 @@ export function AddStockCartDialog({
 }: Props) {
   const [itemId, setItemId] = useState(items[0]?.id.toString() ?? "");
   const [cantidad, setCantidad] = useState("");
+  const item = items.find((candidate) => candidate.id === Number(itemId));
 
   function handleAddLine() {
-    const item = items.find((candidate) => candidate.id === Number(itemId));
     if (!item || !cantidad) {
       return;
     }
-    onAddLine({ itemId: item.id, nombre: item.nombre, cantidad });
+    onAddLine({ itemId: item.id, nombre: item.nombre, unidad: item.unidad, cantidad });
     setCantidad("");
   }
 
@@ -65,11 +65,16 @@ export function AddStockCartDialog({
 
               <Field.Root required>
                 <Field.Label>Cantidad</Field.Label>
-                <Input
-                  inputMode="decimal"
-                  value={cantidad}
-                  onChange={(event) => setCantidad(sanitizeDecimal(event.target.value))}
-                />
+                {/* La cantidad va siempre en la unidad del producto: se muestra para que no se
+                    escriban gramos en un producto que está en kilos. No se elige ni se edita. */}
+                <HStack width="full">
+                  <Input
+                    inputMode="decimal"
+                    value={cantidad}
+                    onChange={(event) => setCantidad(sanitizeDecimal(event.target.value))}
+                  />
+                  {item && <Text color="fg.muted">{item.unidad}</Text>}
+                </HStack>
               </Field.Root>
 
               <HStack>
@@ -89,7 +94,9 @@ export function AddStockCartDialog({
                     {lineas.map((linea) => (
                       <Table.Row key={linea.itemId}>
                         <Table.Cell>{linea.nombre}</Table.Cell>
-                        <Table.Cell>{linea.cantidad}</Table.Cell>
+                        <Table.Cell>
+                          {linea.cantidad} {linea.unidad}
+                        </Table.Cell>
                         <Table.Cell>
                           <Button
                             size="sm"

@@ -487,7 +487,7 @@ it("agrega una línea al carrito al elegir un producto y una cantidad", async ()
   expect(
     within(dialog).getByRole("cell", { name: "Harina de trigo" }),
   ).toBeInTheDocument();
-  expect(within(dialog).getByRole("cell", { name: "5" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("cell", { name: "5 und" })).toBeInTheDocument();
 });
 
 it("el carrito sigue abierto con sus líneas si cierro y vuelvo a abrir la ventana", async () => {
@@ -1602,4 +1602,24 @@ it("la tabla muestra la unidad abreviada junto a las existencias", async () => {
   renderPage();
 
   expect(await screen.findByRole("cell", { name: "12,5 kg" })).toBeInTheDocument();
+});
+
+it("agregar existencias muestra la unidad del producto junto a la cantidad y en el carrito", async () => {
+  mockItems([{ ...HARINA, unidad: "kg" }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(
+    await screen.findByRole("button", { name: "Agregar existencias" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await user.selectOptions(
+    within(dialog).getByLabelText(/producto/i),
+    "Harina de trigo",
+  );
+
+  expect(within(dialog).getByText("kg")).toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText(/cantidad/i), "500");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+  expect(within(dialog).getByRole("cell", { name: "500 kg" })).toBeInTheDocument();
 });
