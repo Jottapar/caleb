@@ -48,7 +48,13 @@ def _validate_code(
     query = select(Item).where(Item.codigo == codigo, Item.empresa_id == empresa_id)
     if excluding_item_id is not None:
         query = query.where(Item.id != excluding_item_id)
+    # Sin el filtro de eliminados: el codigo de un soft eliminado sigue reservado (historia 3h)
     existing = session.exec(query).first()
+    if existing and existing.deleted_at is not None:
+        raise BusinessError(
+            f"Ya existe un producto con el código {codigo}, pero está eliminado. "
+            "Restáuralo desde «Restaurar productos»"
+        )
     if existing:
         raise BusinessError(f"Ya existe un producto con el codigo {codigo}")
 
@@ -184,6 +190,17 @@ def active_items():
     return select(Item).where(Item.deleted_at.is_(None))
 
 
+def deleted_items():
+    """El espejo de `active_items()`: el `select` de los productos soft eliminados."""
+    return select(Item).where(Item.deleted_at.is_not(None))
+
+
+def list_deleted_items(session: Session, empresa_id: int) -> list[ItemRead]:
+    """Los productos soft eliminados de la empresa, para ofrecer restaurarlos."""
+    items = session.exec(deleted_items().where(Item.empresa_id == empresa_id)).all()
+    return [_with_stock(session, item) for item in items]
+
+
 def list_items(session: Session, empresa_id: int) -> list[ItemRead]:
     items = session.exec(active_items().where(Item.empresa_id == empresa_id)).all()
     return [_with_stock(session, item) for item in items]
@@ -285,6 +302,23 @@ def delete_item(session: Session, item_id: int, empresa_id: int) -> None:
     item.deleted_at = utc_now()
     session.add(item)
     session.commit()
+
+
+def restore_item(session: Session, item_id: int, empresa_id: int) -> ItemRead:
+    """Devuelve un producto soft eliminado a la lista. No toca `activo`, la imagen ni las existencias."""
+    # Se busca solo entre los soft eliminados de la empresa: uno que no lo esta, o es de otra
+    # empresa, da "no encontrado".
+    item = session.exec(
+        deleted_items().where(Item.id == item_id, Item.empresa_id == empresa_id)
+    ).first()
+    if not item:
+        raise NotFoundError("Producto", item_id)
+    item.deleted_at = None
+    item.deleted_by_id = None
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return _with_stock(session, item)
 
 
 def save_image(

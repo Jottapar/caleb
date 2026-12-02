@@ -31,6 +31,11 @@ def list_items(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_items(session, empresa_id)
 
 
+@router.get("/deleted", response_model=list[ItemRead])
+def list_deleted_items(session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.list_deleted_items(session, empresa_id)
+
+
 @router.patch("/{item_id}", response_model=ItemRead)
 def update_item(item_id: int, data: ItemUpdate, session: SessionDep, empresa_id: CurrentCompanyId):
     return service.update_item(session, item_id, data, empresa_id)
@@ -53,6 +58,11 @@ def add_stock_bulk(
     data: BulkStockMovementCreate, session: SessionDep, empresa_id: CurrentCompanyId
 ):
     return service.add_stock_bulk(session, empresa_id, data.lineas)
+
+
+@router.post("/{item_id}/restore", response_model=ItemRead)
+def restore_item(item_id: int, session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.restore_item(session, item_id, empresa_id)
 
 
 @router.put("/{item_id}/image", status_code=status.HTTP_204_NO_CONTENT)
