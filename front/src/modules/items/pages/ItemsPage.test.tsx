@@ -671,35 +671,49 @@ it("permite ver 50 por página y solo ofrece 10 y 50", async () => {
 });
 
 // Para los filtros: los pares son productos que se venden, los impares solo son insumos.
-const MEZCLADOS = Array.from({ length: 30 }, (_, index) => {
-  const seVende = index % 2 === 0;
-  return {
-    ...HARINA,
-    id: index + 1,
-    nombre: seVende ? `Vendible ${index + 1}` : `Insumo ${index + 1}`,
-    se_vende: seVende,
-    es_insumo: !seVende,
-  };
-});
+// 30 productos de venta y 15 fichas técnicas: 45 filas, 5 páginas de 10.
+// Es una función (y no una constante) porque FICHA se declara más abajo en el archivo.
+function mockProductosYFichas() {
+  mockItems(
+    Array.from({ length: 30 }, (_, index) => ({
+      ...HARINA,
+      id: index + 1,
+      codigo: `P-${index + 1}`,
+      nombre: `Vendible ${index + 1}`,
+    })),
+  );
+  server.use(
+    http.get(SHEETS_URL, () =>
+      HttpResponse.json(
+        Array.from({ length: 15 }, (_, index) => ({
+          ...FICHA,
+          id: index + 1,
+          codigo: `F-${index + 1}`,
+          nombre: `Ficha ${index + 1}`,
+        })),
+      ),
+    ),
+  );
+}
 
 it("filtra por uso y pagina sobre los filtrados", async () => {
-  mockItems(MEZCLADOS);
+  mockProductosYFichas();
   const user = userEvent.setup();
 
   renderPage();
   await screen.findByText("Vendible 1");
   await user.selectOptions(
     screen.getByLabelText(/filtrar por uso/i),
-    "es_insumo",
+    "fichas",
   );
 
-  expect(screen.getByText("Insumo 2")).toBeInTheDocument();
+  expect(screen.getByText("Ficha 2")).toBeInTheDocument();
   expect(screen.queryByText("Vendible 1")).not.toBeInTheDocument();
   expect(screen.getByText("Mostrando 1–10 de 15")).toBeInTheDocument();
 });
 
 it("al filtrar vuelve a la primera página", async () => {
-  mockItems(MEZCLADOS);
+  mockProductosYFichas();
   const user = userEvent.setup();
 
   renderPage();
@@ -707,50 +721,11 @@ it("al filtrar vuelve a la primera página", async () => {
   await user.click(screen.getByRole("button", { name: "Página 3" }));
   await user.selectOptions(
     screen.getByLabelText(/filtrar por uso/i),
-    "se_vende",
+    "fichas",
   );
 
-  expect(screen.getByText("Vendible 1")).toBeInTheDocument();
+  expect(screen.getByText("Ficha 1")).toBeInTheDocument();
   expect(screen.getByText("Mostrando 1–10 de 15")).toBeInTheDocument();
-});
-
-it("un producto que se vende y es insumo sale en los dos filtros", async () => {
-  mockItems([
-    {
-      ...HARINA,
-      id: 1,
-      nombre: "Solo venta",
-      se_vende: true,
-      es_insumo: false,
-    },
-    {
-      ...HARINA,
-      id: 2,
-      nombre: "Solo insumo",
-      se_vende: false,
-      es_insumo: true,
-    },
-    { ...HARINA, id: 3, nombre: "Los dos", se_vende: true, es_insumo: true },
-  ]);
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Solo venta");
-  await user.selectOptions(
-    screen.getByLabelText(/filtrar por uso/i),
-    "se_vende",
-  );
-  expect(screen.getByText("Solo venta")).toBeInTheDocument();
-  expect(screen.getByText("Los dos")).toBeInTheDocument();
-  expect(screen.queryByText("Solo insumo")).not.toBeInTheDocument();
-
-  await user.selectOptions(
-    screen.getByLabelText(/filtrar por uso/i),
-    "es_insumo",
-  );
-  expect(screen.getByText("Solo insumo")).toBeInTheDocument();
-  expect(screen.getByText("Los dos")).toBeInTheDocument();
-  expect(screen.queryByText("Solo venta")).not.toBeInTheDocument();
 });
 
 it("busca por nombre sin importar mayúsculas ni tildes", async () => {
@@ -781,8 +756,61 @@ it("avisa cuando ningún producto coincide con el filtro", async () => {
   ).toBeInTheDocument();
 });
 
+it("Productos muestra los ítems que se venden y las fichas, pero no los que solo son insumo", async () => {
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () =>
+      HttpResponse.json([
+        { ...HARINA, id: 1, codigo: "P-1", nombre: "Pan", se_vende: true, es_insumo: false },
+        { ...HARINA, id: 2, codigo: "P-2", nombre: "Harina", se_vende: false, es_insumo: true },
+        { ...HARINA, id: 3, codigo: "P-3", nombre: "Agua", se_vende: true, es_insumo: true },
+      ]),
+    ),
+    http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
+  );
+
+  renderPage();
+
+  expect(await screen.findByText("Pan")).toBeInTheDocument();
+  expect(screen.getByText("Agua")).toBeInTheDocument();
+  expect(screen.getByText("Corte de pelo para hombre")).toBeInTheDocument();
+  expect(screen.queryByText("Harina")).not.toBeInTheDocument();
+});
+
+it("el filtro de uso de Productos ofrece Todos, Se venden y Fichas técnicas, y no Insumos", async () => {
+  mockItems([HARINA]);
+
+  renderPage();
+  await screen.findByText("Harina de trigo");
+  const opciones = within(screen.getByLabelText(/filtrar por uso/i))
+    .getAllByRole("option")
+    .map((opcion) => opcion.textContent);
+
+  expect(opciones).toEqual(["Todos", "Se venden", "Fichas técnicas"]);
+});
+
+it("el carrito de Agregar existencias en Productos solo ofrece los productos que se venden", async () => {
+  mockItems([
+    { ...HARINA, id: 1, nombre: "Pan", se_vende: true, es_insumo: false },
+    { ...HARINA, id: 2, nombre: "Harina", se_vende: false, es_insumo: true },
+    { ...HARINA, id: 3, nombre: "Agua", se_vende: true, es_insumo: true },
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(
+    await screen.findByRole("button", { name: "Agregar existencias" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  const opciones = within(within(dialog).getByLabelText(/producto/i))
+    .getAllByRole("option")
+    .map((opcion) => opcion.textContent);
+
+  expect(opciones).toEqual(["Pan", "Agua"]);
+});
+
 it("el drawer de editar muestra código, impuesto y las marcas del producto, y no la cantidad inicial", async () => {
-  mockItems([{ ...HARINA, se_vende: false, es_insumo: true }]);
+  mockItems([{ ...HARINA, se_vende: true, es_insumo: false }]);
   const user = userEvent.setup();
 
   renderPage();
@@ -792,10 +820,10 @@ it("el drawer de editar muestra código, impuesto y las marcas del producto, y n
   expect(within(drawer).getByDisplayValue("HAR-001")).toBeInTheDocument();
   expect(
     within(drawer).getByRole("checkbox", { name: "Se vende" }),
-  ).not.toBeChecked();
+  ).toBeChecked();
   expect(
     within(drawer).getByRole("checkbox", { name: "Es insumo" }),
-  ).toBeChecked();
+  ).not.toBeChecked();
   expect(
     within(drawer).queryByLabelText(/cantidad inicial/i),
   ).not.toBeInTheDocument();
@@ -1734,7 +1762,8 @@ it("el drawer de editar una ficha muestra cada insumo con su unidad y su costo c
 // --- Código de barras y etiquetas (historia 3f) ---
 
 it("cada producto ofrece Etiquetas, sea insumo o de venta, y las fichas técnicas no", async () => {
-  mockItems([HARINA, SHAMPOO]);
+  // Shampoo es insumo y también se vende: así aparece en Productos
+  mockItems([HARINA, { ...SHAMPOO, se_vende: true }]);
   server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
 
   renderPage();

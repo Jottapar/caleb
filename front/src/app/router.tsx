@@ -29,6 +29,9 @@ const nav = (
       <RouterLink to="/productos">Productos</RouterLink>
     </Link>
     <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
+      <RouterLink to="/insumos">Insumos</RouterLink>
+    </Link>
+    <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
       <RouterLink to="/recibos">Recibos</RouterLink>
     </Link>
     <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
@@ -83,7 +86,10 @@ export const router = createBrowserRouter([
       // La misma pagina dos veces; el tipo decide que muestra y que crea.
       { path: "clientes", element: <ThirdPartiesPage tipo="cliente" /> },
       { path: "proveedores", element: <ThirdPartiesPage tipo="proveedor" /> },
-      { path: "productos", element: <ItemsPage /> },
+      // También la misma página dos veces. El key distinto hace que al pasar de una a otra
+      // arranque de cero (búsqueda, página, carrito) en vez de arrastrar lo de la anterior.
+      { path: "productos", element: <ItemsPage key="products" kind="products" /> },
+      { path: "insumos", element: <ItemsPage key="supplies" kind="supplies" /> },
       { path: "recibos", element: <ReceiptsPage /> },
       { path: "cuentas-por-cobrar", element: <AccountsReceivablePage /> },
       { path: "empresa", element: <CompanyPage /> },

@@ -95,7 +95,7 @@ function matchesUse(row: ProductRow, use: UseFilter) {
   if (row.kind === "sheet") {
     return use === "fichas" || use === "se_vende";
   }
-  // Un producto puede venderse y ser insumo a la vez: sale en los dos filtros.
+  // Un producto pasa «Se venden» y no «Fichas técnicas».
   return use !== "fichas" && row.item[use];
 }
 
@@ -107,7 +107,15 @@ function filterRows(rows: ProductRow[], name: string, use: UseFilter) {
   });
 }
 
-export function ItemsPage() {
+type Props = {
+  // La misma página sirve para Productos (lo que se vende) e Insumos (lo que se gasta en las fichas).
+  kind?: "products" | "supplies";
+};
+
+export function ItemsPage({ kind = "products" }: Props) {
+  const isSupplies = kind === "supplies";
+  // La palabra con la que cada pantalla nombra sus ítems en los textos
+  const noun = isSupplies ? "insumo" : "producto";
   const items = useItems();
   const sheets = useTechnicalSheets();
   const createSheet = useCreateTechnicalSheet();
@@ -142,10 +150,16 @@ export function ItemsPage() {
   // La fila (producto o ficha) que se está por desactivar: mientras haya una, se pide confirmación.
   const [deactivating, setDeactivating] = useState<ProductRow | null>(null);
 
+  // Los ítems de esta pantalla: en Productos los que se venden, en Insumos los que son insumo.
+  // Un ítem con las dos marcas sale en las dos. Los usan la tabla y el carrito de «Agregar existencias».
+  const screenItems = (items.data ?? []).filter((item) =>
+    isSupplies ? item.es_insumo : item.se_vende,
+  );
   // Productos y fichas tecnicas van en la misma tabla: primero los productos, despues las fichas.
+  // Las fichas solo viven en Productos.
   const rows: ProductRow[] = [
-    ...(items.data ?? []).map((item): ProductRow => ({ kind: "item", item })),
-    ...(sheets.data ?? []).map((sheet): ProductRow => ({
+    ...screenItems.map((item): ProductRow => ({ kind: "item", item })),
+    ...(isSupplies ? [] : (sheets.data ?? [])).map((sheet): ProductRow => ({
       kind: "sheet",
       sheet,
     })),
@@ -154,9 +168,10 @@ export function ItemsPage() {
   const supplies = (items.data ?? []).filter(
     (item) => item.es_insumo && item.activo,
   );
-  const isPending = items.isPending || sheets.isPending;
-  const isError = items.isError || sheets.isError;
-  const hasData = Boolean(items.data && sheets.data);
+  // Insumos no muestra fichas: no espera su carga ni se cae si fallan.
+  const isPending = items.isPending || (!isSupplies && sheets.isPending);
+  const isError = items.isError || (!isSupplies && sheets.isError);
+  const hasData = Boolean(items.data && (isSupplies || sheets.data));
 
   // La API devuelve todos los productos (los desplegables de Recibos los necesitan
   // completos). Primero se filtra y despues se pagina: la pagina se corta del
@@ -368,7 +383,7 @@ export function ItemsPage() {
   return (
     <Stack gap="6">
       <HStack justify="space-between">
-        <Heading size="xl">Productos</Heading>
+        <Heading size="xl">{isSupplies ? "Insumos" : "Productos"}</Heading>
         <HStack>
           <Button
             variant="outline"
@@ -376,16 +391,21 @@ export function ItemsPage() {
           >
             Agregar existencias
           </Button>
-          {/* Siempre a la vista: si se eliminan todos los productos, desde aquí se restauran. */}
-          <Button variant="outline" onClick={() => setIsRestoreOpen(true)}>
-            Restaurar productos
-          </Button>
-          <Button variant="outline" onClick={handleOpenCreateSheet}>
-            Crear ficha técnica
-          </Button>
-          <Button colorPalette="brand" onClick={handleOpenCreate}>
-            Crear producto
-          </Button>
+          {/* En Insumos todavía no: «Crear insumo» llega con la 3p y «Restaurar insumos» con la 3r. */}
+          {!isSupplies && (
+            <>
+              {/* Siempre a la vista: si se eliminan todos los productos, desde aquí se restauran. */}
+              <Button variant="outline" onClick={() => setIsRestoreOpen(true)}>
+                Restaurar productos
+              </Button>
+              <Button variant="outline" onClick={handleOpenCreateSheet}>
+                Crear ficha técnica
+              </Button>
+              <Button colorPalette="brand" onClick={handleOpenCreate}>
+                Crear producto
+              </Button>
+            </>
+          )}
         </HStack>
       </HStack>
 
@@ -397,14 +417,14 @@ export function ItemsPage() {
 
       {isError && (
         <Text color="fg.error">
-          No pudimos cargar tus productos. Intenta de nuevo.
+          No pudimos cargar tus {noun}s. Intenta de nuevo.
         </Text>
       )}
 
       {imageWarning && <Text color="fg.error">{imageWarning}</Text>}
 
       {hasData && rows.length === 0 && (
-        <Text color="fg.muted">No tienes productos registrados todavía.</Text>
+        <Text color="fg.muted">No tienes {noun}s registrados todavía.</Text>
       )}
 
       {hasData && rows.length > 0 && (
@@ -427,19 +447,21 @@ export function ItemsPage() {
           </HStack>
           <ItemFilters
             name={nameFilter}
-            use={useFilter}
+            searchLabel={`Buscar ${noun}`}
             onNameChange={handleNameFilterChange}
-            onUseChange={handleUseFilterChange}
+            // Insumos no tiene filtro de uso: no hay nada que separar ahí.
+            use={isSupplies ? undefined : useFilter}
+            onUseChange={isSupplies ? undefined : handleUseFilterChange}
           />
           {viewRows.length === 0 ? (
             <Text color="fg.muted">
               {view === "activos"
-                ? "No tienes productos activos."
-                : "No tienes productos inactivos."}
+                ? `No tienes ${noun}s activos.`
+                : `No tienes ${noun}s inactivos.`}
             </Text>
           ) : total === 0 ? (
             <Text color="fg.muted">
-              Ningún producto coincide con el filtro.
+              Ningún {noun} coincide con el filtro.
             </Text>
           ) : (
             <>
@@ -453,7 +475,7 @@ export function ItemsPage() {
                 onDeleteSheet={setDeletingSheet}
               />
               <TablePagination
-                itemsPerPageLabel="Productos por página"
+                itemsPerPageLabel={isSupplies ? "Insumos por página" : "Productos por página"}
                 count={total}
                 page={currentPage}
                 pageSize={pageSize}
@@ -654,7 +676,8 @@ export function ItemsPage() {
 
       {isAddStockDialogOpen && items.data && (
         <AddStockCartDialog
-          items={items.data}
+          items={screenItems}
+          itemLabel={isSupplies ? "Insumo" : "Producto"}
           lineas={cartLines}
           onAddLine={handleAddCartLine}
           onRemoveLine={handleRemoveCartLine}

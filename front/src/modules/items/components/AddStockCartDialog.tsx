@@ -7,6 +7,8 @@ import { unitLabel, unitSymbol } from "../../../shared/lib/units";
 
 type Props = {
   items: Item[];
+  // «Producto» o «Insumo», según la pantalla que abrió el carrito
+  itemLabel: string;
   lineas: StockCartLine[];
   onAddLine: (linea: StockCartLine) => void;
   onRemoveLine: (itemId: number) => void;
@@ -18,6 +20,7 @@ type Props = {
 
 export function AddStockCartDialog({
   items,
+  itemLabel,
   lineas,
   onAddLine,
   onRemoveLine,
@@ -49,7 +52,7 @@ export function AddStockCartDialog({
           <Dialog.Body>
             <Stack gap="4">
               <Field.Root required>
-                <Field.Label>Producto</Field.Label>
+                <Field.Label>{itemLabel}</Field.Label>
                 <NativeSelect.Root>
                   <NativeSelect.Field
                     value={itemId}
@@ -90,7 +93,7 @@ export function AddStockCartDialog({
                 <Table.Root>
                   <Table.Header>
                     <Table.Row>
-                      <Table.ColumnHeader>Producto</Table.ColumnHeader>
+                      <Table.ColumnHeader>{itemLabel}</Table.ColumnHeader>
                       <Table.ColumnHeader>Cantidad</Table.ColumnHeader>
                       <Table.ColumnHeader></Table.ColumnHeader>
                     </Table.Row>
