@@ -2,6 +2,7 @@ import { Button, Table } from "@chakra-ui/react";
 
 import { formatCop, formatStock } from "../../../shared/lib/formatters";
 import type { Item, ProductRow } from "../types";
+import { unitSymbol } from "../units";
 import type { TechnicalSheet } from "../../technicalSheets";
 
 type Props = {
@@ -83,7 +84,7 @@ export function ItemTable({
               <Table.Cell>{formatCop(row.item.costo)}</Table.Cell>
               <Table.Cell>{formatCop(row.item.precio_venta)}</Table.Cell>
               <Table.Cell>
-                {formatStock(row.item.existencias)} {row.item.unidad}
+                {formatStock(row.item.existencias)} {unitSymbol(row.item.unidad)}
               </Table.Cell>
               <Table.Cell>
                 <Button

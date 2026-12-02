@@ -82,9 +82,9 @@ export function ItemForm({
           <NativeSelect.Field value={unidad} onChange={(event) => setUnidad(event.target.value)}>
             {UNIT_FAMILIES.map(({ familia, unidades }) => (
               <optgroup key={familia} label={familia}>
-                {unidades.map(({ abreviatura, nombre }) => (
+                {unidades.map(({ abreviatura, simbolo, nombre }) => (
                   <option key={abreviatura} value={abreviatura}>
-                    {nombre} ({abreviatura})
+                    {nombre} ({simbolo})
                   </option>
                 ))}
               </optgroup>

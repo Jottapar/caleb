@@ -1531,7 +1531,7 @@ it("la lista de unidad al crear ofrece solo las unidades agrupadas por familia, 
   expect(unidad).toHaveValue("und");
   const familias = {
     Peso: ["Miligramo (mg)", "Gramo (g)", "Kilogramo (kg)", "Libra (lb)"],
-    Volumen: ["Mililitro (ml)", "Litro (l)"],
+    Volumen: ["Mililitro (ml)", "Litro (L)"],
     Longitud: ["Centímetro (cm)", "Metro (m)"],
     Unidad: ["Unidad (und)"],
   };
@@ -1604,8 +1604,8 @@ it("la tabla muestra la unidad abreviada junto a las existencias", async () => {
   expect(await screen.findByRole("cell", { name: "12,5 kg" })).toBeInTheDocument();
 });
 
-it("agregar existencias muestra la unidad del producto junto a la cantidad y en el carrito", async () => {
-  mockItems([{ ...HARINA, unidad: "kg" }]);
+it("agregar existencias muestra la unidad con su nombre junto a la cantidad y abreviada en el carrito", async () => {
+  mockItems([{ ...HARINA, nombre: "Leche entera", unidad: "l" }]);
   const user = userEvent.setup();
 
   renderPage();
@@ -1615,11 +1615,19 @@ it("agregar existencias muestra la unidad del producto junto a la cantidad y en 
   const dialog = await screen.findByRole("dialog");
   await user.selectOptions(
     within(dialog).getByLabelText(/producto/i),
-    "Harina de trigo",
+    "Leche entera",
   );
 
-  expect(within(dialog).getByText("kg")).toBeInTheDocument();
+  expect(within(dialog).getByText("(L) Litros")).toBeInTheDocument();
   await user.type(within(dialog).getByLabelText(/cantidad/i), "500");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
-  expect(within(dialog).getByRole("cell", { name: "500 kg" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("cell", { name: "500 L" })).toBeInTheDocument();
+});
+
+it("la tabla muestra los litros con L mayúscula", async () => {
+  mockItems([{ ...HARINA, nombre: "Leche entera", unidad: "l", existencias: "2.0000" }]);
+
+  renderPage();
+
+  expect(await screen.findByRole("cell", { name: "2 L" })).toBeInTheDocument();
 });

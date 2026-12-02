@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
 import type { Item, StockCartLine } from "../types";
+import { unitLabel, unitSymbol } from "../units";
 
 type Props = {
   items: Item[];
@@ -73,7 +74,11 @@ export function AddStockCartDialog({
                     value={cantidad}
                     onChange={(event) => setCantidad(sanitizeDecimal(event.target.value))}
                   />
-                  {item && <Text color="fg.muted">{item.unidad}</Text>}
+                  {item && (
+                    <Text color="fg.muted" whiteSpace="nowrap">
+                      {unitLabel(item.unidad)}
+                    </Text>
+                  )}
                 </HStack>
               </Field.Root>
 
@@ -95,7 +100,7 @@ export function AddStockCartDialog({
                       <Table.Row key={linea.itemId}>
                         <Table.Cell>{linea.nombre}</Table.Cell>
                         <Table.Cell>
-                          {linea.cantidad} {linea.unidad}
+                          {linea.cantidad} {unitSymbol(linea.unidad)}
                         </Table.Cell>
                         <Table.Cell>
                           <Button
