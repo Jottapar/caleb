@@ -151,6 +151,39 @@ it("si la imagen falla al crear, cierra la ventana y avisa que el producto se gu
   expect(await screen.findByText("Harina de trigo")).toBeInTheDocument();
 });
 
+it("si la imagen falla al crear un insumo, el aviso dice que el insumo se guardó pero la imagen no", async () => {
+  const creado = { ...HARINA, id: 7, nombre: "Levadura", se_vende: false, es_insumo: true };
+  let insumos: (typeof creado)[] = [];
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json(insumos)),
+    http.post(ITEMS_URL, () => {
+      insumos = [creado];
+      return HttpResponse.json(creado, { status: 201 });
+    }),
+    http.put(`${ITEMS_URL}/7/image`, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "La imagen está dañada y no se puede abrir" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderWithProviders([{ path: "/", element: <ItemsPage kind="supplies" /> }]);
+  await user.click(await screen.findByRole("button", { name: "Crear insumo" }));
+  const dialog = await screen.findByRole("dialog", { name: "Crear insumo" });
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  await user.type(within(dialog).getByLabelText(/^nombre/i), "Levadura");
+  await chooseAndCrop(user, dialog);
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  expect(
+    await screen.findByText(
+      "El insumo se guardó, pero la imagen no: La imagen está dañada y no se puede abrir",
+    ),
+  ).toBeInTheDocument();
+});
+
 it("elegir un archivo que no es PNG, JPG ni WebP lo rechaza sin abrir el recorte", async () => {
   server.use(http.get(ITEMS_URL, () => HttpResponse.json([])));
   // applyAccept: false para poder elegir un archivo que el campo no ofrece, como un usuario que

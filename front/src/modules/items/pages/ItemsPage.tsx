@@ -46,12 +46,8 @@ import type {
   StockCartLine,
 } from "../types";
 
-const ERROR_GENERICO_GUARDAR =
-  "No se pudo guardar el producto. Intenta de nuevo.";
 const ERROR_GENERICO_DESACTIVAR =
   "No se pudo desactivar. Intenta de nuevo.";
-const ERROR_GENERICO_ELIMINAR =
-  "No se pudo eliminar el producto. Intenta de nuevo.";
 const ERROR_GENERICO_AGREGAR =
   "No se pudo actualizar las existencias. Intenta de nuevo.";
 const ERROR_GENERICO_EDITAR_FICHA =
@@ -67,7 +63,7 @@ function backendMessage(error: unknown): string | null {
 function getErrorMessage(
   isError: boolean,
   error: unknown,
-  errorGenerico = ERROR_GENERICO_GUARDAR,
+  errorGenerico: string,
 ) {
   if (!isError) {
     return null;
@@ -116,6 +112,9 @@ export function ItemsPage({ kind = "products" }: Props) {
   const isSupplies = kind === "supplies";
   // La palabra con la que cada pantalla nombra sus ítems en los textos
   const noun = isSupplies ? "insumo" : "producto";
+  // Los errores genéricos de guardar y eliminar nombran lo que se estaba guardando o eliminando
+  const errorGuardar = `No se pudo guardar el ${noun}. Intenta de nuevo.`;
+  const errorEliminar = `No se pudo eliminar el ${noun}. Intenta de nuevo.`;
   const items = useItems();
   const sheets = useTechnicalSheets();
   const createSheet = useCreateTechnicalSheet();
@@ -223,7 +222,7 @@ export function ItemsPage({ kind = "products" }: Props) {
   const deleteErrorMessage = getErrorMessage(
     activeDelete.isError,
     activeDelete.error,
-    ERROR_GENERICO_ELIMINAR,
+    errorEliminar,
   );
 
   function handleOpenCreate() {
@@ -270,7 +269,7 @@ export function ItemsPage({ kind = "products" }: Props) {
           if (error instanceof ItemImageSaveError) {
             setCreating(false);
             setImageWarning(
-              `El producto se guardó, pero la imagen no: ${backendMessage(error.original) ?? "no se pudo guardar"}`,
+              `El ${noun} se guardó, pero la imagen no: ${backendMessage(error.original) ?? "no se pudo guardar"}`,
             );
           }
         },
@@ -512,6 +511,7 @@ export function ItemsPage({ kind = "products" }: Props) {
                   errorMessage={getErrorMessage(
                     createItem.isError,
                     createItem.error,
+                    errorGuardar,
                   )}
                 />
               </Dialog.Body>
@@ -530,7 +530,7 @@ export function ItemsPage({ kind = "products" }: Props) {
           <Drawer.Positioner>
             <Drawer.Content>
               <Drawer.Header>
-                <Drawer.Title>Editar producto</Drawer.Title>
+                <Drawer.Title>Editar {noun}</Drawer.Title>
               </Drawer.Header>
               <Drawer.Body>
                 <ItemForm
@@ -542,8 +542,8 @@ export function ItemsPage({ kind = "products" }: Props) {
                   errorMessage={
                     // Los datos ya se guardaron: el drawer queda abierto para reintentar la imagen.
                     updateItem.error instanceof ItemImageSaveError
-                      ? `El producto se guardó, pero la imagen no: ${backendMessage(updateItem.error.original) ?? "no se pudo guardar"}`
-                      : getErrorMessage(updateItem.isError, updateItem.error)
+                      ? `El ${noun} se guardó, pero la imagen no: ${backendMessage(updateItem.error.original) ?? "no se pudo guardar"}`
+                      : getErrorMessage(updateItem.isError, updateItem.error, errorGuardar)
                   }
                 />
               </Drawer.Body>
@@ -569,7 +569,7 @@ export function ItemsPage({ kind = "products" }: Props) {
                   ¿Seguro que quieres desactivar {rowName(deactivating)}?
                   {deactivating.kind === "item" &&
                     ` Tiene ${formatStock(deactivating.item.existencias)} en existencias.`}{" "}
-                  Dejará de verse en Productos y lo encontrarás en Inactivos.
+                  Dejará de verse en {isSupplies ? "Insumos" : "Productos"} y lo encontrarás en Inactivos.
                 </Text>
                 {deactivateErrorMessage && (
                   <Text color="fg.error" mt="2">

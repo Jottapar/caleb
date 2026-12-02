@@ -263,3 +263,134 @@ it("al marcar También se vende, el insumo se crea con las dos marcas", async ()
   expect(await screen.findByText("Levadura")).toBeInTheDocument();
   expect(enviado.body).toMatchObject({ es_insumo: true, se_vende: true });
 });
+
+// Editar devuelve el ítem con los cambios y los deja en la lista, para que la tabla se recargue.
+function mockPatch(inicial: Record<string, unknown>[]) {
+  let items = inicial;
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    http.patch(`${ITEMS_URL}/:id`, async ({ request, params }) => {
+      const cambios = (await request.json()) as Record<string, unknown>;
+      items = items.map((item) =>
+        item.id === Number(params.id) ? { ...item, ...cambios } : item,
+      );
+      return HttpResponse.json(items.find((item) => item.id === Number(params.id)));
+    }),
+  );
+}
+
+it("editar en Insumos abre Editar insumo, y al quitarle Es insumo a un ítem que se vende sale de la tabla", async () => {
+  mockPatch([HARINA, AGUA]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const fila = (await screen.findByText("Agua")).closest("tr")!;
+  await user.click(within(fila).getByRole("button", { name: "Editar" }));
+  const drawer = await screen.findByRole("dialog", { name: "Editar insumo" });
+  await user.click(within(drawer).getByText("Es insumo"));
+  await user.click(within(drawer).getByRole("button", { name: /guardar/i }));
+
+  await waitFor(() => expect(screen.queryByText("Agua")).not.toBeInTheDocument());
+  expect(screen.getByText("Harina")).toBeInTheDocument();
+});
+
+it("desactivar en Insumos dice que dejará de verse en Insumos, y si una ficha lo usa la confirmación queda abierta con el mensaje", async () => {
+  mockItems([HARINA]);
+  server.use(
+    http.patch(`${ITEMS_URL}/:id`, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message:
+            "No se puede desactivar Harina porque la ficha técnica Pan de bono lo está utilizando.",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const fila = (await screen.findByText("Harina")).closest("tr")!;
+  await user.click(within(fila).getByRole("button", { name: "Desactivar" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getByText(/dejará de verse en insumos/i)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Desactivar" }));
+
+  expect(
+    await within(dialog).findByText(
+      "No se puede desactivar Harina porque la ficha técnica Pan de bono lo está utilizando.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+});
+
+it("eliminar en Insumos: si una ficha lo usa se ve el mensaje que la nombra, y si no, sale de la tabla", async () => {
+  let items = [HARINA, AGUA];
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    http.delete(`${ITEMS_URL}/:id`, ({ params }) => {
+      // Harina la usa una ficha; Agua no
+      if (Number(params.id) === HARINA.id) {
+        return HttpResponse.json(
+          {
+            error: "business_error",
+            message: "No se puede eliminar Harina porque la ficha técnica Pan de bono lo está utilizando.",
+          },
+          { status: 422 },
+        );
+      }
+      items = items.filter((item) => item.id !== Number(params.id));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const filaHarina = (await screen.findByText("Harina")).closest("tr")!;
+  await user.click(within(filaHarina).getByRole("button", { name: "Eliminar" }));
+  let dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Eliminar" }));
+  expect(
+    await within(dialog).findByText(
+      "No se puede eliminar Harina porque la ficha técnica Pan de bono lo está utilizando.",
+    ),
+  ).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: /cancelar/i }));
+
+  const filaAgua = screen.getByText("Agua").closest("tr")!;
+  await user.click(within(filaAgua).getByRole("button", { name: "Eliminar" }));
+  dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Eliminar" }));
+
+  await waitFor(() => expect(screen.queryByText("Agua")).not.toBeInTheDocument());
+  expect(screen.getByText("Harina")).toBeInTheDocument();
+});
+
+it("si guardar o eliminar falla sin mensaje del servidor, el error genérico habla del insumo", async () => {
+  mockItems([HARINA]);
+  server.use(
+    http.patch(`${ITEMS_URL}/:id`, () => HttpResponse.json({}, { status: 500 })),
+    http.delete(`${ITEMS_URL}/:id`, () => HttpResponse.json({}, { status: 500 })),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const fila = (await screen.findByText("Harina")).closest("tr")!;
+  await user.click(within(fila).getByRole("button", { name: "Editar" }));
+  const drawer = await screen.findByRole("dialog", { name: "Editar insumo" });
+  await user.click(within(drawer).getByRole("button", { name: /guardar/i }));
+  expect(
+    await within(drawer).findByText("No se pudo guardar el insumo. Intenta de nuevo."),
+  ).toBeInTheDocument();
+  // El panel no tiene botón de cancelar: se cierra con Escape
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  await user.click(within(fila).getByRole("button", { name: "Eliminar" }));
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Eliminar" }));
+  expect(
+    await within(dialog).findByText("No se pudo eliminar el insumo. Intenta de nuevo."),
+  ).toBeInTheDocument();
+});
