@@ -390,11 +390,17 @@ export function ItemsPage({ kind = "products" }: Props) {
           >
             Agregar existencias
           </Button>
-          {/* «Restaurar insumos» llega con la 3r; las fichas técnicas solo viven en Productos. */}
+          {/* Las fichas técnicas solo viven en Productos. */}
           {isSupplies && (
-            <Button colorPalette="brand" onClick={handleOpenCreate}>
-              Crear insumo
-            </Button>
+            <>
+              {/* Siempre a la vista: si se eliminan todos los insumos, desde aquí se restauran. */}
+              <Button variant="outline" onClick={() => setIsRestoreOpen(true)}>
+                Restaurar insumos
+              </Button>
+              <Button colorPalette="brand" onClick={handleOpenCreate}>
+                Crear insumo
+              </Button>
+            </>
           )}
           {!isSupplies && (
             <>
@@ -617,7 +623,7 @@ export function ItemsPage({ kind = "products" }: Props) {
                     todavía se borra de verdad (historia 7d). */}
                 <Text>
                   {deletingItem
-                    ? `¿Seguro que quieres eliminar ${deletingName}? Dejará de aparecer en tus listas, pero los recibos y reportes viejos lo conservan. Podrás restaurarlo desde «Restaurar productos».`
+                    ? `¿Seguro que quieres eliminar ${deletingName}? Dejará de aparecer en tus listas, pero los recibos y reportes viejos lo conservan. Podrás restaurarlo desde «Restaurar ${isSupplies ? "insumos" : "productos"}».`
                     : `¿Seguro que quieres eliminar ${deletingName}? Esta acción no se puede deshacer.`}
                 </Text>
                 {deleteErrorMessage && (
@@ -674,7 +680,7 @@ export function ItemsPage({ kind = "products" }: Props) {
         />
       )}
 
-      {isRestoreOpen && <RestoreItemsDialog onClose={() => setIsRestoreOpen(false)} />}
+      {isRestoreOpen && <RestoreItemsDialog kind={kind} onClose={() => setIsRestoreOpen(false)} />}
 
       {labelsItem && (
         <ProductLabelsDialog item={labelsItem} onClose={() => setLabelsItem(null)} />

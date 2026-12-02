@@ -6,12 +6,22 @@ import { useDeletedItems } from "../hooks/useDeletedItems";
 import { useRestoreItem } from "../hooks/useRestoreItem";
 
 type Props = {
+  // La pantalla que abrió el diálogo: cada una lista solo sus eliminados.
+  kind: "products" | "supplies";
   onClose: () => void;
 };
 
-export function RestoreItemsDialog({ onClose }: Props) {
+export function RestoreItemsDialog({ kind, onClose }: Props) {
   const deletedItems = useDeletedItems();
   const restoreItem = useRestoreItem();
+  const isSupplies = kind === "supplies";
+  // Cómo se nombran los ítems de esta pantalla en los textos
+  const plural = isSupplies ? "insumos" : "productos";
+  // El backend devuelve los eliminados de las dos clases; aquí se queda con los de esta pantalla.
+  // Un ítem con las dos marcas sale en las dos listas.
+  const items = (deletedItems.data ?? []).filter((item) =>
+    isSupplies ? item.es_insumo : item.se_vende,
+  );
 
   return (
     <Dialog.Root open size="lg" onOpenChange={(details) => !details.open && onClose()}>
@@ -19,7 +29,7 @@ export function RestoreItemsDialog({ onClose }: Props) {
       <Dialog.Positioner>
         <Dialog.Content>
           <Dialog.Header>
-            <Dialog.Title>Productos soft eliminados</Dialog.Title>
+            <Dialog.Title>{isSupplies ? "Insumos" : "Productos"} soft eliminados</Dialog.Title>
           </Dialog.Header>
           <Dialog.Body>
             {deletedItems.isPending && (
@@ -30,15 +40,15 @@ export function RestoreItemsDialog({ onClose }: Props) {
 
             {deletedItems.isError && (
               <Text color="fg.error">
-                No pudimos cargar tus productos soft eliminados. Intenta de nuevo.
+                No pudimos cargar tus {plural} soft eliminados. Intenta de nuevo.
               </Text>
             )}
 
-            {deletedItems.data && deletedItems.data.length === 0 && (
-              <Text color="fg.muted">No tienes productos soft eliminados.</Text>
+            {deletedItems.data && items.length === 0 && (
+              <Text color="fg.muted">No tienes {plural} soft eliminados.</Text>
             )}
 
-            {deletedItems.data && deletedItems.data.length > 0 && (
+            {deletedItems.data && items.length > 0 && (
               <Table.Root>
                 <Table.Header>
                   <Table.Row>
@@ -49,7 +59,7 @@ export function RestoreItemsDialog({ onClose }: Props) {
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
-                  {deletedItems.data.map((item) => (
+                  {items.map((item) => (
                     <Table.Row key={item.id}>
                       <Table.Cell>{item.codigo}</Table.Cell>
                       <Table.Cell>{item.nombre}</Table.Cell>

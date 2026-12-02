@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
 import { beforeEach } from "vitest";
@@ -165,4 +165,128 @@ it("si no queda ningún producto, «Restaurar productos» sigue disponible", asy
 
   const dialog = await screen.findByRole("dialog", { name: "Productos soft eliminados" });
   expect(await within(dialog).findByRole("cell", { name: "Azúcar" })).toBeInTheDocument();
+});
+
+// ── Insumos (historia 3r) ──────────────────────────────────────────────────────
+
+function renderSupplies() {
+  renderWithProviders([{ path: "/", element: <ItemsPage kind="supplies" /> }]);
+}
+
+// Eliminados de las dos clases: uno solo de venta, uno solo insumo y uno con las dos marcas
+const PAN_ELIMINADO = { ...HARINA, id: 20, codigo: "PAN-1", nombre: "Pan", se_vende: true, es_insumo: false };
+const LEVADURA_ELIMINADA = { ...HARINA, id: 21, codigo: "LEV-1", nombre: "Levadura", se_vende: false, es_insumo: true };
+const AGUA_ELIMINADA = { ...HARINA, id: 22, codigo: "AGU-1", nombre: "Agua", se_vende: true, es_insumo: true };
+
+it("«Restaurar insumos» abre la lista de insumos soft eliminados y al restaurar uno vuelve a la tabla de Insumos", async () => {
+  let activos: (typeof HARINA)[] = [];
+  let eliminados = [PAN_ELIMINADO, LEVADURA_ELIMINADA];
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json(activos)),
+    http.get(DELETED_URL, () => HttpResponse.json(eliminados)),
+    http.post(`${ITEMS_URL}/:id/restore`, () => {
+      activos = [LEVADURA_ELIMINADA];
+      eliminados = [PAN_ELIMINADO];
+      return HttpResponse.json(LEVADURA_ELIMINADA);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderSupplies();
+  await user.click(await screen.findByRole("button", { name: "Restaurar insumos" }));
+  const dialog = await screen.findByRole("dialog", { name: "Insumos soft eliminados" });
+  expect(await within(dialog).findByRole("cell", { name: "Levadura" })).toBeInTheDocument();
+  expect(within(dialog).queryByRole("cell", { name: "Pan" })).not.toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: "Restaurar" }));
+
+  await waitFor(() =>
+    expect(within(dialog).queryByRole("cell", { name: "Levadura" })).not.toBeInTheDocument(),
+  );
+  await user.click(within(dialog).getByRole("button", { name: /cerrar/i }));
+  expect(await screen.findByText("Levadura")).toBeInTheDocument();
+});
+
+it("«Restaurar productos» lista solo los eliminados que se venden, y un ítem con las dos marcas sale en las dos listas", async () => {
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.get(DELETED_URL, () =>
+      HttpResponse.json([PAN_ELIMINADO, LEVADURA_ELIMINADA, AGUA_ELIMINADA]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Restaurar productos" }));
+  let dialog = await screen.findByRole("dialog", { name: "Productos soft eliminados" });
+  expect(await within(dialog).findByRole("cell", { name: "Pan" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("cell", { name: "Agua" })).toBeInTheDocument();
+  expect(within(dialog).queryByRole("cell", { name: "Levadura" })).not.toBeInTheDocument();
+  cleanup();
+
+  renderSupplies();
+  await user.click(await screen.findByRole("button", { name: "Restaurar insumos" }));
+  dialog = await screen.findByRole("dialog", { name: "Insumos soft eliminados" });
+  expect(await within(dialog).findByRole("cell", { name: "Levadura" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("cell", { name: "Agua" })).toBeInTheDocument();
+  expect(within(dialog).queryByRole("cell", { name: "Pan" })).not.toBeInTheDocument();
+});
+
+it("al eliminar desde Insumos, la confirmación dice que se restaura desde «Restaurar insumos»", async () => {
+  const levadura = { ...LEVADURA_ELIMINADA };
+  server.use(http.get(ITEMS_URL, () => HttpResponse.json([levadura])));
+  const user = userEvent.setup();
+
+  renderSupplies();
+  const fila = (await screen.findByText("Levadura")).closest("tr")!;
+  await user.click(within(fila).getByRole("button", { name: "Eliminar" }));
+  const dialog = await screen.findByRole("alertdialog");
+
+  expect(within(dialog).getByText(/podrás restaurarlo desde «restaurar insumos»/i)).toBeInTheDocument();
+});
+
+it("sin insumos soft eliminados, el diálogo dice que no hay ninguno", async () => {
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    // Hay un eliminado, pero es solo de venta: en Insumos no cuenta
+    http.get(DELETED_URL, () => HttpResponse.json([PAN_ELIMINADO])),
+  );
+  const user = userEvent.setup();
+
+  renderSupplies();
+  await user.click(await screen.findByRole("button", { name: "Restaurar insumos" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Insumos soft eliminados" });
+  expect(await within(dialog).findByText("No tienes insumos soft eliminados.")).toBeInTheDocument();
+});
+
+it("si no queda ningún insumo, «Restaurar insumos» sigue disponible", async () => {
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.get(DELETED_URL, () => HttpResponse.json([LEVADURA_ELIMINADA])),
+  );
+  const user = userEvent.setup();
+
+  renderSupplies();
+  expect(await screen.findByText(/no tienes insumos registrados/i)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Restaurar insumos" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Insumos soft eliminados" });
+  expect(await within(dialog).findByRole("cell", { name: "Levadura" })).toBeInTheDocument();
+});
+
+it("si la lista de insumos soft eliminados no carga, el error habla de insumos", async () => {
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.get(DELETED_URL, () => new HttpResponse(null, { status: 500 })),
+  );
+  const user = userEvent.setup();
+
+  renderSupplies();
+  await user.click(await screen.findByRole("button", { name: "Restaurar insumos" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Insumos soft eliminados" });
+  expect(
+    await within(dialog).findByText("No pudimos cargar tus insumos soft eliminados. Intenta de nuevo."),
+  ).toBeInTheDocument();
 });
