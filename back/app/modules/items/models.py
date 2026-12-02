@@ -16,6 +16,8 @@ class Item(AuditMixin, table=True):
     empresa_id: int = Field(foreign_key="empresas.id")
     codigo: str = Field(max_length=50)
     nombre: str = Field(max_length=150)
+    # Valores validos (los valida el servicio): mg, g, kg, lb, ml, l, cm, m, und (app/core/units.py).
+    # No se edita nunca: cambiaria el significado de las existencias y del historial.
     unidad: str = Field(max_length=20, default="und")
     costo: Decimal = Field(sa_type=Numeric(14, 2), default=0)
     precio_venta: Decimal = Field(sa_type=Numeric(14, 2), default=0)

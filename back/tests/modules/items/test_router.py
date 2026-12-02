@@ -184,6 +184,60 @@ def test_create_item_rejects_both_se_vende_and_es_insumo_false(logged_in_client,
     assert response.json()["error"] == "business_error"
 
 
+def test_create_item_rejects_a_unit_outside_the_list(logged_in_client, session):
+    response = logged_in_client.post(
+        URL,
+        json={"nombre": "Leche", "unidad": "litros", "impuesto_id": _sin_impuesto_id(session)},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert "litros" in response.json()["message"]
+    assert session.exec(select(Item).where(Item.nombre == "Leche")).first() is None
+
+
+def test_create_item_saves_a_unit_from_the_list(logged_in_client, session):
+    response = logged_in_client.post(
+        URL,
+        json={"nombre": "Harina", "unidad": "kg", "impuesto_id": _sin_impuesto_id(session)},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["unidad"] == "kg"
+    assert session.get(Item, response.json()["id"]).unidad == "kg"
+
+
+def test_create_item_without_unit_saves_und(logged_in_client, session):
+    response = logged_in_client.post(
+        URL,
+        json={"nombre": "Pan tajado", "impuesto_id": _sin_impuesto_id(session)},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["unidad"] == "und"
+
+
+def test_update_item_does_not_change_the_unit(logged_in_client, session):
+    created = logged_in_client.post(
+        URL,
+        json={"nombre": "Harina", "unidad": "kg", "impuesto_id": _sin_impuesto_id(session)},
+        headers=_csrf_headers(logged_in_client),
+    ).json()
+
+    response = logged_in_client.patch(
+        f"{URL}/{created['id']}",
+        json={"unidad": "g"},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["unidad"] == "kg"
+    assert session.get(Item, created["id"]).unidad == "kg"
+
+
 def test_update_item_returns_200_and_updated_data(logged_in_client, session):
     impuesto_id = _sin_impuesto_id(session)
     created = logged_in_client.post(

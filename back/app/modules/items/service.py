@@ -5,6 +5,7 @@ from sqlmodel import Session, select
 
 from app.core.codes import next_code
 from app.core.errors import BusinessError, NotFoundError
+from app.core.units import UNITS
 from app.modules.items.models import InventoryMovement, Item
 from app.modules.items.schemas import ItemRead, ItemUpdate, StockMovementLine
 from app.modules.taxes.models import Tax
@@ -16,6 +17,11 @@ def _validate_item(nombre: str, se_vende: bool, es_insumo: bool) -> None:
         raise BusinessError("El nombre del producto es obligatorio")
     if not se_vende and not es_insumo:
         raise BusinessError("El producto debe venderse, ser insumo, o las dos cosas")
+
+
+def _validate_unit(unidad: str) -> None:
+    if unidad not in UNITS:
+        raise BusinessError(f"La unidad «{unidad}» no está en la lista de unidades")
 
 
 def _validate_tax(session: Session, impuesto_id: int, empresa_id: int) -> None:
@@ -107,6 +113,7 @@ def create_item(
     cantidad_inicial: Decimal = Decimal(0),
 ) -> ItemRead:
     _validate_item(nombre, se_vende, es_insumo)
+    _validate_unit(unidad)
     _validate_tax(session, impuesto_id, empresa_id)
 
     if codigo:
