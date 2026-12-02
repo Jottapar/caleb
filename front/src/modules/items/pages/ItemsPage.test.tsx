@@ -61,7 +61,7 @@ it("muestra la lista de productos con sus existencias", async () => {
   // Costo y precio en COP sin decimales; existencias sin decimal cuando es entero
   expect(screen.getByText(/^2\.000\sCOP$/)).toBeInTheDocument();
   expect(screen.getByText(/^3\.500\sCOP$/)).toBeInTheDocument();
-  expect(screen.getByRole("cell", { name: "10" })).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "10 und" })).toBeInTheDocument();
 });
 
 it("registra un producto y aparece en la lista", async () => {
@@ -585,7 +585,7 @@ it("actualiza las existencias de todas las líneas al confirmar", async () => {
     within(dialog).getByRole("button", { name: "Actualizar existencias" }),
   );
 
-  expect(await screen.findByText("15")).toBeInTheDocument();
+  expect(await screen.findByText("15 und")).toBeInTheDocument();
 });
 
 it("si falla la actualización, el carrito sigue con sus líneas y muestra el error", async () => {
@@ -1594,4 +1594,12 @@ it("el drawer de editar muestra la unidad del producto sin dejar cambiarla", asy
   await user.click(within(drawer).getByRole("button", { name: /guardar/i }));
   await waitFor(() => expect(enviado).toHaveProperty("nombre"));
   expect(enviado).not.toHaveProperty("unidad");
+});
+
+it("la tabla muestra la unidad abreviada junto a las existencias", async () => {
+  mockItems([{ ...HARINA, unidad: "kg", existencias: "12.5000" }]);
+
+  renderPage();
+
+  expect(await screen.findByRole("cell", { name: "12,5 kg" })).toBeInTheDocument();
 });

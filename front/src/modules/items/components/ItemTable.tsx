@@ -82,7 +82,9 @@ export function ItemTable({
               <Table.Cell>{row.item.nombre}</Table.Cell>
               <Table.Cell>{formatCop(row.item.costo)}</Table.Cell>
               <Table.Cell>{formatCop(row.item.precio_venta)}</Table.Cell>
-              <Table.Cell>{formatStock(row.item.existencias)}</Table.Cell>
+              <Table.Cell>
+                {formatStock(row.item.existencias)} {row.item.unidad}
+              </Table.Cell>
               <Table.Cell>
                 <Button
                   size="sm"
