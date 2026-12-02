@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTaxes } from "../../taxes/hooks/useTaxes";
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
 import type { Item, ItemCreate, ItemUpdate } from "../types";
-import { UNIT_FAMILIES } from "../units";
+import { UNIT_FAMILIES } from "../../../shared/lib/units";
 
 type Props = (
   | { initialValues?: undefined; onSubmit: (data: ItemCreate) => void }

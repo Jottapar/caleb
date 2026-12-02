@@ -2,7 +2,7 @@ import { Button, Table } from "@chakra-ui/react";
 
 import { formatCop, formatStock } from "../../../shared/lib/formatters";
 import type { Item, ProductRow } from "../types";
-import { unitSymbol } from "../units";
+import { unitSymbol } from "../../../shared/lib/units";
 import type { TechnicalSheet } from "../../technicalSheets";
 
 type Props = {

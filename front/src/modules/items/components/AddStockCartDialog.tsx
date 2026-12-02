@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
 import type { Item, StockCartLine } from "../types";
-import { unitLabel, unitSymbol } from "../units";
+import { unitLabel, unitSymbol } from "../../../shared/lib/units";
 
 type Props = {
   items: Item[];
