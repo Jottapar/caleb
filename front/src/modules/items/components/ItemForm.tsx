@@ -1,14 +1,16 @@
 import { Button, Checkbox, Field, HStack, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
+import { ImageField, type PendingImage } from "../../../shared/components/ui/ImageField";
 import { useTaxes } from "../../taxes/hooks/useTaxes";
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
 import type { Item, ItemCreate, ItemUpdate } from "../types";
+import { ProductImage } from "./ProductImage";
 import { UNIT_FAMILIES } from "../../../shared/lib/units";
 
 type Props = (
-  | { initialValues?: undefined; onSubmit: (data: ItemCreate) => void }
-  | { initialValues: Item; onSubmit: (data: ItemUpdate) => void }
+  | { initialValues?: undefined; onSubmit: (data: ItemCreate, imagen: PendingImage) => void }
+  | { initialValues: Item; onSubmit: (data: ItemUpdate, imagen: PendingImage) => void }
 ) & {
   onCancel?: () => void;
   isSubmitting: boolean;
@@ -33,6 +35,8 @@ export function ItemForm({
   // Al crear, por defecto un producto se vende y no es insumo (igual que los defaults del backend).
   const [seVende, setSeVende] = useState(initialValues?.se_vende ?? true);
   const [esInsumo, setEsInsumo] = useState(initialValues?.es_insumo ?? false);
+  // La imagen elegida o quitada todavia no se sube: viaja al pulsar Guardar.
+  const [pendingImage, setPendingImage] = useState<PendingImage>(null);
 
   const impuestoSeleccionado = impuestoId || taxes.data?.[0]?.id.toString() || "";
 
@@ -47,7 +51,7 @@ export function ItemForm({
         impuesto_id: Number(impuestoSeleccionado),
         se_vende: seVende,
         es_insumo: esInsumo,
-      });
+      }, pendingImage);
       return;
     }
     onSubmit({
@@ -60,7 +64,7 @@ export function ItemForm({
       impuesto_id: Number(impuestoSeleccionado),
       se_vende: seVende,
       es_insumo: esInsumo,
-    });
+    }, pendingImage);
   }
 
   return (
@@ -150,6 +154,22 @@ export function ItemForm({
           <Checkbox.Label>Es insumo</Checkbox.Label>
         </Checkbox.Root>
       </Stack>
+
+      <ImageField
+        texts={{
+          label: "Imagen",
+          typeError: "La imagen debe ser PNG, JPG o WebP",
+          sizeError: "La imagen no puede pesar más de 5 MB",
+          remove: "Quitar imagen",
+          removedNote: "La imagen se quitará al guardar.",
+          previewAlt: "Vista previa de la imagen",
+          cropTitle: "Recortar imagen",
+        }}
+        current={
+          initialValues?.imagen_ruta ? <ProductImage item={initialValues} maxH="32" /> : null
+        }
+        onChange={setPendingImage}
+      />
 
       {errorMessage && <Text color="fg.error">{errorMessage}</Text>}
 

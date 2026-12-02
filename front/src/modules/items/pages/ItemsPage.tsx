@@ -12,6 +12,7 @@ import {
 import { isAxiosError } from "axios";
 import { useState } from "react";
 
+import type { PendingImage } from "../../../shared/components/ui/ImageField";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { formatStock } from "../../../shared/lib/formatters";
 import { normalizeText } from "../../../shared/lib/normalizeText";
@@ -32,7 +33,7 @@ import { ItemForm } from "../components/ItemForm";
 import { ItemTable } from "../components/ItemTable";
 import { ProductLabelsDialog } from "../components/ProductLabelsDialog";
 import { useAddStockBulk } from "../hooks/useAddStockBulk";
-import { useCreateItem } from "../hooks/useCreateItem";
+import { ItemImageSaveError, useCreateItem } from "../hooks/useCreateItem";
 import { useDeleteItem } from "../hooks/useDeleteItem";
 import { useItems } from "../hooks/useItems";
 import { useUpdateItem } from "../hooks/useUpdateItem";
@@ -56,6 +57,11 @@ const ERROR_GENERICO_EDITAR_FICHA =
   "No se pudo editar la ficha técnica. Intenta de nuevo.";
 const ERROR_GENERICO_FICHA =
   "No se pudo crear la ficha técnica. Intenta de nuevo.";
+
+// El mensaje en espanol que el backend manda en un error de negocio, si lo hay.
+function backendMessage(error: unknown): string | null {
+  return isAxiosError(error) ? (error.response?.data?.message ?? null) : null;
+}
 
 function getErrorMessage(
   isError: boolean,
@@ -116,6 +122,8 @@ export function ItemsPage() {
   const [editingSheet, setEditingSheet] = useState<TechnicalSheet | null>(null);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
   const [deletingItem, setDeletingItem] = useState<Item | null>(null);
+  // El aviso de que un producto se creó pero su imagen no (la ventana de crear ya se cerró).
+  const [imageWarning, setImageWarning] = useState<string | null>(null);
   // El producto del que se están imprimiendo etiquetas (null: la ventana está cerrada)
   const [labelsItem, setLabelsItem] = useState<Item | null>(null);
   const [deletingSheet, setDeletingSheet] = useState<TechnicalSheet | null>(
@@ -203,6 +211,7 @@ export function ItemsPage() {
   function handleOpenCreate() {
     // Limpia el error de un intento anterior para que no aparezca al reabrir la ventana.
     createItem.reset();
+    setImageWarning(null);
     setCreating(true);
   }
 
@@ -232,8 +241,23 @@ export function ItemsPage() {
 
   // La ventana se cierra solo si el backend guardó: si falla, queda abierta con los
   // datos escritos y el error a la vista para que el usuario corrija.
-  function handleCreate(data: ItemCreate) {
-    createItem.mutate(data, { onSuccess: () => setCreating(false) });
+  function handleCreate(data: ItemCreate, imagen: PendingImage) {
+    createItem.mutate(
+      { data, imagen },
+      {
+        onSuccess: () => setCreating(false),
+        // El producto ya quedó creado: la ventana se cierra para que guardar otra vez no lo
+        // repita, y el aviso queda arriba de la tabla. La imagen se puede subir desde Editar.
+        onError: (error) => {
+          if (error instanceof ItemImageSaveError) {
+            setCreating(false);
+            setImageWarning(
+              `El producto se guardó, pero la imagen no: ${backendMessage(error.original) ?? "no se pudo guardar"}`,
+            );
+          }
+        },
+      },
+    );
   }
 
   function handleViewChange(newView: View) {
@@ -282,12 +306,12 @@ export function ItemsPage() {
     }
   }
 
-  function handleUpdate(data: ItemUpdate) {
+  function handleUpdate(data: ItemUpdate, imagen: PendingImage) {
     if (!editingItem) {
       return;
     }
     updateItem.mutate(
-      { id: editingItem.id, data },
+      { id: editingItem.id, data, imagen },
       { onSuccess: () => setEditingItem(null) },
     );
   }
@@ -369,6 +393,8 @@ export function ItemsPage() {
           No pudimos cargar tus productos. Intenta de nuevo.
         </Text>
       )}
+
+      {imageWarning && <Text color="fg.error">{imageWarning}</Text>}
 
       {hasData && rows.length === 0 && (
         <Text color="fg.muted">No tienes productos registrados todavía.</Text>
@@ -478,10 +504,12 @@ export function ItemsPage() {
                   onSubmit={handleUpdate}
                   onCancel={() => setEditingItem(null)}
                   isSubmitting={updateItem.isPending}
-                  errorMessage={getErrorMessage(
-                    updateItem.isError,
-                    updateItem.error,
-                  )}
+                  errorMessage={
+                    // Los datos ya se guardaron: el drawer queda abierto para reintentar la imagen.
+                    updateItem.error instanceof ItemImageSaveError
+                      ? `El producto se guardó, pero la imagen no: ${backendMessage(updateItem.error.original) ?? "no se pudo guardar"}`
+                      : getErrorMessage(updateItem.isError, updateItem.error)
+                  }
                 />
               </Drawer.Body>
             </Drawer.Content>

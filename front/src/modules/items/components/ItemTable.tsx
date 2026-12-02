@@ -1,7 +1,8 @@
-import { Button, Table } from "@chakra-ui/react";
+import { Box, Button, HStack, Table } from "@chakra-ui/react";
 
 import { formatCop, formatStock } from "../../../shared/lib/formatters";
 import type { Item, ProductRow } from "../types";
+import { ProductImage } from "./ProductImage";
 import { unitSymbol } from "../../../shared/lib/units";
 import type { TechnicalSheet } from "../../technicalSheets";
 
@@ -82,7 +83,15 @@ export function ItemTable({
           ) : (
             <Table.Row key={`item-${row.item.id}`}>
               <Table.Cell>{row.item.codigo}</Table.Cell>
-              <Table.Cell>{row.item.nombre}</Table.Cell>
+              <Table.Cell>
+                {/* La caja tiene medida fija: con o sin imagen, los nombres quedan alineados. */}
+                <HStack>
+                  <Box boxSize="8" flexShrink="0">
+                    <ProductImage item={row.item} boxSize="8" fit="cover" borderRadius="sm" />
+                  </Box>
+                  {row.item.nombre}
+                </HStack>
+              </Table.Cell>
               <Table.Cell>{formatCop(row.item.costo)}</Table.Cell>
               <Table.Cell>{formatCop(row.item.precio_venta)}</Table.Cell>
               <Table.Cell>

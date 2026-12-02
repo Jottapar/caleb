@@ -12,6 +12,8 @@ export type Item = {
   se_vende: boolean;
   es_insumo: boolean;
   activo: boolean;
+  // La ruta de la imagen ('' si no tiene). Cambia con cada imagen nueva: es la version de la miniatura.
+  imagen_ruta: string;
   existencias: string;
   // Calculado por el backend: si ya tiene entradas o salidas de inventario (entonces no se elimina)
   tiene_movimientos: boolean;
