@@ -96,6 +96,9 @@ Cada una tiene su motivo escrito en `06. Decisiones.md`; aquí va el resumen eje
 - **La base de datos solo cambia por migraciones de Alembic.** Nunca `create_all` en la app. La
   migración se commitea junto al cambio de modelo que la originó, y el archivo generado se **revisa
   a mano** antes de aplicarlo.
+- **La API no completa datos que faltan.** Si un campo es obligatorio, la petición que no lo trae
+  se rechaza; el backend no le pone un valor por su cuenta. Los defaults solo existen donde una
+  regla de negocio los define (por ejemplo, `und` al crear un producto).
 - **Tests contra PostgreSQL real** (Docker). Nunca SQLite: hay tipos de Postgres que no existe ahí y
   los tests darían falsos resultados. Nunca mocks de la base ni de los propios servicios.
 
