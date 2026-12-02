@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { beforeEach } from "vitest";
+import { beforeEach, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -1747,4 +1747,90 @@ it("el drawer de editar una ficha muestra cada insumo con su unidad y su costo c
   expect(within(drawer).getByRole("cell", { name: "250 g" })).toBeInTheDocument();
   // 250 g de una harina de 4.000 el kg = 1.000
   expect(within(drawer).getByRole("cell", { name: /^1\.000\sCOP$/ })).toBeInTheDocument();
+});
+
+// --- Código de barras y etiquetas (historia 3f) ---
+
+it("cada producto ofrece Etiquetas, sea insumo o de venta, y las fichas técnicas no", async () => {
+  mockItems([HARINA, SHAMPOO]);
+  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
+
+  renderPage();
+
+  const filaHarina = (await screen.findByText("Harina de trigo")).closest("tr") as HTMLElement;
+  const filaShampoo = screen.getByText("Shampoo").closest("tr") as HTMLElement;
+  const filaFicha = (await screen.findByText("Corte de pelo para hombre")).closest("tr") as HTMLElement;
+  expect(within(filaHarina).getByRole("button", { name: "Etiquetas" })).toBeInTheDocument();
+  expect(within(filaShampoo).getByRole("button", { name: "Etiquetas" })).toBeInTheDocument();
+  expect(within(filaFicha).queryByRole("button", { name: "Etiquetas" })).not.toBeInTheDocument();
+});
+
+async function openLabelsDialog(user: ReturnType<typeof userEvent.setup>, nombre: string) {
+  const fila = (await screen.findByText(nombre)).closest("tr") as HTMLElement;
+  await user.click(within(fila).getByRole("button", { name: "Etiquetas" }));
+  return screen.findByRole("dialog", { name: `Etiquetas de ${nombre}` });
+}
+
+it("las etiquetas muestran nombre, código y precio con unidad, tantas como copias pida", async () => {
+  mockItems([{ ...HARINA, unidad: "kg" }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openLabelsDialog(user, "Harina de trigo");
+  const copias = within(dialog).getByLabelText("Copias");
+
+  expect(copias).toHaveValue("1");
+  await user.clear(copias);
+  await user.type(copias, "3");
+
+  const etiquetas = within(dialog).getAllByRole("listitem");
+  expect(etiquetas).toHaveLength(3);
+  for (const etiqueta of etiquetas) {
+    expect(within(etiqueta).getByText("Harina de trigo")).toBeInTheDocument();
+    expect(within(etiqueta).getByText("HAR-001")).toBeInTheDocument();
+    expect(within(etiqueta).getByText(/^3\.500\sCOP \/ kg$/)).toBeInTheDocument();
+  }
+});
+
+it("el código de barras de cada etiqueta lleva el código del producto", async () => {
+  // HAR-001 es un código escrito a mano, con letras y guion: Code 128 lo admite tal cual
+  mockItems([HARINA]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openLabelsDialog(user, "Harina de trigo");
+
+  const etiqueta = within(dialog).getByRole("listitem");
+  const codigoDeBarras = within(etiqueta).getByRole("img", { name: "Código de barras HAR-001" });
+  expect(codigoDeBarras.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+});
+
+it("Imprimir abre el diálogo de impresión del navegador", async () => {
+  // jsdom no imprime: se reemplaza window.print (API del navegador) solo para ver que se llama
+  const imprimir = vi.spyOn(window, "print").mockImplementation(() => {});
+  mockItems([HARINA]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openLabelsDialog(user, "Harina de trigo");
+  await user.click(within(dialog).getByRole("button", { name: "Imprimir" }));
+
+  expect(imprimir).toHaveBeenCalledOnce();
+  imprimir.mockRestore();
+});
+
+it("si el código tiene tildes o ñ, avisa que no cabe en un código de barras y no deja imprimir", async () => {
+  mockItems([{ ...HARINA, codigo: "AZÚCAR-01", nombre: "Azúcar" }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openLabelsDialog(user, "Azúcar");
+
+  expect(
+    within(dialog).getByText(
+      "Este código tiene caracteres que no caben en un código de barras (tildes o ñ). Cámbialo para imprimir su etiqueta.",
+    ),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByRole("img", { name: /código de barras/i })).not.toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Imprimir" })).toBeDisabled();
 });

@@ -11,6 +11,7 @@
     "test": "vitest"
   },
   "dependencies": {
+    "@bwip-js/browser": "^4.11.4",
     "@chakra-ui/react": "^3.38.0",
     "@emotion/react": "^11.14.0",
     "@tanstack/react-query": "^5.107.1",

@@ -30,6 +30,7 @@ import { AddStockCartDialog } from "../components/AddStockCartDialog";
 import { ItemFilters, type UseFilter } from "../components/ItemFilters";
 import { ItemForm } from "../components/ItemForm";
 import { ItemTable } from "../components/ItemTable";
+import { ProductLabelsDialog } from "../components/ProductLabelsDialog";
 import { useAddStockBulk } from "../hooks/useAddStockBulk";
 import { useCreateItem } from "../hooks/useCreateItem";
 import { useDeleteItem } from "../hooks/useDeleteItem";
@@ -115,6 +116,8 @@ export function ItemsPage() {
   const [editingSheet, setEditingSheet] = useState<TechnicalSheet | null>(null);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
   const [deletingItem, setDeletingItem] = useState<Item | null>(null);
+  // El producto del que se están imprimiendo etiquetas (null: la ventana está cerrada)
+  const [labelsItem, setLabelsItem] = useState<Item | null>(null);
   const [deletingSheet, setDeletingSheet] = useState<TechnicalSheet | null>(
     null,
   );
@@ -413,6 +416,7 @@ export function ItemsPage() {
                 onEditSheet={handleOpenEditSheet}
                 onSetActive={handleSetActive}
                 onDelete={setDeletingItem}
+                onLabels={setLabelsItem}
                 onDeleteSheet={setDeletingSheet}
               />
               <TablePagination
@@ -602,6 +606,10 @@ export function ItemsPage() {
             ERROR_GENERICO_EDITAR_FICHA,
           )}
         />
+      )}
+
+      {labelsItem && (
+        <ProductLabelsDialog item={labelsItem} onClose={() => setLabelsItem(null)} />
       )}
 
       {isAddStockDialogOpen && items.data && (

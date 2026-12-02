@@ -13,6 +13,7 @@ type Props = {
   // Quien la usa decide si pide confirmación (desactivar) o cambia directo (activar).
   onSetActive: (row: ProductRow, activo: boolean) => void;
   onDelete: (item: Item) => void;
+  onLabels: (item: Item) => void;
   onDeleteSheet: (sheet: TechnicalSheet) => void;
 };
 
@@ -22,6 +23,7 @@ export function ItemTable({
   onEditSheet,
   onSetActive,
   onDelete,
+  onLabels,
   onDeleteSheet,
 }: Props) {
   return (
@@ -93,6 +95,13 @@ export function ItemTable({
                   onClick={() => onEdit(row.item)}
                 >
                   Editar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onLabels(row.item)}
+                >
+                  Etiquetas
                 </Button>
                 {activeButton}
                 {/* Eliminar es para limpiar un producto registrado por error: solo si ya está
