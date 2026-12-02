@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -7,6 +9,7 @@ import app.models  # noqa: F401 (registra todos los modelos en la metadata)
 from app.core import database
 from app.core.config import settings
 from app.core.database import get_session
+from app.core.storage import Storage, get_storage
 from app.main import app
 
 
@@ -97,3 +100,17 @@ def log_in_as_other_admin():
         return maria["id"]
 
     return entrar
+
+
+@pytest.fixture
+def storage(client):
+    """El almacen real (caleb-dev), con una carpeta propia para este test.
+
+    Sustituye al almacen de la app por uno con prefijo `tests/<id-aleatorio>/`, y al terminar
+    borra todo lo que haya quedado ahi. Depende de `client` para que su limpieza de
+    `dependency_overrides` ocurra despues de la nuestra.
+    """
+    almacen = Storage(prefix=f"tests/{uuid4().hex}/")
+    app.dependency_overrides[get_storage] = lambda: almacen
+    yield almacen
+    almacen.delete_all()

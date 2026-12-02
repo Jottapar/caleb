@@ -1,8 +1,6 @@
 import os
 from io import BytesIO
-from uuid import uuid4
 
-import pytest
 from botocore.exceptions import ClientError
 from PIL import Image
 
@@ -11,20 +9,6 @@ from app.main import app
 from app.modules.users import service as users_service
 
 URL = "/api/v1/company/logo"
-
-
-@pytest.fixture
-def storage(client):
-    """El almacen real (caleb-dev), con una carpeta propia para este test.
-
-    Sustituye al almacen de la app por uno con prefijo `tests/<id-aleatorio>/`, y al terminar
-    borra todo lo que haya quedado ahi. Depende de `client` para que su limpieza de
-    `dependency_overrides` ocurra despues de la nuestra.
-    """
-    almacen = Storage(prefix=f"tests/{uuid4().hex}/")
-    app.dependency_overrides[get_storage] = lambda: almacen
-    yield almacen
-    almacen.delete_all()
 
 
 def _csrf_headers(logged_in_client):
