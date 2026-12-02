@@ -184,7 +184,6 @@ const HARINA = {
   es_insumo: false,
   activo: true,
   existencias: "10.0000",
-  tiene_movimientos: true,
 };
 
 it("abre el drawer con los datos del producto al hacer click en Editar", async () => {
@@ -344,20 +343,18 @@ it("muestra el mensaje del backend y deja el diálogo abierto si un insumo lo us
   expect(screen.getByRole("alertdialog")).toBeInTheDocument();
 });
 
-// Un producto registrado por error: inactivo y sin ningún movimiento, el único que se elimina.
-const POR_ERROR = {
+// Un producto inactivo, con existencias y movimientos: ahora también se elimina (historia 3h).
+const INACTIVO = {
   ...HARINA,
   activo: false,
-  existencias: "0.0000",
-  tiene_movimientos: false,
 };
 
 async function abrirInactivos(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "Inactivos" }));
 }
 
-it("elimina un producto inactivo y sin movimientos al confirmar en el diálogo", async () => {
-  let items = [POR_ERROR];
+it("eliminar un producto con movimientos explica que el historial se conserva y lo saca de la tabla", async () => {
+  let items = [HARINA];
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
     http.get(ITEMS_URL, () => HttpResponse.json(items)),
@@ -369,9 +366,14 @@ it("elimina un producto inactivo y sin movimientos al confirmar en el diálogo",
   const user = userEvent.setup();
 
   renderPage();
-  await abrirInactivos(user);
   await user.click(await screen.findByRole("button", { name: /eliminar/i }));
   const dialog = await screen.findByRole("alertdialog");
+
+  expect(
+    within(dialog).getByText(
+      "¿Seguro que quieres eliminar Harina de trigo? Dejará de aparecer en tus listas, pero los recibos y reportes viejos lo conservan. Por ahora no se puede restaurar.",
+    ),
+  ).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: /eliminar/i }));
 
   expect(
@@ -379,64 +381,44 @@ it("elimina un producto inactivo y sin movimientos al confirmar en el diálogo",
   ).toBeInTheDocument();
 });
 
-it("no ofrece Eliminar en un producto activo, aunque no tenga movimientos", async () => {
-  mockItems([{ ...POR_ERROR, activo: true }]);
-
-  renderPage();
-
-  await screen.findByText("Harina de trigo");
-  expect(
-    screen.queryByRole("button", { name: /eliminar/i }),
-  ).not.toBeInTheDocument();
-});
-
-it("no ofrece Eliminar en un producto inactivo que ya tiene movimientos", async () => {
-  mockItems([{ ...POR_ERROR, tiene_movimientos: true }]);
+it("ofrece Eliminar en un producto activo y en uno inactivo, con o sin movimientos", async () => {
+  mockItems([HARINA, { ...INACTIVO, id: 5, codigo: "AZU-001", nombre: "Azúcar" }]);
   const user = userEvent.setup();
 
   renderPage();
-  await abrirInactivos(user);
 
-  await screen.findByText("Harina de trigo");
-  // Se puede reactivar, pero no eliminar
-  expect(screen.getByRole("button", { name: "Activar" })).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: /eliminar/i }),
-  ).not.toBeInTheDocument();
+  // Activos: Harina tiene movimientos y aun así se puede eliminar
+  const filaHarina = (await screen.findByText("Harina de trigo")).closest("tr") as HTMLElement;
+  expect(within(filaHarina).getByRole("button", { name: /eliminar/i })).toBeInTheDocument();
+  // Inactivos: también
+  await abrirInactivos(user);
+  const filaAzucar = (await screen.findByText("Azúcar")).closest("tr") as HTMLElement;
+  expect(within(filaAzucar).getByRole("button", { name: /eliminar/i })).toBeInTheDocument();
 });
 
-it("muestra el error del backend cuando la eliminación falla", async () => {
+it("si una ficha usa el insumo, muestra el mensaje del backend y deja el diálogo abierto", async () => {
+  const mensaje =
+    "No se puede eliminar Harina de trigo porque la ficha técnica Pan lo está utilizando";
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([POR_ERROR])),
+    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
     http.delete(`${ITEMS_URL}/:id`, () =>
-      HttpResponse.json(
-        {
-          error: "business_error",
-          message:
-            "No se puede eliminar un producto que ya tiene movimientos de inventario",
-        },
-        { status: 422 },
-      ),
+      HttpResponse.json({ error: "business_error", message: mensaje }, { status: 422 }),
     ),
   );
   const user = userEvent.setup();
 
   renderPage();
-  await abrirInactivos(user);
   await user.click(await screen.findByRole("button", { name: /eliminar/i }));
   const dialog = await screen.findByRole("alertdialog");
   await user.click(within(dialog).getByRole("button", { name: /eliminar/i }));
 
-  expect(
-    await within(dialog).findByText(
-      "No se puede eliminar un producto que ya tiene movimientos de inventario",
-    ),
-  ).toBeInTheDocument();
+  expect(await within(dialog).findByText(mensaje)).toBeInTheDocument();
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
 });
 
 it("no elimina el producto si cancelo el diálogo", async () => {
-  mockItems([POR_ERROR]);
+  mockItems([INACTIVO]);
   const user = userEvent.setup();
 
   renderPage();

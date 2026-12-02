@@ -113,18 +113,16 @@ export function ItemTable({
                   Etiquetas
                 </Button>
                 {activeButton}
-                {/* Eliminar es para limpiar un producto registrado por error: solo si ya está
-                    inactivo y nunca tuvo movimientos. Lo que ya se usó solo se desactiva. */}
-                {!row.item.activo && !row.item.tiene_movimientos && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    colorPalette="red"
-                    onClick={() => onDelete(row.item)}
-                  >
-                    Eliminar
-                  </Button>
-                )}
+                {/* Eliminar es borrado lógico: sale para todo producto, activo o inactivo, con o sin
+                    historia. El backend rechaza un insumo que una ficha usa. */}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  colorPalette="red"
+                  onClick={() => onDelete(row.item)}
+                >
+                  Eliminar
+                </Button>
               </Table.Cell>
             </Table.Row>
           );

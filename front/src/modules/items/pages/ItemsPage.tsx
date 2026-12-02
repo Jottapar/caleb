@@ -578,9 +578,12 @@ export function ItemsPage() {
                 <Dialog.Title>Eliminar {deletingName}</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
+                {/* Un producto se elimina con borrado lógico: el historial se conserva. Una ficha
+                    todavía se borra de verdad (historia 7d). */}
                 <Text>
-                  ¿Seguro que quieres eliminar {deletingName}? Esta acción no se
-                  puede deshacer.
+                  {deletingItem
+                    ? `¿Seguro que quieres eliminar ${deletingName}? Dejará de aparecer en tus listas, pero los recibos y reportes viejos lo conservan. Por ahora no se puede restaurar.`
+                    : `¿Seguro que quieres eliminar ${deletingName}? Esta acción no se puede deshacer.`}
                 </Text>
                 {deleteErrorMessage && (
                   <Text color="fg.error" mt="2">

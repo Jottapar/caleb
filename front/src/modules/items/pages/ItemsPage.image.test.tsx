@@ -52,7 +52,6 @@ const HARINA = {
   activo: true,
   imagen_ruta: "",
   existencias: "10.0000",
-  tiene_movimientos: true,
 };
 
 beforeEach(() => {
