@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, UploadFile, status
 
 from app.core.database import SessionDep
+from app.core.images import PESO_MAXIMO
 from app.core.security import auth
+from app.core.storage import StorageDep
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.items import service
 from app.modules.items.schemas import (
@@ -51,3 +53,31 @@ def add_stock_bulk(
     data: BulkStockMovementCreate, session: SessionDep, empresa_id: CurrentCompanyId
 ):
     return service.add_stock_bulk(session, empresa_id, data.lineas)
+
+
+@router.put("/{item_id}/image", status_code=status.HTTP_204_NO_CONTENT)
+def upload_item_image(
+    item_id: int,
+    file: UploadFile,
+    session: SessionDep,
+    storage: StorageDep,
+    empresa_id: CurrentCompanyId,
+):
+    # Se lee con tope (el maximo + 1 byte), como el logo: nunca se carga en memoria mas que eso.
+    contenido = file.file.read(PESO_MAXIMO + 1)
+    service.save_image(session, storage, item_id, empresa_id, contenido, file.content_type)
+
+
+@router.get("/{item_id}/image")
+def get_item_image(
+    item_id: int, session: SessionDep, storage: StorageDep, empresa_id: CurrentCompanyId
+):
+    contenido, media_type = service.read_image(session, storage, item_id, empresa_id)
+    return Response(content=contenido, media_type=media_type)
+
+
+@router.delete("/{item_id}/image", status_code=status.HTTP_204_NO_CONTENT)
+def remove_item_image(
+    item_id: int, session: SessionDep, storage: StorageDep, empresa_id: CurrentCompanyId
+):
+    service.remove_image(session, storage, item_id, empresa_id)

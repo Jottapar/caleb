@@ -50,6 +50,9 @@ class ItemRead(SQLModel):
     se_vende: bool
     es_insumo: bool
     activo: bool
+    # La ruta de la imagen ('' si no tiene). Cambia con cada imagen nueva: el front la usa como
+    # version en la URL de la miniatura, para que el navegador no muestre la vieja guardada en cache.
+    imagen_ruta: str
     existencias: Decimal
     # Calculado: si ya tiene entradas o salidas de inventario. Un producto con movimientos no se elimina.
     tiene_movimientos: bool
