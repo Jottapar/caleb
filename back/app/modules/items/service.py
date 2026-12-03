@@ -109,12 +109,12 @@ def _validate_not_used_by_any_sheet(session: Session, item: Item) -> None:
         return
     if len(nombres) == 1:
         raise BusinessError(
-            f"No se puede eliminar {item.nombre} porque la ficha técnica "
-            f"{nombres[0]} lo está utilizando"
+            f"No se puede eliminar {item.nombre} porque la ficha tecnica "
+            f"{nombres[0]} lo esta utilizando"
         )
     raise BusinessError(
-        f"No se puede eliminar {item.nombre} porque las fichas técnicas "
-        f"{', '.join(nombres)} lo están utilizando"
+        f"No se puede eliminar {item.nombre} porque las fichas tecnicas "
+        f"{', '.join(nombres)} lo estan utilizando"
     )
 
 

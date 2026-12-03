@@ -825,8 +825,8 @@ def test_delete_supply_used_by_a_sheet_is_rejected_naming_the_sheet(logged_in_cl
     assert response.status_code == 422
     assert response.json()["error"] == "business_error"
     assert response.json()["message"] == (
-        "No se puede eliminar Gel porque la ficha técnica "
-        "Corte de pelo para hombre lo está utilizando"
+        "No se puede eliminar Gel porque la ficha tecnica "
+        "Corte de pelo para hombre lo esta utilizando"
     )
     # El producto sigue en la lista
     ids = [i["id"] for i in logged_in_client.get("/api/v1/items").json()]
@@ -851,7 +851,7 @@ def test_delete_supply_used_by_an_inactive_sheet_is_also_rejected_naming_every_s
     assert activa["activo"] is True
     assert response.status_code == 422
     assert response.json()["message"] == (
-        "No se puede eliminar Gel porque las fichas técnicas Barba, Corte clásico lo están utilizando"
+        "No se puede eliminar Gel porque las fichas tecnicas Barba, Corte clásico lo estan utilizando"
     )
 
 
