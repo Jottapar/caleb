@@ -14,6 +14,7 @@ from app.modules.companies.models import Company
 from app.modules.items.models import CUATRO_DECIMALES, InventoryMovement, Item
 from app.modules.items.schemas import ItemRead, ItemUpdate, StockMovementLine
 from app.modules.taxes.models import Tax
+from app.modules.technical_sheets.messages import in_use_message
 from app.modules.technical_sheets.models import TechnicalSheet, TechnicalSheetItemLine
 
 
@@ -89,33 +90,15 @@ def _names_of_sheets_using(session: Session, item: Item, solo_activas: bool) -> 
 def _validate_not_used_by_active_sheets(session: Session, item: Item) -> None:
     """Un insumo que una ficha tecnica activa necesita no se puede desactivar."""
     nombres = _names_of_sheets_using(session, item, solo_activas=True)
-    if not nombres:
-        return
-    if len(nombres) == 1:
-        raise BusinessError(
-            f"No se puede desactivar {item.nombre} porque la ficha tecnica "
-            f"{nombres[0]} lo esta utilizando"
-        )
-    raise BusinessError(
-        f"No se puede desactivar {item.nombre} porque las fichas tecnicas "
-        f"{', '.join(nombres)} lo estan utilizando"
-    )
+    if nombres:
+        raise BusinessError(in_use_message("desactivar", item.nombre, nombres, "lo"))
 
 
 def _validate_not_used_by_any_sheet(session: Session, item: Item) -> None:
     """Un insumo que una ficha tecnica usa, activa o inactiva, no se puede eliminar."""
     nombres = _names_of_sheets_using(session, item, solo_activas=False)
-    if not nombres:
-        return
-    if len(nombres) == 1:
-        raise BusinessError(
-            f"No se puede eliminar {item.nombre} porque la ficha tecnica "
-            f"{nombres[0]} lo esta utilizando"
-        )
-    raise BusinessError(
-        f"No se puede eliminar {item.nombre} porque las fichas tecnicas "
-        f"{', '.join(nombres)} lo estan utilizando"
-    )
+    if nombres:
+        raise BusinessError(in_use_message("eliminar", item.nombre, nombres, "lo"))
 
 
 def get_stock(session: Session, item_id: int) -> Decimal:
