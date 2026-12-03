@@ -2128,3 +2128,49 @@ it("el costo de la línea de un insumo usa el costo de una unidad", async () => 
   expect(within(dialog).getByRole("cell", { name: /^760\sCOP$/ })).toBeInTheDocument();
   expect(within(dialog).getByText(/costo de la ficha: 760\sCOP/i)).toBeInTheDocument();
 });
+
+// --- Proteger una ficha que esta dentro de otra (historia 7h) ---
+
+it("desactivar una ficha que otra lleva muestra el mensaje del backend y deja el diálogo abierto", async () => {
+  const mensaje =
+    "No se puede desactivar Salsa de la casa porque la ficha tecnica Hamburguesa la esta utilizando";
+  mockItems([]);
+  server.use(
+    http.get(SHEETS_URL, () => HttpResponse.json([SALSA])),
+    http.patch(`${SHEETS_URL}/:id`, () =>
+      HttpResponse.json({ error: "business_error", message: mensaje }, { status: 422 }),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Desactivar" }));
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Desactivar" }));
+
+  expect(await within(dialog).findByText(mensaje)).toBeInTheDocument();
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  expect(screen.getByText("Salsa de la casa")).toBeInTheDocument();
+});
+
+it("eliminar una ficha que otra lleva muestra el mensaje del backend y deja el diálogo abierto", async () => {
+  const mensaje =
+    "No se puede eliminar Salsa de la casa porque la ficha tecnica Hamburguesa la esta utilizando. Primero quitala de esa ficha";
+  mockItems([]);
+  server.use(
+    http.get(SHEETS_URL, () => HttpResponse.json([SALSA])),
+    http.delete(`${SHEETS_URL}/:id`, () =>
+      HttpResponse.json({ error: "business_error", message: mensaje }, { status: 422 }),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const fila = (await screen.findByText("Salsa de la casa")).closest("tr") as HTMLElement;
+  await user.click(within(fila).getByRole("button", { name: /eliminar/i }));
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: /eliminar/i }));
+
+  expect(await within(dialog).findByText(mensaje)).toBeInTheDocument();
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+});

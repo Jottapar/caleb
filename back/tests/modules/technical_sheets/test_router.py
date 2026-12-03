@@ -9,6 +9,7 @@ from app.modules.services.schemas import ServiceCreate
 from app.modules.taxes.models import Tax
 from app.modules.technical_sheets.models import (
     TechnicalSheet,
+    TechnicalSheetChildLine,
     TechnicalSheetItemLine,
     TechnicalSheetServiceLine,
 )
@@ -1172,3 +1173,135 @@ def test_sheet_cost_uses_the_cost_of_one_unit_of_the_supply(logged_in_client, se
     body = response.json()
     assert Decimal(body["insumos"][0]["costo_unitario"]) == Decimal("76")
     assert Decimal(body["costo"]) == Decimal("760")
+
+
+# ---------- Proteger una ficha que esta dentro de otra (historia 7h) ----------
+
+
+def _padre(logged_in_client, session, nombre, salsa, activa=True):
+    """Una ficha que lleva 0,05 de la salsa. Si `activa` es False, se desactiva despues de crearla."""
+    padre = _post(
+        logged_in_client,
+        session,
+        nombre=nombre,
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    ).json()
+    if not activa:
+        logged_in_client.patch(
+            f"{URL}/{padre['id']}", json={"activo": False}, headers=_csrf_headers(logged_in_client)
+        )
+    return padre
+
+
+def _desactivar_ficha(logged_in_client, sheet_id):
+    return logged_in_client.patch(
+        f"{URL}/{sheet_id}", json={"activo": False}, headers=_csrf_headers(logged_in_client)
+    )
+
+
+def _eliminar_ficha(logged_in_client, sheet_id):
+    return logged_in_client.delete(f"{URL}/{sheet_id}", headers=_csrf_headers(logged_in_client))
+
+
+def _ficha(logged_in_client, sheet_id) -> dict | None:
+    fichas = logged_in_client.get(URL).json()
+    return next((f for f in fichas if f["id"] == sheet_id), None)
+
+
+def test_cannot_deactivate_a_sheet_inside_an_active_sheet(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    _padre(logged_in_client, session, "Hamburguesa", salsa)
+
+    response = _desactivar_ficha(logged_in_client, salsa["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "No se puede desactivar Salsa de la casa porque la ficha tecnica "
+        "Hamburguesa la esta utilizando"
+    )
+    assert _ficha(logged_in_client, salsa["id"])["activo"] is True
+
+
+def test_deactivate_sheet_error_names_every_active_parent(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    _padre(logged_in_client, session, "Perro caliente", salsa)
+    _padre(logged_in_client, session, "Hamburguesa", salsa)
+
+    response = _desactivar_ficha(logged_in_client, salsa["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "No se puede desactivar Salsa de la casa porque las fichas tecnicas "
+        "Hamburguesa, Perro caliente la estan utilizando"
+    )
+
+
+def test_can_deactivate_a_sheet_whose_parents_are_inactive(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    _padre(logged_in_client, session, "Hamburguesa", salsa, activa=False)
+
+    response = _desactivar_ficha(logged_in_client, salsa["id"])
+
+    assert response.status_code == 200
+    assert response.json()["activo"] is False
+
+
+def test_cannot_delete_a_sheet_inside_another_naming_it(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    _padre(logged_in_client, session, "Hamburguesa", salsa)
+
+    response = _eliminar_ficha(logged_in_client, salsa["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "No se puede eliminar Salsa de la casa porque la ficha tecnica "
+        "Hamburguesa la esta utilizando. Primero quitala de esa ficha"
+    )
+    assert _ficha(logged_in_client, salsa["id"]) is not None
+
+
+def test_cannot_delete_a_sheet_inside_inactive_parents_naming_every_one(
+    logged_in_client, session
+):
+    salsa = _salsa(logged_in_client, session)
+    _padre(logged_in_client, session, "Perro caliente", salsa, activa=False)
+    _padre(logged_in_client, session, "Hamburguesa", salsa, activa=False)
+
+    response = _eliminar_ficha(logged_in_client, salsa["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "No se puede eliminar Salsa de la casa porque las fichas tecnicas "
+        "Hamburguesa, Perro caliente la estan utilizando. Primero quitala de esas fichas"
+    )
+    assert _ficha(logged_in_client, salsa["id"]) is not None
+
+
+def test_a_parent_from_another_company_does_not_block_nor_show_up(logged_in_client, session):
+    # Un dato malo: una ficha de otra empresa que apunta a mi salsa. No debe bloquear ni aparecer.
+    salsa = _salsa(logged_in_client, session)
+    otra = Company(nombre="Otra empresa")
+    session.add(otra)
+    session.flush()
+    impuesto = Tax(empresa_id=otra.id, nombre="Sin impuesto", porcentaje=0)
+    session.add(impuesto)
+    session.flush()
+    ajena = TechnicalSheet(
+        empresa_id=otra.id, codigo="F-0001", nombre="Hamburguesa ajena", impuesto_id=impuesto.id
+    )
+    session.add(ajena)
+    session.flush()
+    session.add(
+        TechnicalSheetChildLine(
+            empresa_id=otra.id,
+            ficha_tecnica_id=ajena.id,
+            ficha_hija_id=salsa["id"],
+            cantidad=Decimal("0.05"),
+        )
+    )
+    session.flush()
+
+    response = _desactivar_ficha(logged_in_client, salsa["id"])
+
+    assert response.status_code == 200
+    assert response.json()["activo"] is False

@@ -12,6 +12,7 @@ from app.modules.items.models import Item
 from app.modules.receipts.models import ReceiptSheetLine
 from app.modules.services.models import Service
 from app.modules.taxes.models import Tax
+from app.modules.technical_sheets.messages import in_use_message
 from app.modules.technical_sheets.models import (
     TechnicalSheet,
     TechnicalSheetChildLine,
@@ -93,6 +94,29 @@ def _has_children(session: Session, sheet_id: int) -> bool:
         ).first()
         is not None
     )
+
+
+def _names_of_parents(session: Session, sheet: TechnicalSheet, solo_activas: bool) -> list[str]:
+    """Los nombres (ordenados) de las fichas padre que llevan esta ficha como hija.
+
+    `solo_activas` en True cuenta solo las padres activas (lo que bloquea desactivar); en False,
+    todas (lo que bloquea eliminar: la padre quedaria rota aunque este inactiva).
+    """
+    consulta = (
+        select(TechnicalSheet.nombre)
+        .join(
+            TechnicalSheetChildLine,
+            TechnicalSheetChildLine.ficha_tecnica_id == TechnicalSheet.id,
+        )
+        .where(
+            TechnicalSheetChildLine.ficha_hija_id == sheet.id,
+            TechnicalSheet.empresa_id == sheet.empresa_id,
+        )
+        .order_by(TechnicalSheet.nombre)
+    )
+    if solo_activas:
+        consulta = consulta.where(TechnicalSheet.activo)
+    return list(session.exec(consulta).all())
 
 
 def _validate_children(
@@ -376,6 +400,11 @@ def set_active(
     session: Session, sheet_id: int, empresa_id: int, activo: bool
 ) -> TechnicalSheetRead:
     sheet = get_by_id(session, sheet_id, empresa_id)
+    # Solo importa al desactivar una ficha activa: una padre activa la necesita para venderse.
+    if not activo and sheet.activo:
+        padres = _names_of_parents(session, sheet, solo_activas=True)
+        if padres:
+            raise BusinessError(in_use_message("desactivar", sheet.nombre, padres, "la"))
     sheet.activo = activo
     session.add(sheet)
     session.commit()
@@ -392,6 +421,13 @@ def delete_technical_sheet(session: Session, sheet_id: int, empresa_id: int) -> 
     ).first()
     if en_recibo:
         raise BusinessError("No se puede eliminar una ficha tecnica que ya esta en un recibo")
+    # Una ficha que va dentro de otra (activa o inactiva) no se borra: la padre quedaria rota.
+    padres = _names_of_parents(session, sheet, solo_activas=False)
+    if padres:
+        donde = "esa ficha" if len(padres) == 1 else "esas fichas"
+        raise BusinessError(
+            f"{in_use_message('eliminar', sheet.nombre, padres, 'la')}. Primero quitala de {donde}"
+        )
 
     # Las lineas dependen de la ficha por llave foranea: se borran primero, en el mismo commit.
     _delete_lines(session, sheet.id)
