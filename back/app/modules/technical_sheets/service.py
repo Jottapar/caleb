@@ -180,6 +180,17 @@ def _add_lines(
         )
 
 
+def _delete_lines(session: Session, sheet_id: int) -> None:
+    """Borra todas las lineas de la ficha, de todas sus tablas. No hace commit: quien la llama
+    decide cuando confirmar, para que el borrado quede en la misma transaccion que lo demas."""
+    for modelo in (TechnicalSheetItemLine, TechnicalSheetServiceLine):
+        lineas = session.exec(select(modelo).where(modelo.ficha_tecnica_id == sheet_id)).all()
+        for linea in lineas:
+            session.delete(linea)
+    # flush ejecuta los DELETE ya: antes de crear las lineas nuevas o de borrar la ficha
+    session.flush()
+
+
 def create_technical_sheet(
     session: Session, empresa_id: int, data: TechnicalSheetCreate
 ) -> TechnicalSheetRead:
@@ -244,18 +255,7 @@ def update_technical_sheet(
 
     # Las lineas se reemplazan completas: se borran las viejas y se crean las que llegan,
     # todo en el mismo commit. Si algo falla, la ficha queda como estaba.
-    for linea in session.exec(
-        select(TechnicalSheetItemLine).where(TechnicalSheetItemLine.ficha_tecnica_id == sheet.id)
-    ).all():
-        session.delete(linea)
-    for linea in session.exec(
-        select(TechnicalSheetServiceLine).where(
-            TechnicalSheetServiceLine.ficha_tecnica_id == sheet.id
-        )
-    ).all():
-        session.delete(linea)
-    # flush ejecuta los DELETE antes de los INSERT
-    session.flush()
+    _delete_lines(session, sheet.id)
     _add_lines(session, empresa_id, sheet.id, data)
 
     session.commit()
@@ -286,17 +286,7 @@ def delete_technical_sheet(session: Session, sheet_id: int, empresa_id: int) -> 
         raise BusinessError("No se puede eliminar una ficha tecnica que ya esta en un recibo")
 
     # Las lineas dependen de la ficha por llave foranea: se borran primero, en el mismo commit.
-    for linea in session.exec(
-        select(TechnicalSheetItemLine).where(TechnicalSheetItemLine.ficha_tecnica_id == sheet.id)
-    ).all():
-        session.delete(linea)
-    for linea in session.exec(
-        select(TechnicalSheetServiceLine).where(
-            TechnicalSheetServiceLine.ficha_tecnica_id == sheet.id
-        )
-    ).all():
-        session.delete(linea)
-    session.flush()
+    _delete_lines(session, sheet.id)
     session.delete(sheet)
     session.commit()
     logger.info(f"Ficha tecnica eliminada | id={sheet_id}")
