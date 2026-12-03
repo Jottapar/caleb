@@ -11,10 +11,16 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 
-import { formatCop, formatStock, sanitizeDecimal } from "../../../shared/lib/formatters";
+import {
+  formatCop,
+  formatQuantity,
+  formatStock,
+  sanitizeDecimal,
+} from "../../../shared/lib/formatters";
 import { convertQuantity, unitSymbol, unitsOfFamily } from "../../../shared/lib/units";
 import { AddServiceDialog, useServices } from "../../services";
 import { useTaxes } from "../../taxes";
+import { useTechnicalSheets } from "../hooks/useTechnicalSheets";
 import type { Supply, TechnicalSheet, TechnicalSheetCreate } from "../types";
 
 // Una linea guarda solo el id y la cantidad: el nombre y el costo se buscan en la lista
@@ -77,6 +83,23 @@ export function TechnicalSheetForm({
   );
   const [addingService, setAddingService] = useState(false);
 
+  // Fichas que pueden ir dentro de esta: activas, que no llevan hijas (un solo nivel) y que no
+  // son la misma ficha que se edita. Que esta ficha no sea hija de otra lo valida el backend.
+  const sheets = useTechnicalSheets();
+  const childOptions = (sheets.data ?? []).filter(
+    (sheet) =>
+      sheet.activo && sheet.fichas.length === 0 && sheet.id !== initialValues?.id,
+  );
+  const [childId, setChildId] = useState("");
+  const childSeleccionada = childId || childOptions[0]?.id.toString() || "";
+  const [childCantidad, setChildCantidad] = useState("");
+  const [childLines, setChildLines] = useState<SheetLine[]>(
+    (initialValues?.fichas ?? []).map((l) => ({
+      id: l.ficha_hija_id,
+      cantidad: l.cantidad,
+    })),
+  );
+
   const impuestoSeleccionado =
     impuestoId || taxes.data?.[0]?.id.toString() || "";
   const serviceList = services.data ?? [];
@@ -130,10 +153,26 @@ export function TechnicalSheetForm({
         ]
       : [];
   });
-  const rows = [...supplyRows, ...serviceRows];
+  const childRows = childLines.flatMap((linea) => {
+    const hija = (sheets.data ?? []).find((candidate) => candidate.id === linea.id);
+    // El costo de la hija lo calcula el backend con sus propias lineas; su precio no cuenta
+    return hija
+      ? [
+          {
+            key: `sheet-${linea.id}`,
+            tipo: "Ficha",
+            id: linea.id,
+            nombre: hija.nombre,
+            cantidad: formatQuantity(linea.cantidad),
+            costoLinea: Number(hija.costo) * Number(linea.cantidad),
+          },
+        ]
+      : [];
+  });
+  const rows = [...supplyRows, ...serviceRows, ...childRows];
   // Solo una vista previa: el costo de verdad lo calcula el backend con los costos del momento.
   const costoTotal = rows.reduce((total, row) => total + row.costoLinea, 0);
-  const hasLines = supplyLines.length + serviceLines.length > 0;
+  const hasLines = supplyLines.length + serviceLines.length + childLines.length > 0;
 
   function handleAddSupply() {
     if (!supplyId || !supplyCantidad || Number(supplyCantidad) <= 0) {
@@ -148,9 +187,26 @@ export function TechnicalSheetForm({
     setSupplyCantidad("");
   }
 
+  function handleAddChild() {
+    if (!childSeleccionada || !childCantidad || Number(childCantidad) <= 0) {
+      return;
+    }
+    const id = Number(childSeleccionada);
+    // Si la hija ya estaba, se reemplaza su cantidad, como con insumos y servicios: no se repite.
+    setChildLines((actuales) => [
+      ...actuales.filter((linea) => linea.id !== id),
+      { id, cantidad: childCantidad },
+    ]);
+    setChildCantidad("");
+  }
+
   function handleRemove(row: { tipo: string; id: number }) {
     if (row.tipo === "Insumo") {
       setSupplyLines((actuales) => actuales.filter((linea) => linea.id !== row.id));
+      return;
+    }
+    if (row.tipo === "Ficha") {
+      setChildLines((actuales) => actuales.filter((linea) => linea.id !== row.id));
       return;
     }
     setServiceLines((actuales) => actuales.filter((linea) => linea.id !== row.id));
@@ -178,6 +234,10 @@ export function TechnicalSheetForm({
       })),
       servicios: serviceLines.map((linea) => ({
         servicio_id: linea.id,
+        cantidad: linea.cantidad,
+      })),
+      fichas: childLines.map((linea) => ({
+        ficha_hija_id: linea.id,
         cantidad: linea.cantidad,
       })),
     });
@@ -282,6 +342,42 @@ export function TechnicalSheetForm({
               Agregar insumo
             </Button>
           </HStack>
+        )}
+
+        {childOptions.length > 0 && (
+          <>
+            <Heading size="sm">Fichas que lleva una unidad</Heading>
+            <HStack align="end" wrap="wrap">
+              <Field.Root flex="2" minW="40">
+                <Field.Label>Ficha</Field.Label>
+                <NativeSelect.Root>
+                  <NativeSelect.Field
+                    value={childSeleccionada}
+                    onChange={(event) => setChildId(event.target.value)}
+                  >
+                    {childOptions.map((sheet) => (
+                      <option key={sheet.id} value={sheet.id}>
+                        {sheet.nombre}
+                      </option>
+                    ))}
+                  </NativeSelect.Field>
+                </NativeSelect.Root>
+              </Field.Root>
+              <Field.Root flex="1" minW="28">
+                <Field.Label>Cantidad de ficha</Field.Label>
+                <Input
+                  inputMode="decimal"
+                  value={childCantidad}
+                  onChange={(event) =>
+                    setChildCantidad(sanitizeDecimal(event.target.value))
+                  }
+                />
+              </Field.Root>
+              <Button type="button" onClick={handleAddChild}>
+                Agregar ficha
+              </Button>
+            </HStack>
+          </>
         )}
 
         {/* La ventana deja elegir un servicio existente o crear uno nuevo; en ambos casos entra a la tabla. */}

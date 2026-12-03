@@ -9,6 +9,7 @@ export type TechnicalSheet = {
   costo: string; // calculado por el backend con los costos actuales, no se guarda
   insumos: SheetItemLine[];
   servicios: SheetServiceLine[];
+  fichas: SheetChildLine[]; // las fichas que lleva dentro (un solo nivel)
 };
 
 export type SheetItemLine = {
@@ -29,12 +30,21 @@ export type SheetServiceLine = {
   costo_unitario: string;
 };
 
+export type SheetChildLine = {
+  ficha_hija_id: number;
+  codigo: string;
+  nombre: string;
+  cantidad: string; // cuanto de la hija lleva UNA unidad de la padre
+  costo_unitario: string; // el costo actual de la hija, calculado con sus propias lineas
+};
+
 export type TechnicalSheetCreate = {
   nombre: string;
   impuesto_id: number;
   precio_venta: string;
   insumos: { item_id: number; cantidad: string; unidad: string }[];
   servicios: { servicio_id: number; cantidad: string }[];
+  fichas: { ficha_hija_id: number; cantidad: string }[];
 };
 
 // Lo minimo que la ventana necesita de un producto para ofrecerlo como insumo.

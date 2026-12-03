@@ -17,6 +17,7 @@ from app.modules.services.models import Service  # noqa: F401
 from app.modules.taxes.models import Tax  # noqa: F401
 from app.modules.technical_sheets.models import (  # noqa: F401
     TechnicalSheet,
+    TechnicalSheetChildLine,
     TechnicalSheetItemLine,
     TechnicalSheetServiceLine,
 )

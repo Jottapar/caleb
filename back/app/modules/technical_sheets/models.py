@@ -45,3 +45,19 @@ class TechnicalSheetServiceLine(AuditMixin, table=True):
     ficha_tecnica_id: int = Field(foreign_key="fichas_tecnicas.id")
     servicio_id: int = Field(foreign_key="servicios.id")
     cantidad: Decimal = Field(sa_type=Numeric(14, 4), default=1)
+
+
+class TechnicalSheetChildLine(AuditMixin, table=True):
+    """Una ficha dentro de otra: cuanto de la hija lleva UNA unidad de la padre.
+
+    Un solo nivel: una padre no puede ser hija de otra, una hija no puede llevar hijas y una
+    ficha no se lleva a si misma (lo valida el servicio).
+    """
+
+    __tablename__ = "fichas_tecnicas_fichas"
+
+    id: int | None = Field(default=None, primary_key=True)
+    empresa_id: int = Field(foreign_key="empresas.id")
+    ficha_tecnica_id: int = Field(foreign_key="fichas_tecnicas.id")  # la padre
+    ficha_hija_id: int = Field(foreign_key="fichas_tecnicas.id")  # la hija
+    cantidad: Decimal = Field(sa_type=Numeric(14, 4), default=1)

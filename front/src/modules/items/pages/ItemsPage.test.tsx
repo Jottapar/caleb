@@ -977,6 +977,7 @@ const FICHA = {
   costo: "8100.00",
   insumos: [],
   servicios: [],
+  fichas: [],
 };
 
 async function openSheetDialog(user: ReturnType<typeof userEvent.setup>) {
@@ -1115,6 +1116,7 @@ it("crea un servicio desde la ficha, entra a ella y se guarda la ficha con insum
     impuesto_id: 1,
     insumos: [{ item_id: 10, cantidad: "2", unidad: "und" }],
     servicios: [{ servicio_id: 1, cantidad: "1" }],
+    fichas: [],
   });
 });
 
@@ -1201,6 +1203,7 @@ it("al guardar la edición de una ficha envía la ficha completa y la tabla se a
     impuesto_id: 1,
     insumos: [{ item_id: 11, cantidad: "2.0000", unidad: "und" }],
     servicios: [{ servicio_id: 1, cantidad: "1.0000" }],
+    fichas: [],
   });
 });
 
@@ -1760,6 +1763,162 @@ it("el drawer de editar una ficha muestra cada insumo con su unidad y su costo c
   expect(within(drawer).getByRole("cell", { name: "250 g" })).toBeInTheDocument();
   // 250 g de una harina de 4.000 el kg = 1.000
   expect(within(drawer).getByRole("cell", { name: /^1\.000\sCOP$/ })).toBeInTheDocument();
+});
+
+// --- Fichas dentro de fichas (historia 7f) ---
+
+const SALSA = {
+  ...FICHA,
+  id: 5,
+  codigo: "F-0005",
+  nombre: "Salsa de la casa",
+  precio_venta: "9000.00",
+  costo: "2000.00",
+};
+const ADEREZO = { ...SALSA, id: 6, codigo: "F-0006", nombre: "Aderezo", costo: "1000.00" };
+const SALSA_INACTIVA = { ...SALSA, id: 7, codigo: "F-0007", nombre: "Salsa vieja", activo: false };
+const HAMBURGUESA = {
+  ...FICHA,
+  id: 8,
+  codigo: "F-0008",
+  nombre: "Hamburguesa",
+  costo: "100.00",
+  fichas: [
+    {
+      ficha_hija_id: 5,
+      codigo: "F-0005",
+      nombre: "Salsa de la casa",
+      cantidad: "0.0500",
+      costo_unitario: "2000.00",
+    },
+  ],
+};
+
+async function openSheetDrawer(user: ReturnType<typeof userEvent.setup>, nombre: string) {
+  const fila = (await screen.findByText(nombre)).closest("tr") as HTMLElement;
+  await user.click(within(fila).getByRole("button", { name: /editar/i }));
+  return screen.findByRole("dialog", { name: /editar ficha técnica/i });
+}
+
+it("al agregar una hija, la ficha solo ofrece fichas activas que no llevan hijas, sin la que se está editando", async () => {
+  mockItems([GEL]);
+  server.use(
+    http.get(SHEETS_URL, () =>
+      HttpResponse.json([SALSA, ADEREZO, SALSA_INACTIVA, HAMBURGUESA]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const drawer = await openSheetDrawer(user, "Salsa de la casa");
+  const opciones = within(within(drawer).getByLabelText("Ficha"))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+
+  // Sin la salsa (es la que se edita), sin la vieja (inactiva) y sin la hamburguesa (lleva hijas)
+  expect(opciones).toEqual(["Aderezo"]);
+});
+
+it("al agregar una ficha hija muestra el costo de su línea y la envía al guardar", async () => {
+  let fichaEnviada: Record<string, unknown> = {};
+  mockItems([GEL]);
+  server.use(
+    http.get(SHEETS_URL, () => HttpResponse.json([SALSA])),
+    http.post(SHEETS_URL, async ({ request }) => {
+      fichaEnviada = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...FICHA, nombre: "Hamburguesa" }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await within(dialog).findByRole("option", { name: "Salsa de la casa" });
+  await user.type(within(dialog).getByLabelText(/^nombre/i), "Hamburguesa");
+  await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "1");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));
+  await user.type(within(dialog).getByLabelText("Cantidad de ficha"), "0.05");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar ficha" }));
+
+  const fila = within(dialog).getByRole("cell", { name: "Salsa de la casa" }).closest(
+    "tr",
+  ) as HTMLElement;
+  expect(within(fila).getByRole("cell", { name: "Ficha" })).toBeInTheDocument();
+  // 0,05 de una salsa que cuesta 2.000 = 100. Su precio de venta (9.000) no cuenta
+  expect(within(fila).getByRole("cell", { name: /^100\sCOP$/ })).toBeInTheDocument();
+  // 1 gel de 500 + 100 de la salsa
+  expect(within(dialog).getByText(/costo de la ficha: 600\sCOP/i)).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: "Crear ficha técnica" }));
+  await waitFor(() =>
+    expect(fichaEnviada).toMatchObject({
+      fichas: [{ ficha_hija_id: 5, cantidad: "0.05" }],
+    }),
+  );
+});
+
+it("agregar de nuevo una hija que ya está en la ficha reemplaza su cantidad", async () => {
+  mockItems([GEL]);
+  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA])));
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await within(dialog).findByRole("option", { name: "Salsa de la casa" });
+  await user.type(within(dialog).getByLabelText("Cantidad de ficha"), "0.05");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar ficha" }));
+  await user.type(within(dialog).getByLabelText("Cantidad de ficha"), "0.1");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar ficha" }));
+
+  expect(within(dialog).getAllByRole("cell", { name: "Salsa de la casa" })).toHaveLength(1);
+  expect(within(dialog).getByRole("cell", { name: "0,1" })).toBeInTheDocument();
+});
+
+it("deja crear una ficha que solo lleva fichas hijas", async () => {
+  mockItems([GEL]);
+  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA])));
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await within(dialog).findByRole("option", { name: "Salsa de la casa" });
+  await user.type(within(dialog).getByLabelText("Cantidad de ficha"), "0.5");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar ficha" }));
+
+  expect(
+    within(dialog).getByRole("button", { name: "Crear ficha técnica" }),
+  ).toBeEnabled();
+});
+
+it("el drawer de editar una ficha muestra sus fichas hijas precargadas", async () => {
+  let enviado: Record<string, unknown> = {};
+  mockItems([GEL]);
+  server.use(
+    http.get(SHEETS_URL, () => HttpResponse.json([SALSA, HAMBURGUESA])),
+    http.put(`${SHEETS_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(HAMBURGUESA);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const drawer = await openSheetDrawer(user, "Hamburguesa");
+
+  const fila = within(drawer).getByRole("cell", { name: "Salsa de la casa" }).closest(
+    "tr",
+  ) as HTMLElement;
+  expect(within(fila).getByRole("cell", { name: "0,05" })).toBeInTheDocument();
+  // 0,05 de una salsa que cuesta 2.000 = 100
+  expect(within(fila).getByRole("cell", { name: /^100\sCOP$/ })).toBeInTheDocument();
+
+  // Guardar sin tocar nada vuelve a enviar la hija tal como estaba
+  await user.click(within(drawer).getByRole("button", { name: "Guardar" }));
+  await waitFor(() =>
+    expect(enviado).toMatchObject({
+      fichas: [{ ficha_hija_id: 5, cantidad: "0.0500" }],
+    }),
+  );
 });
 
 // --- Código de barras y etiquetas (historia 3f) ---

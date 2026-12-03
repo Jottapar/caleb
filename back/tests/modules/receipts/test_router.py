@@ -1214,3 +1214,83 @@ def test_receipt_of_a_deleted_item_still_shows_its_name_and_data(logged_in_clien
         assert linea["descripcion"] == "Pan"
         assert linea["precio_unitario"] == "5000.00"
         assert linea["total_linea"] == "10000.00"
+
+
+# --- Fichas dentro de fichas (historia 7f) ---
+
+
+def _tomate_en_kg(logged_in_client, session, cantidad_inicial) -> dict:
+    return _create_item(
+        logged_in_client,
+        session,
+        nombre="Tomate",
+        unidad="kg",
+        costo="6000",
+        se_vende=True,
+        es_insumo=True,
+        cantidad_inicial=cantidad_inicial,
+    )
+
+
+def _hamburguesa_con_salsa(logged_in_client, session, tomate, pan) -> dict:
+    """«Salsa de la casa» lleva 200 g de tomate; «Hamburguesa» lleva 1 pan y 0,05 de salsa."""
+    salsa = logged_in_client.post(
+        SHEETS_URL,
+        json={
+            "nombre": "Salsa de la casa",
+            "impuesto_id": _sin_impuesto_id(session),
+            "insumos": [{"item_id": tomate["id"], "cantidad": "200", "unidad": "g"}],
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()
+    return _create_sheet(
+        logged_in_client,
+        session,
+        [(pan, 1)],
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    )
+
+
+def test_selling_a_parent_sheet_also_deducts_the_supplies_of_its_children(
+    logged_in_client, session
+):
+    cliente_id = _create_cliente(logged_in_client)
+    tomate = _tomate_en_kg(logged_in_client, session, cantidad_inicial="10")
+    pan = _create_item(logged_in_client, session, es_insumo=True, cantidad_inicial="20")
+    hamburguesa = _hamburguesa_con_salsa(logged_in_client, session, tomate, pan)
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas_fichas=[{"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10"}],
+    )
+
+    assert response.status_code == 201
+    # 10 hamburguesas x 0,05 de salsa x 200 g = 100 g: de 10 kg quedan 9,9 kg
+    assert _existencias(logged_in_client, tomate["id"]) == Decimal("9.9")
+    # Y los insumos propios de la hamburguesa: 10 panes
+    assert _existencias(logged_in_client, pan["id"]) == Decimal("10")
+
+
+def test_selling_a_parent_sheet_rejects_when_the_whole_receipt_needs_more_than_the_stock(
+    logged_in_client, session
+):
+    cliente_id = _create_cliente(logged_in_client)
+    tomate = _tomate_en_kg(logged_in_client, session, cantidad_inicial="1")
+    pan = _create_item(logged_in_client, session, es_insumo=True, cantidad_inicial="20")
+    hamburguesa = _hamburguesa_con_salsa(logged_in_client, session, tomate, pan)
+
+    # 0,95 kg de tomate suelto + 10 hamburguesas x 0,05 x 200 g (0,1 kg) = 1,05 kg > 1 kg,
+    # aunque cada linea sola si alcanzaria
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas=[{"item_id": tomate["id"], "cantidad": "0.95"}],
+        lineas_fichas=[{"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10"}],
+    )
+
+    assert response.status_code == 422
+    assert "Tomate" in response.json()["message"]
+    assert _existencias(logged_in_client, tomate["id"]) == Decimal("1")
+    assert _existencias(logged_in_client, pan["id"]) == Decimal("20")

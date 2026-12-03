@@ -19,7 +19,11 @@ from app.modules.receipts.schemas import (
     ReceiptSheetLineCreate,
 )
 from app.modules.taxes.models import Tax
-from app.modules.technical_sheets.models import TechnicalSheet, TechnicalSheetItemLine
+from app.modules.technical_sheets.models import (
+    TechnicalSheet,
+    TechnicalSheetChildLine,
+    TechnicalSheetItemLine,
+)
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
@@ -67,6 +71,37 @@ def _get_item_for_line(session: Session, item_id: int, empresa_id: int) -> Item:
     if not item.activo:
         raise BusinessError(f"El producto {item.nombre} esta inactivo")
     return item
+
+
+def _own_supplies(session: Session, sheet_id: int) -> list[tuple[Item, Decimal]]:
+    """Los insumos propios de la ficha, sin los de sus hijas: parejas (insumo, cantidad).
+
+    La cantidad va ya en la unidad del insumo, que es en la que estan sus existencias
+    (250 g de una harina en kg son 0.25 kg).
+    """
+    filas = session.exec(
+        select(TechnicalSheetItemLine, Item)
+        .join(Item, Item.id == TechnicalSheetItemLine.item_id)
+        .where(TechnicalSheetItemLine.ficha_tecnica_id == sheet_id)
+    ).all()
+    return [(item, convert(linea.cantidad, linea.unidad, item.unidad)) for linea, item in filas]
+
+
+def _sheet_supplies(session: Session, sheet_id: int) -> list[tuple[Item, Decimal]]:
+    """Los insumos que gasta UNA unidad de la ficha: los suyos y los de cada ficha hija.
+
+    Una hija suma sus insumos multiplicados por su cantidad en la padre: 0,05 de una salsa con
+    200 g de tomate son 10 g. Como es un solo nivel, una hija no lleva hijas: basta con sus
+    insumos propios, sin seguir bajando.
+    """
+    insumos = _own_supplies(session, sheet_id)
+    hijas = session.exec(
+        select(TechnicalSheetChildLine).where(TechnicalSheetChildLine.ficha_tecnica_id == sheet_id)
+    ).all()
+    for hija in hijas:
+        for item, cantidad in _own_supplies(session, hija.ficha_hija_id):
+            insumos.append((item, cantidad * hija.cantidad))
+    return insumos
 
 
 def _get_sheet_for_line(session: Session, sheet_id: int, empresa_id: int) -> TechnicalSheet:
@@ -127,16 +162,10 @@ def create_receipt(
             raise BusinessError("La cantidad de cada linea debe ser mayor a cero")
         sheet = _get_sheet_for_line(session, linea.ficha_tecnica_id, empresa_id)
         tax = session.get(Tax, sheet.impuesto_id)
-        insumos = session.exec(
-            select(TechnicalSheetItemLine, Item)
-            .join(Item, Item.id == TechnicalSheetItemLine.item_id)
-            .where(TechnicalSheetItemLine.ficha_tecnica_id == sheet.id)
-        ).all()
+        insumos = _sheet_supplies(session, sheet.id)
         sheets_by_line.append((linea, sheet, tax, insumos))
-        for insumo, item in insumos:
-            # Las existencias estan en la unidad del insumo: 250 g de una harina en kg son 0.25 kg
-            necesario = convert(insumo.cantidad, insumo.unidad, item.unidad) * linea.cantidad
-            demanda[item.id] = demanda.get(item.id, Decimal(0)) + necesario
+        for item, por_unidad in insumos:
+            demanda[item.id] = demanda.get(item.id, Decimal(0)) + por_unidad * linea.cantidad
 
     _validate_stock(session, demanda)
 
@@ -200,13 +229,13 @@ def create_receipt(
         )
         # Una salida por cada insumo de la ficha, con el costo del insumo en este momento.
         # Los servicios de la ficha no mueven inventario.
-        for insumo, item in insumos:
+        for item, por_unidad in insumos:
             session.add(
                 InventoryMovement(
                     empresa_id=empresa_id,
                     item_id=item.id,
                     tipo="salida",
-                    cantidad=convert(insumo.cantidad, insumo.unidad, item.unidad) * linea.cantidad,
+                    cantidad=por_unidad * linea.cantidad,
                     costo_unitario=item.costo,
                     origen="recibo",
                     origen_id=receipt.id,

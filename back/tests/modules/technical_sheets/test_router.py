@@ -851,3 +851,296 @@ def test_delete_supply_used_by_an_inactive_sheet_is_also_rejected_naming_every_s
     assert response.json()["message"] == (
         "No se puede eliminar Gel porque las fichas técnicas Barba, Corte clásico lo están utilizando"
     )
+
+
+# ---------- Fichas dentro de fichas (historia 7f) ----------
+
+
+def _salsa(logged_in_client, session, costo=2000, **overrides):
+    """Crea la ficha «Salsa de la casa», con un solo insumo que le da el costo pedido."""
+    tomate = _insumo(session, "Tomate salsa", costo)
+    datos = {
+        "nombre": "Salsa de la casa",
+        "precio_venta": "9000",
+        "insumos": [{"item_id": tomate.id, "cantidad": "1", "unidad": "und"}],
+    }
+    datos.update(overrides)
+    return _post(logged_in_client, session, **datos).json()
+
+
+def test_create_sheet_with_a_child_adds_its_cost_times_quantity_but_not_its_price(
+    logged_in_client, session
+):
+    salsa = _salsa(logged_in_client, session, costo=2000)
+    pan = _insumo(session, "Pan", 500)
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        insumos=[{"item_id": pan.id, "cantidad": "1", "unidad": "und"}],
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    # 1 x 500 del pan + 0,05 x 2000 de la salsa. Su precio de venta (9000) no cuenta
+    assert body["costo"] == "600.00"
+    assert body["fichas"] == [
+        {
+            "ficha_hija_id": salsa["id"],
+            "codigo": salsa["codigo"],
+            "nombre": "Salsa de la casa",
+            "cantidad": "0.0500",
+            "costo_unitario": "2000.00",
+        }
+    ]
+
+
+def test_parent_cost_follows_the_current_cost_of_a_child_supply(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session, costo=2000)
+    tomate_id = salsa["insumos"][0]["item_id"]
+    pan = _insumo(session, "Pan", 500)
+    _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        insumos=[{"item_id": pan.id, "cantidad": "1", "unidad": "und"}],
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    )
+
+    logged_in_client.patch(
+        f"/api/v1/items/{tomate_id}",
+        json={"costo": "4000"},
+        headers=_csrf_headers(logged_in_client),
+    )
+    hamburguesa = [f for f in logged_in_client.get(URL).json() if f["nombre"] == "Hamburguesa"][0]
+
+    # 1 x 500 del pan + 0,05 x 4000: la salsa ahora cuesta el doble
+    assert hamburguesa["costo"] == "700.00"
+    assert hamburguesa["fichas"][0]["costo_unitario"] == "4000.00"
+
+
+def test_create_sheet_accepts_only_child_sheets_without_supplies_or_services(
+    logged_in_client, session
+):
+    salsa = _salsa(logged_in_client, session, costo=2000)
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Porción de salsa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.5"}],
+    )
+
+    assert response.status_code == 201
+    assert response.json()["insumos"] == []
+    assert response.json()["servicios"] == []
+    assert response.json()["costo"] == "1000.00"
+
+
+def test_create_sheet_rejects_a_child_that_already_has_children(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    hamburguesa = _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    ).json()
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Combo",
+        fichas=[{"ficha_hija_id": hamburguesa["id"], "cantidad": "1"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "Hamburguesa ya lleva otras fichas: no puede ir dentro de otra ficha"
+    )
+
+
+def test_update_sheet_rejects_adding_children_to_a_sheet_that_is_a_child(
+    logged_in_client, session
+):
+    salsa = _salsa(logged_in_client, session)
+    _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    )
+    aderezo = _salsa(logged_in_client, session, nombre="Aderezo")
+
+    response = _put(
+        logged_in_client,
+        session,
+        salsa["id"],
+        nombre="Salsa de la casa",
+        insumos=_insumos_de(salsa),
+        fichas=[{"ficha_hija_id": aderezo["id"], "cantidad": "0.1"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "Salsa de la casa ya va dentro de otra ficha: no puede llevar otras fichas"
+    )
+
+
+def _insumos_de(ficha):
+    """Las lineas de insumo de una ficha devuelta por la API, listas para volver a enviarlas."""
+    return [
+        {"item_id": i["item_id"], "cantidad": i["cantidad"], "unidad": i["unidad"]}
+        for i in ficha["insumos"]
+    ]
+
+
+def test_update_sheet_rejects_the_sheet_as_its_own_child(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+
+    response = _put(
+        logged_in_client,
+        session,
+        salsa["id"],
+        nombre="Salsa de la casa",
+        insumos=_insumos_de(salsa),
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "1"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Una ficha técnica no puede ir dentro de sí misma"
+
+
+def test_create_sheet_rejects_an_inactive_child(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    logged_in_client.patch(
+        f"{URL}/{salsa['id']}", json={"activo": False}, headers=_csrf_headers(logged_in_client)
+    )
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "Salsa de la casa está inactiva: no puede ir dentro de otra ficha"
+    )
+
+
+def test_create_sheet_rejects_a_repeated_child(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        fichas=[
+            {"ficha_hija_id": salsa["id"], "cantidad": "0.05"},
+            {"ficha_hija_id": salsa["id"], "cantidad": "0.1"},
+        ],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Una ficha no se puede repetir dentro de otra"
+
+
+def test_create_sheet_rejects_zero_quantity_in_a_child(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "La cantidad de cada ficha dentro de otra debe ser mayor a cero"
+    )
+
+
+def test_create_sheet_rejects_a_child_from_another_company(logged_in_client, session):
+    otra = Company(nombre="Otra empresa")
+    session.add(otra)
+    session.flush()
+    otro_impuesto = Tax(empresa_id=otra.id, nombre="Sin impuesto", porcentaje=0)
+    session.add(otro_impuesto)
+    session.flush()
+    ajeno_servicio = services_service.create_service(
+        session, otra.id, ServiceCreate(nombre="Ajeno", costo=Decimal(1))
+    )
+    from app.modules.technical_sheets import service as sheets_service
+    from app.modules.technical_sheets.schemas import (
+        SheetServiceLineCreate,
+        TechnicalSheetCreate,
+    )
+
+    ajena = sheets_service.create_technical_sheet(
+        session,
+        otra.id,
+        TechnicalSheetCreate(
+            nombre="Salsa ajena",
+            impuesto_id=otro_impuesto.id,
+            servicios=[SheetServiceLineCreate(servicio_id=ajeno_servicio.id)],
+        ),
+    )
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": ajena.id, "cantidad": "0.05"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == f"Ficha técnica inválida: {ajena.id}"
+
+
+def test_update_sheet_replaces_its_child_lines(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session, costo=2000)
+    aderezo = _salsa(logged_in_client, session, costo=1000, nombre="Aderezo")
+    hamburguesa = _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    ).json()
+
+    response = _put(
+        logged_in_client,
+        session,
+        hamburguesa["id"],
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": aderezo["id"], "cantidad": "0.1"}],
+    )
+
+    assert response.status_code == 200
+    assert [f["nombre"] for f in response.json()["fichas"]] == ["Aderezo"]
+    # 0,1 x 1000: la salsa ya no cuenta
+    assert response.json()["costo"] == "100.00"
+
+
+def test_delete_parent_sheet_removes_its_child_lines_and_keeps_the_child(
+    logged_in_client, session
+):
+    salsa = _salsa(logged_in_client, session)
+    hamburguesa = _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    ).json()
+
+    response = logged_in_client.delete(
+        f"{URL}/{hamburguesa['id']}", headers=_csrf_headers(logged_in_client)
+    )
+
+    assert response.status_code == 204
+    # Si quedaran lineas apuntando a la hamburguesa, la llave foranea no dejaria borrarla.
+    # La salsa es otra ficha: sigue existiendo
+    assert [f["nombre"] for f in logged_in_client.get(URL).json()] == ["Salsa de la casa"]

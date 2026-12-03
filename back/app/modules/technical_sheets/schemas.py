@@ -14,13 +14,20 @@ class SheetServiceLineCreate(SQLModel):
     cantidad: Decimal = Decimal(1)
 
 
+class SheetChildLineCreate(SQLModel):
+    ficha_hija_id: int
+    cantidad: Decimal  # cuanto de la hija lleva UNA unidad de la padre; obligatoria
+
+
 class TechnicalSheetCreate(SQLModel):
     nombre: str
     impuesto_id: int
     precio_venta: Decimal = Decimal(0)
-    # Una ficha necesita al menos una linea, de insumo o de servicio (lo valida el servicio)
+    # Una ficha necesita al menos una linea, de insumo, de servicio o de otra ficha
+    # (lo valida el servicio)
     insumos: list[SheetItemLineCreate] = []
     servicios: list[SheetServiceLineCreate] = []
+    fichas: list[SheetChildLineCreate] = []
 
 
 class TechnicalSheetActiveUpdate(SQLModel):
@@ -45,6 +52,14 @@ class SheetServiceLineRead(SQLModel):
     costo_unitario: Decimal  # el costo actual del servicio, no una copia
 
 
+class SheetChildLineRead(SQLModel):
+    ficha_hija_id: int
+    codigo: str
+    nombre: str
+    cantidad: Decimal
+    costo_unitario: Decimal  # el costo actual de la hija, calculado con sus propias lineas
+
+
 class TechnicalSheetRead(SQLModel):
     id: int
     codigo: str
@@ -52,6 +67,7 @@ class TechnicalSheetRead(SQLModel):
     precio_venta: Decimal
     impuesto_id: int
     activo: bool
-    costo: Decimal  # calculado: suma de (costo x cantidad) de insumos y servicios
+    costo: Decimal  # calculado: suma de (costo x cantidad) de insumos, servicios y fichas hijas
     insumos: list[SheetItemLineRead]
     servicios: list[SheetServiceLineRead]
+    fichas: list[SheetChildLineRead]

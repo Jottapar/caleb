@@ -14,10 +14,13 @@ from app.modules.services.models import Service
 from app.modules.taxes.models import Tax
 from app.modules.technical_sheets.models import (
     TechnicalSheet,
+    TechnicalSheetChildLine,
     TechnicalSheetItemLine,
     TechnicalSheetServiceLine,
 )
 from app.modules.technical_sheets.schemas import (
+    SheetChildLineCreate,
+    SheetChildLineRead,
     SheetItemLineCreate,
     SheetItemLineRead,
     SheetServiceLineCreate,
@@ -81,23 +84,104 @@ def _validate_services(
             raise BusinessError(f"Servicio invalido: {linea.servicio_id}")
 
 
+def _has_children(session: Session, sheet_id: int) -> bool:
+    return (
+        session.exec(
+            select(TechnicalSheetChildLine.id)
+            .where(TechnicalSheetChildLine.ficha_tecnica_id == sheet_id)
+            .limit(1)
+        ).first()
+        is not None
+    )
+
+
+def _validate_children(
+    session: Session,
+    fichas: list[SheetChildLineCreate],
+    empresa_id: int,
+    sheet: TechnicalSheet | None = None,
+) -> None:
+    """Fichas dentro de fichas, de un solo nivel: una padre no puede ser hija de otra, y una hija
+    no puede llevar hijas. `sheet` es la ficha que se edita; al crear no existe todavia."""
+    hija_ids = [linea.ficha_hija_id for linea in fichas]
+    if len(hija_ids) != len(set(hija_ids)):
+        raise BusinessError("Una ficha no se puede repetir dentro de otra")
+    if fichas and sheet is not None:
+        es_hija = session.exec(
+            select(TechnicalSheetChildLine.id)
+            .where(TechnicalSheetChildLine.ficha_hija_id == sheet.id)
+            .limit(1)
+        ).first()
+        if es_hija:
+            raise BusinessError(
+                f"{sheet.nombre} ya va dentro de otra ficha: no puede llevar otras fichas"
+            )
+    for linea in fichas:
+        if linea.cantidad <= 0:
+            raise BusinessError("La cantidad de cada ficha dentro de otra debe ser mayor a cero")
+        if sheet is not None and linea.ficha_hija_id == sheet.id:
+            raise BusinessError("Una ficha técnica no puede ir dentro de sí misma")
+        hija = session.exec(
+            select(TechnicalSheet).where(
+                TechnicalSheet.id == linea.ficha_hija_id, TechnicalSheet.empresa_id == empresa_id
+            )
+        ).first()
+        # Filtrar por empresa hace que una ficha de otra empresa se trate como inexistente
+        if not hija:
+            raise BusinessError(f"Ficha técnica inválida: {linea.ficha_hija_id}")
+        if not hija.activo:
+            raise BusinessError(f"{hija.nombre} está inactiva: no puede ir dentro de otra ficha")
+        if _has_children(session, hija.id):
+            raise BusinessError(
+                f"{hija.nombre} ya lleva otras fichas: no puede ir dentro de otra ficha"
+            )
+
+
 def _generate_code(session: Session, empresa_id: int) -> str:
     return next_code(session, TechnicalSheet, empresa_id, "F")
 
 
-def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
-    # Una consulta por clase de linea: cada fila de la ficha viene junto con su insumo o servicio
+def _own_lines(session: Session, sheet_id: int) -> tuple[list, list]:
+    """Los insumos y los servicios de la ficha, cada fila junto con su insumo o su servicio."""
     filas_insumos = session.exec(
         select(TechnicalSheetItemLine, Item)
         .join(Item, Item.id == TechnicalSheetItemLine.item_id)
-        .where(TechnicalSheetItemLine.ficha_tecnica_id == sheet.id)
+        .where(TechnicalSheetItemLine.ficha_tecnica_id == sheet_id)
         .order_by(TechnicalSheetItemLine.id)
     ).all()
     filas_servicios = session.exec(
         select(TechnicalSheetServiceLine, Service)
         .join(Service, Service.id == TechnicalSheetServiceLine.servicio_id)
-        .where(TechnicalSheetServiceLine.ficha_tecnica_id == sheet.id)
+        .where(TechnicalSheetServiceLine.ficha_tecnica_id == sheet_id)
         .order_by(TechnicalSheetServiceLine.id)
+    ).all()
+    return list(filas_insumos), list(filas_servicios)
+
+
+def _own_cost(filas_insumos: list, filas_servicios: list) -> Decimal:
+    """Costo de los insumos y servicios de una ficha, sin redondear (se redondea solo al final)."""
+    # El costo del insumo esta en su unidad: la cantidad de la linea se convierte a esa unidad
+    # antes de multiplicar (250 g de una harina de $4.000 el kg → 0.25 x 4.000 = $1.000).
+    costo_insumos = sum(
+        (
+            item.costo * convert(linea.cantidad, linea.unidad, item.unidad)
+            for linea, item in filas_insumos
+        ),
+        Decimal(0),
+    )
+    costo_servicios = sum(
+        (service.costo * linea.cantidad for linea, service in filas_servicios), Decimal(0)
+    )
+    return costo_insumos + costo_servicios
+
+
+def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
+    filas_insumos, filas_servicios = _own_lines(session, sheet.id)
+    filas_fichas = session.exec(
+        select(TechnicalSheetChildLine, TechnicalSheet)
+        .join(TechnicalSheet, TechnicalSheet.id == TechnicalSheetChildLine.ficha_hija_id)
+        .where(TechnicalSheetChildLine.ficha_tecnica_id == sheet.id)
+        .order_by(TechnicalSheetChildLine.id)
     ).all()
 
     insumos = [
@@ -122,38 +206,52 @@ def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
         )
         for linea, service in filas_servicios
     ]
-    # El costo del insumo esta en su unidad: la cantidad de la linea se convierte a esa unidad
-    # antes de multiplicar (250 g de una harina de $4.000 el kg → 0.25 x 4.000 = $1.000).
-    costo_insumos = sum(
-        (
-            item.costo * convert(linea.cantidad, linea.unidad, item.unidad)
-            for linea, item in filas_insumos
-        ),
-        Decimal(0),
-    )
-    costo_servicios = sum(
-        (linea.costo_unitario * linea.cantidad for linea in servicios), Decimal(0)
-    )
-    costo = costo_insumos + costo_servicios
+
+    # El costo de una hija sale de sus propios insumos y servicios: como es un solo nivel, una
+    # hija no lleva hijas y no hace falta seguir bajando. Su precio de venta no cuenta.
+    costo = _own_cost(filas_insumos, filas_servicios)
+    fichas = []
+    for linea, hija in filas_fichas:
+        costo_hija = _own_cost(*_own_lines(session, hija.id))
+        costo += costo_hija * linea.cantidad
+        fichas.append(
+            SheetChildLineRead(
+                ficha_hija_id=hija.id,
+                codigo=hija.codigo,
+                nombre=hija.nombre,
+                cantidad=linea.cantidad,
+                costo_unitario=costo_hija.quantize(Decimal("0.01")),
+            )
+        )
+
     return TechnicalSheetRead(
         **sheet.model_dump(),
         costo=costo.quantize(Decimal("0.01")),
         insumos=insumos,
         servicios=servicios,
+        fichas=fichas,
     )
 
 
-def _validate_sheet_data(session: Session, empresa_id: int, data: TechnicalSheetCreate) -> None:
-    """Las reglas de una ficha, las mismas al crearla y al editarla."""
+def _validate_sheet_data(
+    session: Session,
+    empresa_id: int,
+    data: TechnicalSheetCreate,
+    sheet: TechnicalSheet | None = None,
+) -> None:
+    """Las reglas de una ficha, las mismas al crearla y al editarla. Al editar llega `sheet`."""
     if not data.nombre.strip():
         raise BusinessError("El nombre de la ficha tecnica es obligatorio")
     if data.precio_venta < 0:
         raise BusinessError("El precio de venta no puede ser negativo")
-    if not data.insumos and not data.servicios:
-        raise BusinessError("La ficha tecnica necesita al menos un insumo o un servicio")
+    if not data.insumos and not data.servicios and not data.fichas:
+        raise BusinessError(
+            "La ficha tecnica necesita al menos un insumo, un servicio u otra ficha"
+        )
     _validate_tax(session, data.impuesto_id, empresa_id)
     _validate_supplies(session, data.insumos, empresa_id)
     _validate_services(session, data.servicios, empresa_id)
+    _validate_children(session, data.fichas, empresa_id, sheet)
 
 
 def _add_lines(
@@ -178,12 +276,21 @@ def _add_lines(
                 cantidad=linea.cantidad,
             )
         )
+    for linea in data.fichas:
+        session.add(
+            TechnicalSheetChildLine(
+                empresa_id=empresa_id,
+                ficha_tecnica_id=sheet_id,
+                ficha_hija_id=linea.ficha_hija_id,
+                cantidad=linea.cantidad,
+            )
+        )
 
 
 def _delete_lines(session: Session, sheet_id: int) -> None:
     """Borra todas las lineas de la ficha, de todas sus tablas. No hace commit: quien la llama
     decide cuando confirmar, para que el borrado quede en la misma transaccion que lo demas."""
-    for modelo in (TechnicalSheetItemLine, TechnicalSheetServiceLine):
+    for modelo in (TechnicalSheetItemLine, TechnicalSheetServiceLine, TechnicalSheetChildLine):
         lineas = session.exec(select(modelo).where(modelo.ficha_tecnica_id == sheet_id)).all()
         for linea in lineas:
             session.delete(linea)
@@ -242,7 +349,7 @@ def update_technical_sheet(
 ) -> TechnicalSheetRead:
     logger.debug(f"Editando ficha tecnica id={sheet_id}")
     sheet = get_by_id(session, sheet_id, empresa_id)
-    _validate_sheet_data(session, empresa_id, data)
+    _validate_sheet_data(session, empresa_id, data, sheet)
 
     sheet.nombre = data.nombre.strip()
     sheet.precio_venta = data.precio_venta
