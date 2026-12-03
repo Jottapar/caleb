@@ -45,6 +45,7 @@ def _insumo(
         costo=costo,
         se_vende=se_vende,
         es_insumo=es_insumo,
+        contenido=Decimal(1),
     )
 
 
@@ -232,6 +233,7 @@ def test_create_sheet_rejects_supply_from_another_company(logged_in_client, sess
         impuesto_id=session.exec(select(Tax).where(Tax.empresa_id == otra.id)).one().id,
         se_vende=False,
         es_insumo=True,
+        contenido=Decimal(1),
     )
 
     response = _post(logged_in_client, session, insumos=[{"item_id": ajeno.id, "cantidad": "1", "unidad": "und"}])
@@ -1144,3 +1146,29 @@ def test_delete_parent_sheet_removes_its_child_lines_and_keeps_the_child(
     # Si quedaran lineas apuntando a la hamburguesa, la llave foranea no dejaria borrarla.
     # La salsa es otra ficha: sigue existiendo
     assert [f["nombre"] for f in logged_in_client.get(URL).json()] == ["Salsa de la casa"]
+
+
+def test_sheet_cost_uses_the_cost_of_one_unit_of_the_supply(logged_in_client, session):
+    # Historia 3s: un shampoo de 250 ml que costó $19.000 → el ml cuesta $76
+    shampoo = items_service.create_item(
+        session,
+        empresa_id=_empresa(session).id,
+        nombre="Shampoo",
+        impuesto_id=_sin_impuesto_id(session),
+        unidad="ml",
+        contenido=Decimal("250"),
+        costo=Decimal("19000"),
+        se_vende=False,
+        es_insumo=True,
+    )
+
+    response = _post(
+        logged_in_client,
+        session,
+        insumos=[{"item_id": shampoo.id, "cantidad": "10", "unidad": "ml"}],
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert Decimal(body["insumos"][0]["costo_unitario"]) == Decimal("76")
+    assert Decimal(body["costo"]) == Decimal("760")

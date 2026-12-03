@@ -24,7 +24,7 @@ def _sin_impuesto_id(session) -> int:
 
 
 def _create_item(logged_in_client, session, **extra) -> dict:
-    body = {"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session), **extra}
+    body = {"nombre": "Harina", "contenido": "1", "impuesto_id": _sin_impuesto_id(session), **extra}
     return logged_in_client.post(URL, json=body, headers=_csrf_headers(logged_in_client)).json()
 
 
@@ -107,7 +107,12 @@ def test_the_code_of_a_deleted_item_stays_reserved(logged_in_client, session):
 
     repetido = logged_in_client.post(
         URL,
-        json={"nombre": "Otra harina", "codigo": "HAR-001", "impuesto_id": _sin_impuesto_id(session)},
+        json={
+            "contenido": "1",
+            "nombre": "Otra harina",
+            "codigo": "HAR-001",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
         headers=_csrf_headers(logged_in_client),
     )
     siguiente = _create_item(logged_in_client, session, nombre="Azúcar")

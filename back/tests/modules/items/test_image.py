@@ -28,7 +28,7 @@ def _create_item(logged_in_client, session) -> dict:
     ).one().id
     return logged_in_client.post(
         URL,
-        json={"nombre": "Harina de trigo", "impuesto_id": impuesto_id},
+        json={"contenido": "1", "nombre": "Harina de trigo", "impuesto_id": impuesto_id},
         headers=_csrf_headers(logged_in_client),
     ).json()
 

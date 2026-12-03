@@ -205,7 +205,7 @@ def create_receipt(
                 item_id=item.id,
                 tipo="salida",
                 cantidad=linea.cantidad,
-                costo_unitario=item.costo,
+                costo_unitario=item.costo_unidad_redondeado,
                 origen="recibo",
                 origen_id=receipt.id,
             )
@@ -227,7 +227,8 @@ def create_receipt(
                 total_linea=total_linea,
             )
         )
-        # Una salida por cada insumo de la ficha, con el costo del insumo en este momento.
+        # Una salida por cada insumo de la ficha, con el costo de una unidad del insumo en este
+        # momento (costo / contenido).
         # Los servicios de la ficha no mueven inventario.
         for item, por_unidad in insumos:
             session.add(
@@ -236,7 +237,7 @@ def create_receipt(
                     item_id=item.id,
                     tipo="salida",
                     cantidad=por_unidad * linea.cantidad,
-                    costo_unitario=item.costo,
+                    costo_unitario=item.costo_unidad_redondeado,
                     origen="recibo",
                     origen_id=receipt.id,
                 )

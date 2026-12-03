@@ -6,6 +6,7 @@ from sqlmodel import SQLModel
 class ItemCreate(SQLModel):
     nombre: str
     impuesto_id: int
+    contenido: Decimal
     codigo: str | None = None
     unidad: str = "und"
     costo: Decimal = Decimal(0)
@@ -18,6 +19,7 @@ class ItemCreate(SQLModel):
 class ItemUpdate(SQLModel):
     nombre: str | None = None
     codigo: str | None = None
+    contenido: Decimal | None = None
     costo: Decimal | None = None
     precio_venta: Decimal | None = None
     impuesto_id: int | None = None
@@ -44,7 +46,10 @@ class ItemRead(SQLModel):
     codigo: str
     nombre: str
     unidad: str
+    contenido: Decimal
     costo: Decimal
+    # El costo de una unidad (costo / contenido), con 4 decimales. Calculado, no guardado.
+    costo_unidad: Decimal
     precio_venta: Decimal
     impuesto_id: int
     se_vende: bool

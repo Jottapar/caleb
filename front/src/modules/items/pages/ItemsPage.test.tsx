@@ -43,7 +43,9 @@ it("muestra la lista de productos con sus existencias", async () => {
           codigo: "HAR-001",
           nombre: "Harina de trigo",
           unidad: "und",
+          contenido: "1.0000",
           costo: "2000.00",
+          costo_unidad: "2000.0000",
           precio_venta: "3500.00",
           impuesto_id: 1,
           se_vende: true,
@@ -58,8 +60,9 @@ it("muestra la lista de productos con sus existencias", async () => {
   renderPage();
 
   expect(await screen.findByText("Harina de trigo")).toBeInTheDocument();
-  // Costo y precio en COP sin decimales; existencias sin decimal cuando es entero
-  expect(screen.getByText(/^2\.000\sCOP$/)).toBeInTheDocument();
+  // Costo y precio en COP sin decimales; existencias sin decimal cuando es entero.
+  // El costo va con su contenido, como se escribió (historia 3s).
+  expect(screen.getByRole("cell", { name: /^2\.000\sCOP · 1 und$/ })).toBeInTheDocument();
   expect(screen.getByText(/^3\.500\sCOP$/)).toBeInTheDocument();
   expect(screen.getByRole("cell", { name: "10 und" })).toBeInTheDocument();
 });
@@ -75,7 +78,9 @@ it("registra un producto y aparece en la lista", async () => {
         id: 1,
         codigo: "P-0001",
         unidad: "und",
+        contenido: "1.0000",
         costo: "0.00",
+        costo_unidad: "0.0000",
         precio_venta: "0.00",
         se_vende: true,
         es_insumo: false,
@@ -96,6 +101,7 @@ it("registra un producto y aparece en la lista", async () => {
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
+  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
   expect(await screen.findByText("Harina de trigo")).toBeInTheDocument();
@@ -125,6 +131,7 @@ it("Crear producto ofrece solo También se usa como insumo y envía las marcas s
       within(dialog).getByRole("checkbox", { name: "También se usa como insumo" }),
     ).not.toBeChecked();
     await user.type(within(dialog).getByLabelText(/nombre/i), nombre);
+    await user.type(within(dialog).getByLabelText(/contenido/i), "1");
     if (comoInsumo) {
       await user.click(within(dialog).getByText("También se usa como insumo"));
     }
@@ -163,6 +170,7 @@ it("deja la ventana abierta y muestra el error si crear el producto falla", asyn
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
+  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
   expect(
@@ -180,7 +188,9 @@ const HARINA = {
   codigo: "HAR-001",
   nombre: "Harina de trigo",
   unidad: "und",
+  contenido: "1.0000",
   costo: "2000.00",
+  costo_unidad: "2000.0000",
   precio_venta: "3500.00",
   impuesto_id: 1,
   se_vende: true,
@@ -441,7 +451,9 @@ const AZUCAR = {
   codigo: "AZU-001",
   nombre: "Azúcar",
   unidad: "und",
+  contenido: "1.0000",
   costo: "1000.00",
+  costo_unidad: "1000.0000",
   precio_venta: "2000.00",
   impuesto_id: 1,
   se_vende: true,
@@ -937,6 +949,7 @@ const SHAMPOO = {
   codigo: "P-0010",
   nombre: "Shampoo",
   costo: "1000.00",
+  costo_unidad: "1000.0000",
   se_vende: false,
   es_insumo: true,
 };
@@ -946,6 +959,7 @@ const GEL = {
   codigo: "P-0011",
   nombre: "Gel",
   costo: "500.00",
+  costo_unidad: "500.0000",
   se_vende: true,
   es_insumo: true,
 };
@@ -955,6 +969,7 @@ const PAN = {
   codigo: "P-0012",
   nombre: "Pan",
   costo: "300.00",
+  costo_unidad: "300.0000",
   se_vende: true,
   es_insumo: false,
 };
@@ -1581,6 +1596,7 @@ it("al crear un producto envía la unidad elegida", async () => {
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
+  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.selectOptions(
     within(dialog).getByRole("combobox", { name: /unidad/i }),
     "Kilogramo (kg)",
@@ -1659,6 +1675,7 @@ const HARINA_KG = {
   nombre: "Harina en kilos",
   unidad: "kg",
   costo: "4000.00",
+  costo_unidad: "4000.0000",
   se_vende: false,
   es_insumo: true,
 };
@@ -2006,4 +2023,108 @@ it("si el código tiene tildes o ñ, avisa que no cabe en un código de barras y
   ).toBeInTheDocument();
   expect(within(dialog).queryByRole("img", { name: /código de barras/i })).not.toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: "Imprimir" })).toBeDisabled();
+});
+
+// --- Costo por contenido (historia 3s) ---
+
+// Un shampoo de 250 ml que costó $19.000: el ml cuesta $76 (lo calcula el backend)
+const SHAMPOO_250_ML = {
+  ...HARINA,
+  id: 30,
+  codigo: "P-0030",
+  nombre: "Shampoo de frasco",
+  unidad: "ml",
+  contenido: "250.0000",
+  costo: "19000.00",
+  costo_unidad: "76.0000",
+  se_vende: false,
+  es_insumo: true,
+};
+
+it("al crear un producto envía el contenido y el costo tal como se escribieron", async () => {
+  let enviado: Record<string, unknown> = {};
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.post(ITEMS_URL, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...SHAMPOO_250_ML, ...enviado }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Shampoo de frasco");
+  await user.type(within(dialog).getByLabelText(/contenido/i), "250");
+  await user.type(within(dialog).getByLabelText(/costo/i), "19000");
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(enviado).toMatchObject({ contenido: "250", costo: "19000" });
+});
+
+it("el contenido llega vacío al crear y no deja guardar sin él", async () => {
+  let creados = 0;
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.post(ITEMS_URL, () => {
+      creados += 1;
+      return HttpResponse.json(SHAMPOO_250_ML, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  const contenido = within(dialog).getByLabelText(/contenido/i);
+  expect(contenido).toHaveValue("");
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Shampoo de frasco");
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  expect(contenido).toBeRequired();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(creados).toBe(0);
+});
+
+it("la tabla muestra el costo como se escribió, con su contenido", async () => {
+  mockItems([{ ...SHAMPOO_250_ML, se_vende: true }]);
+
+  renderPage();
+
+  expect(
+    await screen.findByRole("cell", { name: /^19\.000\sCOP · 250 ml$/ }),
+  ).toBeInTheDocument();
+});
+
+it("el drawer de editar precarga el contenido y el costo como se escribieron", async () => {
+  mockItems([{ ...SHAMPOO_250_ML, se_vende: true }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: /editar/i }));
+  await screen.findByRole("heading", { name: /editar producto/i });
+
+  expect(screen.getByLabelText(/contenido/i)).toHaveValue("250");
+  expect(screen.getByLabelText(/costo/i)).toHaveValue("19000.00");
+});
+
+it("el costo de la línea de un insumo usa el costo de una unidad", async () => {
+  mockItems([SHAMPOO_250_ML]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await within(dialog).findByRole("option", { name: "Shampoo de frasco" });
+  await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "10");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));
+
+  // 10 ml de un shampoo de $76 el ml = $760 (no $190.000)
+  expect(within(dialog).getByRole("cell", { name: /^760\sCOP$/ })).toBeInTheDocument();
+  expect(within(dialog).getByText(/costo de la ficha: 760\sCOP/i)).toBeInTheDocument();
 });

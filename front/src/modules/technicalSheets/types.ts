@@ -19,7 +19,9 @@ export type SheetItemLine = {
   cantidad: string; // → "250.0000", en `unidad`
   unidad: string; // en la que se escribio la cantidad ("g")
   unidad_insumo: string; // en la que estan el costo y las existencias del insumo ("kg")
-  costo_unitario: string; // el costo del insumo en su unidad
+  // El costo de una unidad del insumo (costo / contenido, 4 decimales), en `unidad_insumo`.
+  // No es el costo de todo el contenido: no se vuelve a multiplicar por el contenido.
+  costo_unitario: string;
 };
 
 export type SheetServiceLine = {
@@ -53,6 +55,6 @@ export type Supply = {
   id: number;
   codigo: string;
   nombre: string;
-  costo: string;
+  costo_unidad: string; // el costo de una unidad (costo / contenido), calculado por el backend
   unidad: string; // en la que estan su costo y sus existencias ("kg")
 };

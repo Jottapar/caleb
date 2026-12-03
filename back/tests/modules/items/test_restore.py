@@ -27,7 +27,7 @@ def _sin_impuesto_id(session) -> int:
 
 
 def _create_item(logged_in_client, session, **extra) -> dict:
-    body = {"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session), **extra}
+    body = {"nombre": "Harina", "contenido": "1", "impuesto_id": _sin_impuesto_id(session), **extra}
     return logged_in_client.post(URL, json=body, headers=_csrf_headers(logged_in_client)).json()
 
 
@@ -44,7 +44,11 @@ def _soft_deleted_item_of_another_company(session) -> Item:
     session.add(impuesto)
     session.flush()
     creado = items_service.create_item(
-        session, empresa_id=otra_empresa.id, nombre="Item Ajeno", impuesto_id=impuesto.id
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=impuesto.id,
+        contenido=Decimal(1),
     )
     # create_item devuelve un ItemRead (lo que muestra la API): se busca la fila para marcarla
     ajeno = session.get(Item, creado.id)
@@ -172,7 +176,12 @@ def test_creating_an_item_with_the_code_of_a_deleted_one_says_it_is_deleted(
 
     response = logged_in_client.post(
         URL,
-        json={"nombre": "Otra harina", "codigo": "HAR-001", "impuesto_id": _sin_impuesto_id(session)},
+        json={
+            "contenido": "1",
+            "nombre": "Otra harina",
+            "codigo": "HAR-001",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -186,7 +195,12 @@ def test_the_message_for_the_code_of_an_active_item_does_not_change(logged_in_cl
 
     response = logged_in_client.post(
         URL,
-        json={"nombre": "Otra harina", "codigo": "HAR-001", "impuesto_id": _sin_impuesto_id(session)},
+        json={
+            "contenido": "1",
+            "nombre": "Otra harina",
+            "codigo": "HAR-001",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
         headers=_csrf_headers(logged_in_client),
     )
 

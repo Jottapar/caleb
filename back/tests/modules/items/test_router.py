@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from sqlmodel import select
 
 from app.modules.companies.models import Company
@@ -25,6 +27,7 @@ def test_create_item_returns_201_and_saved_data(logged_in_client, session):
     response = logged_in_client.post(
         URL,
         json={
+            "contenido": "1",
             "codigo": "HAR-001",
             "nombre": "Harina de trigo",
             "costo": "2000",
@@ -46,7 +49,11 @@ def test_create_item_returns_201_and_saved_data(logged_in_client, session):
 def test_create_item_without_code_generates_one(logged_in_client, session):
     response = logged_in_client.post(
         URL,
-        json={"nombre": "Harina de trigo", "impuesto_id": _sin_impuesto_id(session)},
+        json={
+            "contenido": "1",
+            "nombre": "Harina de trigo",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -58,13 +65,23 @@ def test_create_item_rejects_duplicate_code(logged_in_client, session):
     impuesto_id = _sin_impuesto_id(session)
     logged_in_client.post(
         URL,
-        json={"codigo": "HAR-001", "nombre": "Harina", "impuesto_id": impuesto_id},
+        json={
+            "contenido": "1",
+            "codigo": "HAR-001",
+            "nombre": "Harina",
+            "impuesto_id": impuesto_id,
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
     response = logged_in_client.post(
         URL,
-        json={"codigo": "HAR-001", "nombre": "Harina de trigo", "impuesto_id": impuesto_id},
+        json={
+            "contenido": "1",
+            "codigo": "HAR-001",
+            "nombre": "Harina de trigo",
+            "impuesto_id": impuesto_id,
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -76,6 +93,7 @@ def test_create_item_with_initial_quantity_shows_in_stock(logged_in_client, sess
     response = logged_in_client.post(
         URL,
         json={
+            "contenido": "1",
             "nombre": "Harina de trigo",
             "impuesto_id": _sin_impuesto_id(session),
             "cantidad_inicial": "10",
@@ -90,7 +108,11 @@ def test_create_item_with_initial_quantity_shows_in_stock(logged_in_client, sess
 def test_create_item_without_initial_quantity_has_zero_stock(logged_in_client, session):
     response = logged_in_client.post(
         URL,
-        json={"nombre": "Harina de trigo", "impuesto_id": _sin_impuesto_id(session)},
+        json={
+            "contenido": "1",
+            "nombre": "Harina de trigo",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -102,6 +124,7 @@ def test_create_item_appears_in_list_with_company_data(logged_in_client, session
     logged_in_client.post(
         URL,
         json={
+            "contenido": "1",
             "codigo": "HAR-001",
             "nombre": "Harina de trigo",
             "costo": "2000",
@@ -137,10 +160,11 @@ def test_list_items_only_returns_current_company(logged_in_client, session):
         empresa_id=otra_empresa.id,
         nombre="Item Ajeno",
         impuesto_id=otro_impuesto.id,
+        contenido=Decimal(1),
     )
     logged_in_client.post(
         URL,
-        json={"nombre": "Item Propio", "impuesto_id": _sin_impuesto_id(session)},
+        json={"contenido": "1", "nombre": "Item Propio", "impuesto_id": _sin_impuesto_id(session)},
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -152,7 +176,7 @@ def test_list_items_only_returns_current_company(logged_in_client, session):
 
 
 def test_create_item_requires_authentication(client):
-    response = client.post(URL, json={"nombre": "Harina", "impuesto_id": 1})
+    response = client.post(URL, json={"contenido": "1", "nombre": "Harina", "impuesto_id": 1})
 
     assert response.status_code == 401
 
@@ -160,7 +184,7 @@ def test_create_item_requires_authentication(client):
 def test_create_item_rejects_unknown_tax(logged_in_client):
     response = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": 99999},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": 99999},
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -172,6 +196,7 @@ def test_create_item_rejects_both_se_vende_and_es_insumo_false(logged_in_client,
     response = logged_in_client.post(
         URL,
         json={
+            "contenido": "1",
             "nombre": "Harina",
             "impuesto_id": _sin_impuesto_id(session),
             "se_vende": False,
@@ -187,7 +212,12 @@ def test_create_item_rejects_both_se_vende_and_es_insumo_false(logged_in_client,
 def test_create_item_rejects_a_unit_outside_the_list(logged_in_client, session):
     response = logged_in_client.post(
         URL,
-        json={"nombre": "Leche", "unidad": "litros", "impuesto_id": _sin_impuesto_id(session)},
+        json={
+            "contenido": "1",
+            "nombre": "Leche",
+            "unidad": "litros",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -200,7 +230,12 @@ def test_create_item_rejects_a_unit_outside_the_list(logged_in_client, session):
 def test_create_item_saves_a_unit_from_the_list(logged_in_client, session):
     response = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "unidad": "kg", "impuesto_id": _sin_impuesto_id(session)},
+        json={
+            "contenido": "1",
+            "nombre": "Harina",
+            "unidad": "kg",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -212,7 +247,7 @@ def test_create_item_saves_a_unit_from_the_list(logged_in_client, session):
 def test_create_item_without_unit_saves_und(logged_in_client, session):
     response = logged_in_client.post(
         URL,
-        json={"nombre": "Pan tajado", "impuesto_id": _sin_impuesto_id(session)},
+        json={"contenido": "1", "nombre": "Pan tajado", "impuesto_id": _sin_impuesto_id(session)},
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -223,7 +258,12 @@ def test_create_item_without_unit_saves_und(logged_in_client, session):
 def test_update_item_does_not_change_the_unit(logged_in_client, session):
     created = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "unidad": "kg", "impuesto_id": _sin_impuesto_id(session)},
+        json={
+            "contenido": "1",
+            "nombre": "Harina",
+            "unidad": "kg",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -242,7 +282,7 @@ def test_update_item_returns_200_and_updated_data(logged_in_client, session):
     impuesto_id = _sin_impuesto_id(session)
     created = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": impuesto_id},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": impuesto_id},
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -262,7 +302,7 @@ def test_update_item_returns_200_and_updated_data(logged_in_client, session):
 def test_update_item_rejects_unknown_tax(logged_in_client, session):
     created = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -284,7 +324,11 @@ def test_update_item_from_other_company_returns_404(logged_in_client, session):
     session.add(otro_impuesto)
     session.flush()
     ajeno = items_service.create_item(
-        session, empresa_id=otra_empresa.id, nombre="Item Ajeno", impuesto_id=otro_impuesto.id
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=otro_impuesto.id,
+        contenido=Decimal(1),
     )
 
     response = logged_in_client.patch(
@@ -300,12 +344,17 @@ def test_bulk_add_stock_increases_existencias_for_each_line(logged_in_client, se
     impuesto_id = _sin_impuesto_id(session)
     harina = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": impuesto_id, "cantidad_inicial": "5"},
+        json={
+            "contenido": "1",
+            "nombre": "Harina",
+            "impuesto_id": impuesto_id,
+            "cantidad_inicial": "5",
+        },
         headers=_csrf_headers(logged_in_client),
     ).json()
     azucar = logged_in_client.post(
         URL,
-        json={"nombre": "Azúcar", "impuesto_id": impuesto_id},
+        json={"contenido": "1", "nombre": "Azúcar", "impuesto_id": impuesto_id},
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -330,12 +379,12 @@ def test_bulk_add_stock_rejects_if_any_line_invalid_and_applies_nothing(logged_i
     impuesto_id = _sin_impuesto_id(session)
     harina = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": impuesto_id},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": impuesto_id},
         headers=_csrf_headers(logged_in_client),
     ).json()
     azucar = logged_in_client.post(
         URL,
-        json={"nombre": "Azúcar", "impuesto_id": impuesto_id},
+        json={"contenido": "1", "nombre": "Azúcar", "impuesto_id": impuesto_id},
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -361,7 +410,7 @@ def test_bulk_add_stock_item_from_other_company_rejects_all(logged_in_client, se
     impuesto_id = _sin_impuesto_id(session)
     harina = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": impuesto_id},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": impuesto_id},
         headers=_csrf_headers(logged_in_client),
     ).json()
     otra_empresa = Company(nombre="Otra Empresa")
@@ -371,7 +420,11 @@ def test_bulk_add_stock_item_from_other_company_rejects_all(logged_in_client, se
     session.add(otro_impuesto)
     session.flush()
     ajeno = items_service.create_item(
-        session, empresa_id=otra_empresa.id, nombre="Item Ajeno", impuesto_id=otro_impuesto.id
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=otro_impuesto.id,
+        contenido=Decimal(1),
     )
 
     response = logged_in_client.post(
@@ -393,7 +446,12 @@ def test_bulk_add_stock_item_from_other_company_rejects_all(logged_in_client, se
 def test_add_stock_increases_existencias(logged_in_client, session):
     created = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session), "cantidad_inicial": "5"},
+        json={
+            "contenido": "1",
+            "nombre": "Harina",
+            "impuesto_id": _sin_impuesto_id(session),
+            "cantidad_inicial": "5",
+        },
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -410,7 +468,7 @@ def test_add_stock_increases_existencias(logged_in_client, session):
 def test_add_stock_rejects_zero_or_negative_quantity(logged_in_client, session):
     created = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -433,7 +491,11 @@ def test_add_stock_from_other_company_returns_404(logged_in_client, session):
     session.add(otro_impuesto)
     session.flush()
     ajeno = items_service.create_item(
-        session, empresa_id=otra_empresa.id, nombre="Item Ajeno", impuesto_id=otro_impuesto.id
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=otro_impuesto.id,
+        contenido=Decimal(1),
     )
 
     response = logged_in_client.post(
@@ -448,7 +510,7 @@ def test_add_stock_from_other_company_returns_404(logged_in_client, session):
 def test_delete_item_returns_204_and_removes_it(logged_in_client, session):
     created = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -469,7 +531,11 @@ def test_delete_item_from_other_company_returns_404(logged_in_client, session):
     session.add(otro_impuesto)
     session.flush()
     ajeno = items_service.create_item(
-        session, empresa_id=otra_empresa.id, nombre="Item Ajeno", impuesto_id=otro_impuesto.id
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=otro_impuesto.id,
+        contenido=Decimal(1),
     )
 
     response = logged_in_client.delete(
@@ -482,7 +548,7 @@ def test_delete_item_from_other_company_returns_404(logged_in_client, session):
 def test_update_item_can_deactivate(logged_in_client, session):
     created = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -499,7 +565,7 @@ def test_update_item_can_deactivate(logged_in_client, session):
 def test_update_item_can_reactivate(logged_in_client, session):
     created = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
         headers=_csrf_headers(logged_in_client),
     ).json()
     logged_in_client.patch(
@@ -522,7 +588,13 @@ def test_update_item_only_changes_sent_fields(logged_in_client, session):
     impuesto_id = _sin_impuesto_id(session)
     created = logged_in_client.post(
         URL,
-        json={"codigo": "HAR-001", "nombre": "Harina", "costo": "2000", "impuesto_id": impuesto_id},
+        json={
+            "contenido": "1",
+            "codigo": "HAR-001",
+            "nombre": "Harina",
+            "costo": "2000",
+            "impuesto_id": impuesto_id,
+        },
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -542,7 +614,7 @@ def test_update_item_only_changes_sent_fields(logged_in_client, session):
 def test_update_item_rejects_empty_name(logged_in_client, session):
     created = logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
+        json={"contenido": "1", "nombre": "Harina", "impuesto_id": _sin_impuesto_id(session)},
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -559,7 +631,7 @@ def test_update_item_rejects_empty_name(logged_in_client, session):
 def _create_item(logged_in_client, session, **extra):
     response = logged_in_client.post(
         URL,
-        json={"impuesto_id": _sin_impuesto_id(session), **extra},
+        json={"contenido": "1", "impuesto_id": _sin_impuesto_id(session), **extra},
         headers=_csrf_headers(logged_in_client),
     )
     assert response.status_code == 201
@@ -653,7 +725,7 @@ def test_create_item_code_does_not_repeat_after_deleting_one_from_the_middle(
     creados = [
         logged_in_client.post(
             URL,
-            json={"nombre": nombre, "impuesto_id": impuesto_id},
+            json={"contenido": "1", "nombre": nombre, "impuesto_id": impuesto_id},
             headers=_csrf_headers(logged_in_client),
         ).json()
         for nombre in ("A", "B", "C")
@@ -662,7 +734,13 @@ def test_create_item_code_does_not_repeat_after_deleting_one_from_the_middle(
     logged_in_client.delete(f"{URL}/{creados[0]['id']}", headers=_csrf_headers(logged_in_client))
 
     nuevo = logged_in_client.post(
-        URL, json={"nombre": "D", "impuesto_id": impuesto_id}, headers=_csrf_headers(logged_in_client)
+        URL,
+        json={
+            "contenido": "1",
+            "nombre": "D",
+            "impuesto_id": impuesto_id,
+        },
+        headers=_csrf_headers(logged_in_client),
     ).json()
 
     assert nuevo["codigo"] == "P-0004"
@@ -672,19 +750,35 @@ def test_create_item_code_ignores_codes_written_by_hand(logged_in_client, sessio
     impuesto_id = _sin_impuesto_id(session)
     logged_in_client.post(
         URL,
-        json={"nombre": "Harina", "impuesto_id": impuesto_id, "codigo": "HAR-001"},
+        json={
+            "contenido": "1",
+            "nombre": "Harina",
+            "impuesto_id": impuesto_id,
+            "codigo": "HAR-001",
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
     nuevo = logged_in_client.post(
-        URL, json={"nombre": "Pan", "impuesto_id": impuesto_id}, headers=_csrf_headers(logged_in_client)
+        URL,
+        json={
+            "contenido": "1",
+            "nombre": "Pan",
+            "impuesto_id": impuesto_id,
+        },
+        headers=_csrf_headers(logged_in_client),
     ).json()
 
     assert nuevo["codigo"] == "P-0001"
 
 
 def _create_item(logged_in_client, session, **overrides) -> dict:
-    payload = {"nombre": "Harina", "impuesto_id": _sin_impuesto_id(session), **overrides}
+    payload = {
+        "nombre": "Harina",
+        "contenido": "1",
+        "impuesto_id": _sin_impuesto_id(session),
+        **overrides,
+    }
     response = logged_in_client.post(URL, json=payload, headers=_csrf_headers(logged_in_client))
     assert response.status_code == 201, response.json()
     return response.json()
@@ -774,3 +868,165 @@ def test_adding_stock_saves_the_user_as_author_of_the_new_movement_and_leaves_th
     assert inicial.created_by_id == johan
     assert nuevo.created_by_id == maria
     assert nuevo.updated_by_id == maria
+
+
+# --- Costo por contenido (historia 3s) ---
+
+
+def _shampoo(logged_in_client, session, **extra) -> dict:
+    """Un shampoo en ml, con el costo escrito tal como se compra el frasco."""
+    response = logged_in_client.post(
+        URL,
+        json={
+            "nombre": "Shampoo",
+            "unidad": "ml",
+            "contenido": "250",
+            "costo": "19000",
+            "se_vende": False,
+            "es_insumo": True,
+            "impuesto_id": _sin_impuesto_id(session),
+            **extra,
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+    assert response.status_code == 201, response.json()
+    return response.json()
+
+
+def test_create_item_saves_content_and_cost_as_written(logged_in_client, session):
+    shampoo = _shampoo(logged_in_client, session)
+
+    assert Decimal(shampoo["contenido"]) == Decimal("250")
+    assert Decimal(shampoo["costo"]) == Decimal("19000")
+    assert Decimal(shampoo["costo_unidad"]) == Decimal("76")
+
+
+def test_create_item_without_content_is_rejected(logged_in_client, session):
+    response = logged_in_client.post(
+        URL,
+        json={"nombre": "Shampoo", "costo": "19000", "impuesto_id": _sin_impuesto_id(session)},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Falta el campo «contenido»"
+
+
+def test_create_item_rejects_zero_or_negative_content(logged_in_client, session):
+    for contenido in ("0", "-250"):
+        response = logged_in_client.post(
+            URL,
+            json={
+                "nombre": "Shampoo",
+                "contenido": contenido,
+                "impuesto_id": _sin_impuesto_id(session),
+            },
+            headers=_csrf_headers(logged_in_client),
+        )
+
+        assert response.status_code == 422
+        assert response.json()["message"] == "El contenido debe ser mayor a cero"
+
+
+def test_update_item_can_change_content(logged_in_client, session):
+    shampoo = _shampoo(logged_in_client, session)
+
+    response = logged_in_client.patch(
+        f"{URL}/{shampoo['id']}",
+        json={"contenido": "500"},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 200
+    assert Decimal(response.json()["contenido"]) == Decimal("500")
+    assert Decimal(response.json()["costo_unidad"]) == Decimal("38")
+
+
+def test_update_item_rejects_zero_or_negative_content(logged_in_client, session):
+    shampoo = _shampoo(logged_in_client, session)
+
+    for contenido in ("0", "-1"):
+        response = logged_in_client.patch(
+            f"{URL}/{shampoo['id']}",
+            json={"contenido": contenido},
+            headers=_csrf_headers(logged_in_client),
+        )
+
+        assert response.status_code == 422
+        assert response.json()["message"] == "El contenido debe ser mayor a cero"
+    assert Decimal(_item_row(session, shampoo["id"]).contenido) == Decimal("250")
+
+
+def test_initial_quantity_saves_the_cost_of_one_unit_with_4_decimals(logged_in_client, session):
+    # $19.000 por 300 ml = $63,3333 el ml
+    shampoo = _shampoo(logged_in_client, session, contenido="300", cantidad_inicial="600")
+
+    (movimiento,) = _movement_rows(session, shampoo["id"])
+    assert movimiento.costo_unitario == Decimal("63.3333")
+
+
+def test_add_stock_saves_the_cost_of_one_unit(logged_in_client, session):
+    shampoo = _shampoo(logged_in_client, session)
+    headers = _csrf_headers(logged_in_client)
+
+    logged_in_client.post(
+        f"{URL}/{shampoo['id']}/stock-movements", json={"cantidad": "250"}, headers=headers
+    )
+    logged_in_client.post(
+        f"{URL}/stock-movements/bulk",
+        json={"lineas": [{"item_id": shampoo["id"], "cantidad": "500"}]},
+        headers=headers,
+    )
+
+    uno, varios = _movement_rows(session, shampoo["id"])
+    assert uno.costo_unitario == Decimal("76")
+    assert varios.costo_unitario == Decimal("76")
+
+
+def test_content_that_rounds_to_zero_is_rejected_on_create_and_update(logged_in_client, session):
+    # El contenido se guarda con 4 decimales: 0,00001 quedaria en 0 y el costo de una unidad
+    # dividiria por cero.
+    creado = logged_in_client.post(
+        URL,
+        json={
+            "nombre": "Shampoo",
+            "contenido": "0.00001",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+    shampoo = _shampoo(logged_in_client, session)
+    editado = logged_in_client.patch(
+        f"{URL}/{shampoo['id']}",
+        json={"contenido": "0.00004"},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    for response in (creado, editado):
+        assert response.status_code == 422
+        assert response.json()["message"] == "El contenido debe ser mayor a cero"
+
+
+def test_update_item_rejects_null_content(logged_in_client, session):
+    shampoo = _shampoo(logged_in_client, session)
+
+    response = logged_in_client.patch(
+        f"{URL}/{shampoo['id']}",
+        json={"contenido": None},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "El contenido debe ser mayor a cero"
+    assert Decimal(_item_row(session, shampoo["id"]).contenido) == Decimal("250")
+
+
+def test_cost_of_one_unit_rounds_the_same_in_the_api_and_in_the_movement(logged_in_client, session):
+    # $0,01 por 200 und = $0,00005 la unidad: a 4 decimales, la mitad sube → $0,0001 en los dos
+    creado = _shampoo(
+        logged_in_client, session, unidad="und", contenido="200", costo="0.01", cantidad_inicial="1"
+    )
+
+    (movimiento,) = _movement_rows(session, creado["id"])
+    assert creado["costo_unidad"] == "0.0001"
+    assert movimiento.costo_unitario == Decimal("0.0001")

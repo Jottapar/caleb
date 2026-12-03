@@ -112,10 +112,11 @@ export function TechnicalSheetForm({
         .filter((previa) => previa.item_id === linea.id)
         .map((previa) => ({
           nombre: previa.nombre,
-          costo: previa.costo_unitario,
+          costo_unidad: previa.costo_unitario,
           unidad: previa.unidad_insumo,
         }))[0];
-    // El costo del insumo esta en su unidad: 250 g de una harina de 4.000 el kg = 0,25 x 4.000
+    // El costo de una unidad del insumo (lo calcula el backend) esta en su unidad: 250 g de una
+    // harina de 4.000 el kg = 0,25 x 4.000. Nunca `costo`, que es el de todo el contenido.
     return supply
       ? [
           {
@@ -125,7 +126,7 @@ export function TechnicalSheetForm({
             nombre: supply.nombre,
             cantidad: `${formatStock(linea.cantidad)} ${unitSymbol(linea.unidad)}`,
             costoLinea:
-              Number(supply.costo) *
+              Number(supply.costo_unidad) *
               convertQuantity(Number(linea.cantidad), linea.unidad, supply.unidad),
           },
         ]

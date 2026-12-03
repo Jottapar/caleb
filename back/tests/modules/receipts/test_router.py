@@ -57,6 +57,7 @@ def _create_cliente(logged_in_client) -> int:
 def _create_item(logged_in_client, session, **overrides) -> dict:
     payload = {
         "nombre": "Pan",
+        "contenido": "1",
         "impuesto_id": _sin_impuesto_id(session),
         "precio_venta": "5000",
         "costo": "2000",
@@ -174,6 +175,7 @@ def test_list_receipts_returns_only_current_company_with_number(logged_in_client
         impuesto_id=otro_impuesto.id,
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
+        contenido=Decimal(1),
     )
     ajeno_tercero = third_parties_service.create_third_party(
         session,
@@ -242,7 +244,11 @@ def test_create_receipt_rejects_item_from_other_company(logged_in_client, sessio
     session.add(otro_impuesto)
     session.flush()
     ajeno_item = items_service.create_item(
-        session, empresa_id=otra_empresa.id, nombre="Item Ajeno", impuesto_id=otro_impuesto.id
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=otro_impuesto.id,
+        contenido=Decimal(1),
     )
 
     response = logged_in_client.post(
@@ -286,6 +292,7 @@ def test_get_receipt_from_other_company_returns_404(logged_in_client, session):
         impuesto_id=otro_impuesto.id,
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
+        contenido=Decimal(1),
     )
     ajeno_tercero = third_parties_service.create_third_party(
         session,
@@ -370,6 +377,7 @@ def test_cancel_receipt_from_other_company_returns_404(logged_in_client, session
         impuesto_id=otro_impuesto.id,
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
+        contenido=Decimal(1),
     )
     ajeno_tercero = third_parties_service.create_third_party(
         session,
@@ -498,6 +506,7 @@ def test_accounts_receivable_returns_only_current_company(logged_in_client, sess
         impuesto_id=otro_impuesto.id,
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
+        contenido=Decimal(1),
     )
     ajeno_tercero = third_parties_service.create_third_party(
         session,
@@ -1294,3 +1303,57 @@ def test_selling_a_parent_sheet_rejects_when_the_whole_receipt_needs_more_than_t
     assert "Tomate" in response.json()["message"]
     assert _existencias(logged_in_client, tomate["id"]) == Decimal("1")
     assert _existencias(logged_in_client, pan["id"]) == Decimal("20")
+
+
+# --- Costo por contenido (historia 3s) ---
+
+
+def _shampoo_de_300_ml(logged_in_client, session, **overrides) -> dict:
+    """$19.000 por 300 ml: el ml cuesta $63,3333."""
+    return _create_item(
+        logged_in_client,
+        session,
+        nombre="Shampoo",
+        unidad="ml",
+        contenido="300",
+        costo="19000",
+        cantidad_inicial="900",
+        **overrides,
+    )
+
+
+def _salida_del_recibo(session, item_id: int) -> InventoryMovement:
+    return session.exec(
+        select(InventoryMovement).where(
+            InventoryMovement.item_id == item_id,
+            InventoryMovement.tipo == "salida",
+            InventoryMovement.origen == "recibo",
+        )
+    ).one()
+
+
+def test_selling_a_sheet_saves_the_supply_exit_with_the_cost_of_one_unit(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    shampoo = _shampoo_de_300_ml(logged_in_client, session, se_vende=False, es_insumo=True)
+    ficha = _create_sheet(logged_in_client, session, [(shampoo, "10")])
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "2"}],
+    )
+
+    assert response.status_code == 201
+    assert _salida_del_recibo(session, shampoo["id"]).costo_unitario == Decimal("63.3333")
+
+
+def test_selling_a_product_saves_the_exit_with_the_cost_of_one_unit(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    shampoo = _shampoo_de_300_ml(logged_in_client, session)
+
+    response = _post_receipt(
+        logged_in_client, cliente_id, lineas=[{"item_id": shampoo["id"], "cantidad": "300"}]
+    )
+
+    assert response.status_code == 201
+    assert _salida_del_recibo(session, shampoo["id"]).costo_unitario == Decimal("63.3333")

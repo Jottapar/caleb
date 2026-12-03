@@ -1,10 +1,13 @@
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import DateTime, Numeric
 from sqlmodel import Field, SQLModel
 
 from app.core.mixins import AuditMixin, utc_now
+
+
+CUATRO_DECIMALES = Decimal("0.0001")
 
 
 class Item(AuditMixin, table=True):
@@ -19,6 +22,9 @@ class Item(AuditMixin, table=True):
     # Valores validos (los valida el servicio): mg, g, kg, lb, ml, l, cm, m, und (app/core/units.py).
     # No se edita nunca: cambiaria el significado de las existencias y del historial.
     unidad: str = Field(max_length=20, default="und")
+    # Cuanto trae el producto, en su unidad (un frasco de 250 ml). Mayor a cero (lo valida el servicio).
+    contenido: Decimal = Field(sa_type=Numeric(14, 4), default=1)
+    # Lo que cuesta el contenido, tal como lo escribio el usuario ($19.000 los 250 ml)
     costo: Decimal = Field(sa_type=Numeric(14, 2), default=0)
     precio_venta: Decimal = Field(sa_type=Numeric(14, 2), default=0)
     impuesto_id: int = Field(foreign_key="impuestos.id")
@@ -32,6 +38,19 @@ class Item(AuditMixin, table=True):
     deleted_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
     deleted_by_id: int | None = Field(default=None, foreign_key="usuarios.id")
 
+    @property
+    def costo_unidad(self) -> Decimal:
+        """El costo de una unidad del producto (1 ml): se calcula, no se guarda (historia 3s).
+        Todo lo que use el costo del producto parte de aqui, nunca de `costo`."""
+        return self.costo / self.contenido
+
+    @property
+    def costo_unidad_redondeado(self) -> Decimal:
+        """El costo de una unidad con 4 decimales, para mostrarlo y para copiarlo en un movimiento.
+        Redondea la mitad hacia arriba, como Postgres, para que la pantalla y el movimiento
+        digan lo mismo. Los calculos (el costo de una ficha) usan `costo_unidad`, sin redondear."""
+        return self.costo_unidad.quantize(CUATRO_DECIMALES, rounding=ROUND_HALF_UP)
+
 
 class InventoryMovement(AuditMixin, table=True):
     """Una entrada o salida de un item. El stock no se guarda: se calcula sumando estas filas."""
@@ -44,7 +63,8 @@ class InventoryMovement(AuditMixin, table=True):
     # Valores validos (los valida el servicio): entrada, salida, ajuste
     tipo: str = Field(max_length=20)
     cantidad: Decimal = Field(sa_type=Numeric(14, 4))
-    costo_unitario: Decimal = Field(sa_type=Numeric(14, 2), default=0)
+    # El costo de una unidad del producto al momento del movimiento, con 4 decimales (historia 3s)
+    costo_unitario: Decimal = Field(sa_type=Numeric(14, 4), default=0)
     # Valores validos: compra, recibo, ajuste_manual
     origen: str = Field(max_length=20)
     origen_id: int

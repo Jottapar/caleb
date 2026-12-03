@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import uuid4
 
 from sqlalchemy import case, func
@@ -11,7 +11,7 @@ from app.core.mixins import utc_now
 from app.core.storage import Storage
 from app.core.units import UNITS
 from app.modules.companies.models import Company
-from app.modules.items.models import InventoryMovement, Item
+from app.modules.items.models import CUATRO_DECIMALES, InventoryMovement, Item
 from app.modules.items.schemas import ItemRead, ItemUpdate, StockMovementLine
 from app.modules.taxes.models import Tax
 from app.modules.technical_sheets.models import TechnicalSheet, TechnicalSheetItemLine
@@ -22,6 +22,13 @@ def _validate_item(nombre: str, se_vende: bool, es_insumo: bool) -> None:
         raise BusinessError("El nombre del producto es obligatorio")
     if not se_vende and not es_insumo:
         raise BusinessError("El producto debe venderse, ser insumo, o las dos cosas")
+
+
+def _validate_content(contenido: Decimal | None) -> None:
+    # Se guarda con 4 decimales: lo que redondeado quede en 0 (0,00001) tambien se rechaza, porque
+    # el costo de una unidad dividiria por cero. Al editar puede llegar null.
+    if contenido is None or contenido.quantize(CUATRO_DECIMALES, rounding=ROUND_HALF_UP) <= 0:
+        raise BusinessError("El contenido debe ser mayor a cero")
 
 
 def _validate_unit(unidad: str) -> None:
@@ -124,6 +131,7 @@ def get_stock(session: Session, item_id: int) -> Decimal:
 def _with_stock(session: Session, item: Item) -> ItemRead:
     return ItemRead(
         **item.model_dump(),
+        costo_unidad=item.costo_unidad_redondeado,
         existencias=get_stock(session, item.id),
     )
 
@@ -133,6 +141,7 @@ def create_item(
     empresa_id: int,
     nombre: str,
     impuesto_id: int,
+    contenido: Decimal,
     codigo: str | None = None,
     unidad: str = "und",
     costo: Decimal = Decimal(0),
@@ -142,6 +151,7 @@ def create_item(
     cantidad_inicial: Decimal = Decimal(0),
 ) -> ItemRead:
     _validate_item(nombre, se_vende, es_insumo)
+    _validate_content(contenido)
     _validate_unit(unidad)
     _validate_tax(session, impuesto_id, empresa_id)
 
@@ -155,6 +165,7 @@ def create_item(
         codigo=codigo,
         nombre=nombre,
         unidad=unidad,
+        contenido=contenido,
         costo=costo,
         precio_venta=precio_venta,
         impuesto_id=impuesto_id,
@@ -171,7 +182,7 @@ def create_item(
                 item_id=item.id,
                 tipo="entrada",
                 cantidad=cantidad_inicial,
-                costo_unitario=costo,
+                costo_unitario=item.costo_unidad_redondeado,
                 origen="ajuste_manual",
                 origen_id=item.id,
             )
@@ -230,6 +241,8 @@ def update_item(session: Session, item_id: int, data: ItemUpdate, empresa_id: in
             raise BusinessError("El codigo del producto es obligatorio")
         _validate_code(session, codigo, empresa_id, excluding_item_id=item.id)
         cambios["codigo"] = codigo
+    if "contenido" in cambios:
+        _validate_content(cambios["contenido"])
     if "impuesto_id" in cambios:
         _validate_tax(session, cambios["impuesto_id"], empresa_id)
     # Solo importa cuando se desactiva un producto que hoy esta activo
@@ -254,7 +267,7 @@ def add_stock(session: Session, item_id: int, empresa_id: int, cantidad: Decimal
             item_id=item.id,
             tipo="entrada",
             cantidad=cantidad,
-            costo_unitario=item.costo,
+            costo_unitario=item.costo_unidad_redondeado,
             origen="ajuste_manual",
             origen_id=item.id,
         )
@@ -280,7 +293,7 @@ def add_stock_bulk(
                 item_id=item.id,
                 tipo="entrada",
                 cantidad=linea.cantidad,
-                costo_unitario=item.costo,
+                costo_unitario=item.costo_unidad_redondeado,
                 origen="ajuste_manual",
                 origen_id=item.id,
             )

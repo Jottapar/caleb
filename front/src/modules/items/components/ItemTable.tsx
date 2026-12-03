@@ -92,7 +92,11 @@ export function ItemTable({
                   {row.item.nombre}
                 </HStack>
               </Table.Cell>
-              <Table.Cell>{formatCop(row.item.costo)}</Table.Cell>
+              {/* El costo como se escribio: lo que cuesta todo el contenido («19.000 COP · 250 ml») */}
+              <Table.Cell>
+                {formatCop(row.item.costo)} · {formatStock(row.item.contenido)}{" "}
+                {unitSymbol(row.item.unidad)}
+              </Table.Cell>
               <Table.Cell>{formatCop(row.item.precio_venta)}</Table.Cell>
               <Table.Cell>
                 {formatStock(row.item.existencias)} {unitSymbol(row.item.unidad)}

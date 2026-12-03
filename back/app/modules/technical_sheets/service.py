@@ -160,11 +160,12 @@ def _own_lines(session: Session, sheet_id: int) -> tuple[list, list]:
 
 def _own_cost(filas_insumos: list, filas_servicios: list) -> Decimal:
     """Costo de los insumos y servicios de una ficha, sin redondear (se redondea solo al final)."""
-    # El costo del insumo esta en su unidad: la cantidad de la linea se convierte a esa unidad
-    # antes de multiplicar (250 g de una harina de $4.000 el kg → 0.25 x 4.000 = $1.000).
+    # El costo de una unidad del insumo (costo / contenido) esta en su unidad: la cantidad de la
+    # linea se convierte a esa unidad antes de multiplicar (250 g de una harina de $4.000 el kg →
+    # 0.25 x 4.000 = $1.000).
     costo_insumos = sum(
         (
-            item.costo * convert(linea.cantidad, linea.unidad, item.unidad)
+            item.costo_unidad * convert(linea.cantidad, linea.unidad, item.unidad)
             for linea, item in filas_insumos
         ),
         Decimal(0),
@@ -192,7 +193,7 @@ def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
             cantidad=linea.cantidad,
             unidad=linea.unidad,
             unidad_insumo=item.unidad,
-            costo_unitario=item.costo,
+            costo_unitario=item.costo_unidad_redondeado,
         )
         for linea, item in filas_insumos
     ]

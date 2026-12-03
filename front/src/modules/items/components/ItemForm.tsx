@@ -6,7 +6,7 @@ import { useTaxes } from "../../taxes/hooks/useTaxes";
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
 import type { Item, ItemCreate, ItemUpdate } from "../types";
 import { ProductImage } from "./ProductImage";
-import { UNIT_FAMILIES } from "../../../shared/lib/units";
+import { UNIT_FAMILIES, unitSymbol } from "../../../shared/lib/units";
 
 type Props = (
   | { initialValues?: undefined; onSubmit: (data: ItemCreate, imagen: PendingImage) => void }
@@ -30,6 +30,11 @@ export function ItemForm({
   const taxes = useTaxes();
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
   const [codigo, setCodigo] = useState(initialValues?.codigo ?? "");
+  // Al crear llega vacio a proposito: dejar un 1 invita a escribir el costo del frasco como si
+  // fuera el de una unidad. Al editar se muestra sin los ceros de sobra ("250.0000" → "250").
+  const [contenido, setContenido] = useState(
+    initialValues ? String(Number(initialValues.contenido)) : "",
+  );
   const [costo, setCosto] = useState(initialValues?.costo ?? "");
   const [precioVenta, setPrecioVenta] = useState(initialValues?.precio_venta ?? "");
   const [cantidadInicial, setCantidadInicial] = useState("");
@@ -50,6 +55,7 @@ export function ItemForm({
       onSubmit({
         nombre,
         codigo,
+        contenido,
         costo,
         precio_venta: precioVenta,
         impuesto_id: Number(impuestoSeleccionado),
@@ -62,6 +68,7 @@ export function ItemForm({
       nombre,
       codigo,
       unidad,
+      contenido,
       costo,
       precio_venta: precioVenta,
       cantidad_inicial: cantidadInicial,
@@ -99,6 +106,16 @@ export function ItemForm({
             ))}
           </NativeSelect.Field>
         </NativeSelect.Root>
+      </Field.Root>
+
+      {/* El costo se escribe como se compra: cuanto trae (250 ml) y lo que costo ($19.000) */}
+      <Field.Root required>
+        <Field.Label>Contenido ({unitSymbol(unidad)})</Field.Label>
+        <Input
+          inputMode="decimal"
+          value={contenido}
+          onChange={(event) => setContenido(sanitizeDecimal(event.target.value))}
+        />
       </Field.Root>
 
       <Field.Root>

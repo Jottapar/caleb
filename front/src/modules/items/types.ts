@@ -6,7 +6,11 @@ export type Item = {
   codigo: string;
   nombre: string;
   unidad: string;
+  // Cuanto trae el producto, en su unidad (250 ml), y lo que cuesta ese contenido ($19.000)
+  contenido: string;
   costo: string;
+  // El costo de una unidad (1 ml = $76): lo calcula el backend, el front nunca divide
+  costo_unidad: string;
   precio_venta: string;
   impuesto_id: number;
   se_vende: boolean;
@@ -22,6 +26,7 @@ export type ItemCreate = {
   impuesto_id: number;
   codigo?: string;
   unidad?: string;
+  contenido: string;
   costo?: string;
   precio_venta?: string;
   cantidad_inicial?: string;
@@ -32,6 +37,7 @@ export type ItemCreate = {
 export type ItemUpdate = {
   nombre?: string;
   codigo?: string;
+  contenido?: string;
   costo?: string;
   precio_venta?: string;
   impuesto_id?: number;
