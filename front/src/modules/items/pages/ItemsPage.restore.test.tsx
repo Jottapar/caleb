@@ -369,3 +369,21 @@ it("si restaurar una ficha falla, el diálogo muestra el mensaje del backend", a
   expect(await within(dialog).findByText(mensaje)).toBeInTheDocument();
   expect(within(dialog).getByText("Corte de pelo")).toBeInTheDocument();
 });
+
+it("si las fichas eliminadas no cargan, los productos eliminados se siguen mostrando", async () => {
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    http.get(DELETED_URL, () => HttpResponse.json([AZUCAR_ELIMINADO])),
+    http.get(SHEETS_DELETED_URL, () => new HttpResponse(null, { status: 500 })),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Restaurar productos" }));
+  const dialog = await screen.findByRole("dialog", { name: "Productos soft eliminados" });
+
+  expect(await within(dialog).findByText("Azúcar")).toBeInTheDocument();
+  expect(
+    await within(dialog).findByText("No pudimos cargar tus fichas técnicas soft eliminadas. Intenta de nuevo."),
+  ).toBeInTheDocument();
+});

@@ -29,8 +29,9 @@ export function RestoreItemsDialog({ kind, onClose }: Props) {
   const restoreSheet = useRestoreTechnicalSheet();
   const sheets = isSupplies ? [] : (deletedSheets.data ?? []);
   const isPending = deletedItems.isPending || (!isSupplies && deletedSheets.isPending);
-  const isError = deletedItems.isError || (!isSupplies && deletedSheets.isError);
-  const hasData = deletedItems.data && (isSupplies || deletedSheets.data);
+  // Cada lista se muestra aunque la otra falle: si no cargan las fichas, los productos siguen.
+  const sheetsError = !isSupplies && deletedSheets.isError;
+  const hasData = Boolean(deletedItems.data) && !isPending;
   const isEmpty = items.length === 0 && sheets.length === 0;
   // Si restaurar una ficha se rechaza (su receta se rompió mientras estuvo eliminada), el backend
   // dice qué arreglar.
@@ -54,9 +55,15 @@ export function RestoreItemsDialog({ kind, onClose }: Props) {
               </Center>
             )}
 
-            {isError && (
+            {deletedItems.isError && (
               <Text color="fg.error">
                 No pudimos cargar tus {plural} soft eliminados. Intenta de nuevo.
+              </Text>
+            )}
+
+            {sheetsError && (
+              <Text color="fg.error">
+                No pudimos cargar tus fichas técnicas soft eliminadas. Intenta de nuevo.
               </Text>
             )}
 
