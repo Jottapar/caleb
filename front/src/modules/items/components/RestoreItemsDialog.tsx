@@ -1,9 +1,11 @@
 import { Button, Center, Dialog, Spinner, Table, Text } from "@chakra-ui/react";
+import { isAxiosError } from "axios";
 
 import { formatStock } from "../../../shared/lib/formatters";
 import { unitSymbol } from "../../../shared/lib/units";
 import { useDeletedItems } from "../hooks/useDeletedItems";
 import { useRestoreItem } from "../hooks/useRestoreItem";
+import { useDeletedTechnicalSheets, useRestoreTechnicalSheet } from "../../technicalSheets";
 
 type Props = {
   // La pantalla que abrió el diálogo: cada una lista solo sus eliminados.
@@ -22,6 +24,20 @@ export function RestoreItemsDialog({ kind, onClose }: Props) {
   const items = (deletedItems.data ?? []).filter((item) =>
     isSupplies ? item.es_insumo : item.se_vende,
   );
+  // Las fichas viven en Productos: sus eliminadas salen aquí, no en Insumos (historia 7j).
+  const deletedSheets = useDeletedTechnicalSheets(!isSupplies);
+  const restoreSheet = useRestoreTechnicalSheet();
+  const sheets = isSupplies ? [] : (deletedSheets.data ?? []);
+  const isPending = deletedItems.isPending || (!isSupplies && deletedSheets.isPending);
+  const isError = deletedItems.isError || (!isSupplies && deletedSheets.isError);
+  const hasData = deletedItems.data && (isSupplies || deletedSheets.data);
+  const isEmpty = items.length === 0 && sheets.length === 0;
+  // Si restaurar una ficha se rechaza (su receta se rompió mientras estuvo eliminada), el backend
+  // dice qué arreglar.
+  const restoreSheetError =
+    restoreSheet.isError && isAxiosError(restoreSheet.error)
+      ? (restoreSheet.error.response?.data?.message ?? "No se pudo restaurar. Intenta de nuevo.")
+      : null;
 
   return (
     <Dialog.Root open size="lg" onOpenChange={(details) => !details.open && onClose()}>
@@ -32,23 +48,25 @@ export function RestoreItemsDialog({ kind, onClose }: Props) {
             <Dialog.Title>{isSupplies ? "Insumos" : "Productos"} soft eliminados</Dialog.Title>
           </Dialog.Header>
           <Dialog.Body>
-            {deletedItems.isPending && (
+            {isPending && (
               <Center py="8">
                 <Spinner />
               </Center>
             )}
 
-            {deletedItems.isError && (
+            {isError && (
               <Text color="fg.error">
                 No pudimos cargar tus {plural} soft eliminados. Intenta de nuevo.
               </Text>
             )}
 
-            {deletedItems.data && items.length === 0 && (
+            {restoreSheetError && <Text color="fg.error">{restoreSheetError}</Text>}
+
+            {hasData && isEmpty && (
               <Text color="fg.muted">No tienes {plural} soft eliminados.</Text>
             )}
 
-            {deletedItems.data && items.length > 0 && (
+            {hasData && !isEmpty && (
               <Table.Root>
                 <Table.Header>
                   <Table.Row>
@@ -72,6 +90,24 @@ export function RestoreItemsDialog({ kind, onClose }: Props) {
                           variant="outline"
                           loading={restoreItem.isPending && restoreItem.variables === item.id}
                           onClick={() => restoreItem.mutate(item.id)}
+                        >
+                          Restaurar
+                        </Button>
+                      </Table.Cell>
+                    </Table.Row>
+                  ))}
+                  {sheets.map((sheet) => (
+                    // Una ficha no tiene existencias propias, como en la tabla de Productos
+                    <Table.Row key={`sheet-${sheet.id}`}>
+                      <Table.Cell>{sheet.codigo}</Table.Cell>
+                      <Table.Cell>{sheet.nombre}</Table.Cell>
+                      <Table.Cell>—</Table.Cell>
+                      <Table.Cell textAlign="end">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={restoreSheet.isPending && restoreSheet.variables === sheet.id}
+                          onClick={() => restoreSheet.mutate(sheet.id)}
                         >
                           Restaurar
                         </Button>

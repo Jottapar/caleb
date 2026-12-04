@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlmodel import select
@@ -1574,3 +1575,140 @@ def test_a_deleted_parent_does_not_block_its_child(logged_in_client, session):
     # Ya no es hija de una ficha que se vea: puede llevar hijas propias
     assert con_hija.status_code == 200
     assert eliminada.status_code == 204
+
+
+# ---------- Restaurar una ficha soft eliminada (historia 7j) ----------
+
+
+def _restaurar_ficha(logged_in_client, sheet_id):
+    return logged_in_client.post(
+        f"{URL}/{sheet_id}/restore", headers=_csrf_headers(logged_in_client)
+    )
+
+
+def _corte_con(logged_in_client, session, insumos=(), fichas=(), nombre="Corte de pelo"):
+    """Una ficha con los insumos (objetos Item) y las fichas hijas (dicts) dados, 1 de cada uno."""
+    return _post(
+        logged_in_client,
+        session,
+        nombre=nombre,
+        insumos=[{"item_id": i.id, "cantidad": "1", "unidad": "und"} for i in insumos],
+        fichas=[{"ficha_hija_id": f["id"], "cantidad": "1"} for f in fichas],
+    ).json()
+
+
+def test_list_deleted_sheets_returns_only_deleted_ones_of_current_company(
+    logged_in_client, session
+):
+    gel = _insumo(session, "Gel", 1000)
+    eliminada = _corte_con(logged_in_client, session, [gel])
+    _corte_con(logged_in_client, session, [gel], nombre="Barba")
+    _eliminar_ficha(logged_in_client, eliminada["id"])
+    otra = Company(nombre="Otra empresa")
+    session.add(otra)
+    session.flush()
+    impuesto = Tax(empresa_id=otra.id, nombre="Sin impuesto", porcentaje=0)
+    session.add(impuesto)
+    session.flush()
+    session.add(
+        TechnicalSheet(
+            empresa_id=otra.id,
+            codigo="F-0001",
+            nombre="Ajena eliminada",
+            impuesto_id=impuesto.id,
+            deleted_at=datetime.now(UTC),
+        )
+    )
+    session.flush()
+
+    response = logged_in_client.get(f"{URL}/deleted")
+
+    assert response.status_code == 200
+    assert [f["nombre"] for f in response.json()] == ["Corte de pelo"]
+
+
+def test_restore_sheet_brings_it_back_with_its_code_lines_and_state(logged_in_client, session):
+    gel = _insumo(session, "Gel", 1000)
+    corte = _corte_con(logged_in_client, session, [gel])
+    _desactivar_ficha(logged_in_client, corte["id"])
+    _eliminar_ficha(logged_in_client, corte["id"])
+
+    response = _restaurar_ficha(logged_in_client, corte["id"])
+
+    assert response.status_code == 200
+    restaurada = _ficha(logged_in_client, corte["id"])
+    assert restaurada["codigo"] == corte["codigo"]
+    assert restaurada["activo"] is False
+    assert [i["nombre"] for i in restaurada["insumos"]] == ["Gel"]
+    fila = session.exec(select(TechnicalSheet).where(TechnicalSheet.id == corte["id"])).one()
+    session.refresh(fila)
+    assert fila.deleted_at is None
+    assert fila.deleted_by_id is None
+
+
+def test_restore_a_sheet_that_is_not_deleted_returns_404(logged_in_client, session):
+    gel = _insumo(session, "Gel", 1000)
+    corte = _corte_con(logged_in_client, session, [gel])
+
+    assert _restaurar_ficha(logged_in_client, corte["id"]).status_code == 404
+
+
+def test_restore_rejects_a_sheet_that_carries_deleted_things(logged_in_client, session):
+    gel = _insumo(session, "Gel", 1000)
+    salsa = _salsa(logged_in_client, session)
+    corte = _corte_con(logged_in_client, session, [gel], [salsa])
+    _eliminar_ficha(logged_in_client, corte["id"])
+    logged_in_client.delete(f"/api/v1/items/{gel.id}", headers=_csrf_headers(logged_in_client))
+    _eliminar_ficha(logged_in_client, salsa["id"])
+
+    response = _restaurar_ficha(logged_in_client, corte["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "No se puede restaurar Corte de pelo porque lleva cosas eliminadas: "
+        "Gel, Salsa de la casa. Restauralas primero"
+    )
+    assert _ficha(logged_in_client, corte["id"]) is None
+
+
+def test_restore_rejects_an_active_sheet_with_an_inactive_recipe(logged_in_client, session):
+    gel = _insumo(session, "Gel", 1000)
+    tinte = _insumo(session, "Tinte", 1000)
+    activa = _corte_con(logged_in_client, session, [gel])
+    inactiva = _corte_con(logged_in_client, session, [tinte], nombre="Color")
+    _desactivar_ficha(logged_in_client, inactiva["id"])
+    for ficha in (activa, inactiva):
+        _eliminar_ficha(logged_in_client, ficha["id"])
+    _desactivar_item(logged_in_client, gel.id)
+    _desactivar_item(logged_in_client, tinte.id)
+
+    rechazada = _restaurar_ficha(logged_in_client, activa["id"])
+    restaurada = _restaurar_ficha(logged_in_client, inactiva["id"])
+
+    assert rechazada.status_code == 422
+    assert rechazada.json()["message"] == (
+        "No se puede restaurar Corte de pelo porque lleva insumos o fichas inactivas: Gel"
+    )
+    # Una ficha inactiva puede llevar cosas inactivas: vuelve inactiva
+    assert restaurada.status_code == 200
+
+
+def test_restore_rejects_a_parent_whose_child_now_carries_sheets(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    aderezo = _salsa(logged_in_client, session, nombre="Aderezo")
+    hamburguesa = _padre(logged_in_client, session, "Hamburguesa", salsa)
+    _eliminar_ficha(logged_in_client, hamburguesa["id"])
+    _put(
+        logged_in_client,
+        session,
+        salsa["id"],
+        nombre="Salsa de la casa",
+        fichas=[{"ficha_hija_id": aderezo["id"], "cantidad": "1"}],
+    )
+
+    response = _restaurar_ficha(logged_in_client, hamburguesa["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "No se puede restaurar Hamburguesa porque Salsa de la casa ya lleva otras fichas"
+    )

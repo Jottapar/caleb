@@ -97,6 +97,11 @@ def _validate_services(
             raise BusinessError(f"Servicio invalido: {linea.servicio_id}")
 
 
+def deleted_sheets():
+    """El espejo de `active_sheets()`: el `select` de las fichas soft eliminadas (historia 7j)."""
+    return select(TechnicalSheet).where(TechnicalSheet.deleted_at.is_not(None))
+
+
 def active_sheets():
     """El `select` de las fichas que NO estan eliminadas (historia 7d).
 
@@ -142,16 +147,25 @@ def _names_of_parents(session: Session, sheet: TechnicalSheet, solo_activas: boo
     return list(session.exec(consulta).all())
 
 
-def _inactive_recipe_names(session: Session, sheet: TechnicalSheet) -> list[str]:
-    """Los nombres (ordenados) de los insumos y las fichas hijas inactivos que lleva esta ficha.
-    Con alguno inactivo la ficha no se puede activar: se venderia con la receta apagada."""
+def _recipe_names(session: Session, sheet: TechnicalSheet, eliminados: bool) -> list[str]:
+    """Los nombres (ordenados) de los insumos y las fichas hijas que lleva esta ficha y que estan
+    inactivos (`eliminados` en False) o soft eliminados (`eliminados` en True).
+
+    Con alguno inactivo la ficha no se puede activar (historia 7i), y con alguno eliminado no se
+    puede restaurar (historia 7j): se venderia con la receta apagada o rota."""
+    if eliminados:
+        item_roto = Item.deleted_at.is_not(None)
+        hija_rota = TechnicalSheet.deleted_at.is_not(None)
+    else:
+        item_roto = Item.activo.is_(False)
+        hija_rota = TechnicalSheet.activo.is_(False)
     insumos = (
         select(Item.nombre.label("nombre"))
         .join(TechnicalSheetItemLine, TechnicalSheetItemLine.item_id == Item.id)
         .where(
             TechnicalSheetItemLine.ficha_tecnica_id == sheet.id,
             Item.empresa_id == sheet.empresa_id,
-            Item.activo.is_(False),
+            item_roto,
         )
     )
     hijas = (
@@ -160,13 +174,24 @@ def _inactive_recipe_names(session: Session, sheet: TechnicalSheet) -> list[str]
         .where(
             TechnicalSheetChildLine.ficha_tecnica_id == sheet.id,
             TechnicalSheet.empresa_id == sheet.empresa_id,
-            TechnicalSheet.activo.is_(False),
+            hija_rota,
         )
     )
     # Una sola consulta con las dos listas juntas (UNION ALL), ordenada por Postgres como los
     # demas mensajes: sin distinguir mayusculas, «aceite» antes que «Salsa».
     juntos = union_all(insumos, hijas).subquery()
     return list(session.exec(select(juntos.c.nombre).order_by(juntos.c.nombre)).all())
+
+
+def _validate_recipe_is_active(session: Session, sheet: TechnicalSheet, accion: str) -> None:
+    """Una ficha que queda activa no puede llevar insumos ni fichas inactivas (historia 7i).
+    `accion` es "activar" o "restaurar", para el mensaje."""
+    inactivos = _recipe_names(session, sheet, eliminados=False)
+    if inactivos:
+        raise BusinessError(
+            f"No se puede {accion} {sheet.nombre} porque lleva insumos o fichas inactivas: "
+            f"{', '.join(inactivos)}"
+        )
 
 
 def _validate_children(
@@ -457,12 +482,7 @@ def set_active(
         if padres:
             raise BusinessError(in_use_message("desactivar", sheet.nombre, padres, "la"))
     if activo and not sheet.activo:
-        inactivos = _inactive_recipe_names(session, sheet)
-        if inactivos:
-            raise BusinessError(
-                f"No se puede activar {sheet.nombre} porque lleva insumos o fichas inactivas: "
-                f"{', '.join(inactivos)}"
-            )
+        _validate_recipe_is_active(session, sheet, "activar")
     sheet.activo = activo
     session.add(sheet)
     session.commit()
@@ -487,6 +507,58 @@ def delete_technical_sheet(session: Session, sheet_id: int, empresa_id: int) -> 
     session.add(sheet)
     session.commit()
     logger.info(f"Ficha tecnica eliminada | id={sheet_id}")
+
+
+def list_deleted_technical_sheets(session: Session, empresa_id: int) -> list[TechnicalSheetRead]:
+    """Las fichas soft eliminadas de la empresa, para ofrecer restaurarlas (historia 7j)."""
+    sheets = session.exec(
+        deleted_sheets().where(TechnicalSheet.empresa_id == empresa_id).order_by(TechnicalSheet.id)
+    ).all()
+    return [_to_read(session, sheet) for sheet in sheets]
+
+
+def restore_technical_sheet(session: Session, sheet_id: int, empresa_id: int) -> TechnicalSheetRead:
+    """Devuelve una ficha soft eliminada a la lista, con su codigo, sus lineas, su imagen y su
+    estado (no toca `activo`). Mientras estuvo eliminada su receta pudo romperse, asi que antes se
+    revisa y, si hace falta, se rechaza diciendo que arreglar (historia 7j)."""
+    # Se busca solo entre las soft eliminadas de la empresa: una que no lo esta, o es de otra
+    # empresa, da "no encontrada".
+    sheet = session.exec(
+        deleted_sheets().where(
+            TechnicalSheet.id == sheet_id, TechnicalSheet.empresa_id == empresa_id
+        )
+    ).first()
+    if not sheet:
+        raise NotFoundError("Ficha tecnica", sheet_id)
+
+    eliminados = _recipe_names(session, sheet, eliminados=True)
+    if eliminados:
+        raise BusinessError(
+            f"No se puede restaurar {sheet.nombre} porque lleva cosas eliminadas: "
+            f"{', '.join(eliminados)}. Restauralas primero"
+        )
+    if sheet.activo:
+        _validate_recipe_is_active(session, sheet, "restaurar")
+    # Un solo nivel (historia 7f): si una hija paso a llevar otras fichas, habria dos niveles
+    hijas = session.exec(
+        select(TechnicalSheet)
+        .join(TechnicalSheetChildLine, TechnicalSheetChildLine.ficha_hija_id == TechnicalSheet.id)
+        .where(TechnicalSheetChildLine.ficha_tecnica_id == sheet.id)
+        .order_by(TechnicalSheet.nombre)
+    ).all()
+    for hija in hijas:
+        if _has_children(session, hija.id):
+            raise BusinessError(
+                f"No se puede restaurar {sheet.nombre} porque {hija.nombre} ya lleva otras fichas"
+            )
+
+    sheet.deleted_at = None
+    sheet.deleted_by_id = None
+    session.add(sheet)
+    session.commit()
+    session.refresh(sheet)
+    logger.info(f"Ficha tecnica restaurada | id={sheet.id}")
+    return _to_read(session, sheet)
 
 
 def save_image(

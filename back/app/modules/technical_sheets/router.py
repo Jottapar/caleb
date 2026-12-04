@@ -31,6 +31,16 @@ def list_technical_sheets(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_technical_sheets(session, empresa_id)
 
 
+@router.get("/deleted", response_model=list[TechnicalSheetRead])
+def list_deleted_technical_sheets(session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.list_deleted_technical_sheets(session, empresa_id)
+
+
+@router.post("/{sheet_id}/restore", response_model=TechnicalSheetRead)
+def restore_technical_sheet(sheet_id: int, session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.restore_technical_sheet(session, sheet_id, empresa_id)
+
+
 @router.put("/{sheet_id}", response_model=TechnicalSheetRead)
 def update_technical_sheet(
     sheet_id: int,

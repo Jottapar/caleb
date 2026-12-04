@@ -12,6 +12,8 @@ import { ItemsPage } from "./ItemsPage";
 const ITEMS_URL = "/api/v1/items";
 const DELETED_URL = "/api/v1/items/deleted";
 const TAXES_URL = "/api/v1/taxes";
+const SHEETS_URL = "/api/v1/technical-sheets";
+const SHEETS_DELETED_URL = "/api/v1/technical-sheets/deleted";
 
 const SIN_IMPUESTO = { id: 1, nombre: "Sin impuesto", porcentaje: "0.00", activo: true };
 
@@ -45,6 +47,8 @@ beforeEach(() => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
     http.get("/api/v1/technical-sheets", () => HttpResponse.json([])),
+    // Las fichas eliminadas también salen en «Restaurar productos» (historia 7j)
+    http.get(SHEETS_DELETED_URL, () => HttpResponse.json([])),
     http.get("/api/v1/services", () => HttpResponse.json([])),
   );
 });
@@ -291,4 +295,77 @@ it("si la lista de insumos soft eliminados no carga, el error habla de insumos",
   expect(
     await within(dialog).findByText("No pudimos cargar tus insumos soft eliminados. Intenta de nuevo."),
   ).toBeInTheDocument();
+});
+
+// --- Restaurar una ficha tecnica soft eliminada (historia 7j) ---
+
+const CORTE_ELIMINADO = {
+  id: 3,
+  codigo: "F-0003",
+  nombre: "Corte de pelo",
+  precio_venta: "25000.00",
+  impuesto_id: 1,
+  se_vende: true,
+  activo: true,
+  imagen_ruta: "",
+  costo: "8000.00",
+  insumos: [],
+  servicios: [],
+  fichas: [],
+};
+
+it("«Restaurar productos» también lista las fichas eliminadas, sin existencias, y restaurarla la devuelve a la tabla", async () => {
+  let fichas: (typeof CORTE_ELIMINADO)[] = [];
+  let eliminadas = [CORTE_ELIMINADO];
+  let restaurada: string | null = null;
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    http.get(DELETED_URL, () => HttpResponse.json([AZUCAR_ELIMINADO])),
+    http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
+    http.get(SHEETS_DELETED_URL, () => HttpResponse.json(eliminadas)),
+    http.post(`${SHEETS_URL}/:id/restore`, ({ params }) => {
+      restaurada = String(params.id);
+      fichas = [CORTE_ELIMINADO];
+      eliminadas = [];
+      return HttpResponse.json(CORTE_ELIMINADO);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Restaurar productos" }));
+  const dialog = await screen.findByRole("dialog", { name: "Productos soft eliminados" });
+  const fila = (await within(dialog).findByText("Corte de pelo")).closest("tr") as HTMLElement;
+  expect(within(fila).getByText("F-0003")).toBeInTheDocument();
+  expect(within(fila).getByText("—")).toBeInTheDocument();
+  // El producto eliminado sigue en la lista, junto a la ficha
+  expect(within(dialog).getByText("Azúcar")).toBeInTheDocument();
+  await user.click(within(fila).getByRole("button", { name: "Restaurar" }));
+
+  await waitFor(() => expect(within(dialog).queryByText("Corte de pelo")).not.toBeInTheDocument());
+  expect(restaurada).toBe("3");
+  await user.click(within(dialog).getByRole("button", { name: "Cerrar" }));
+  expect(await screen.findByText("Corte de pelo")).toBeInTheDocument();
+});
+
+it("si restaurar una ficha falla, el diálogo muestra el mensaje del backend", async () => {
+  const mensaje =
+    "No se puede restaurar Corte de pelo porque lleva cosas eliminadas: Gel. Restauralas primero";
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    http.get(DELETED_URL, () => HttpResponse.json([])),
+    http.get(SHEETS_DELETED_URL, () => HttpResponse.json([CORTE_ELIMINADO])),
+    http.post(`${SHEETS_URL}/:id/restore`, () =>
+      HttpResponse.json({ error: "business_error", message: mensaje }, { status: 422 }),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Restaurar productos" }));
+  const dialog = await screen.findByRole("dialog", { name: "Productos soft eliminados" });
+  await user.click(await within(dialog).findByRole("button", { name: "Restaurar" }));
+
+  expect(await within(dialog).findByText(mensaje)).toBeInTheDocument();
+  expect(within(dialog).getByText("Corte de pelo")).toBeInTheDocument();
 });

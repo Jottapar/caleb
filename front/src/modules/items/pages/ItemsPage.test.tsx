@@ -2397,7 +2397,7 @@ it("el diálogo de eliminar una ficha dice que los recibos viejos la conservan",
 
   expect(
     within(dialog).getByText(
-      "¿Seguro que quieres eliminar Corte de pelo para hombre? Dejará de aparecer en tus listas, pero los recibos viejos la conservan.",
+      "¿Seguro que quieres eliminar Corte de pelo para hombre? Dejará de aparecer en tus listas, pero los recibos viejos la conservan. Podrás restaurarla desde «Restaurar productos».",
     ),
   ).toBeInTheDocument();
   expect(within(dialog).queryByText(/no se puede deshacer/i)).not.toBeInTheDocument();

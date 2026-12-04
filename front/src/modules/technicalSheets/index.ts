@@ -6,3 +6,5 @@ export type { Supply, TechnicalSheet, TechnicalSheetCreate } from "./types";
 export { useUpdateTechnicalSheet } from "./hooks/useUpdateTechnicalSheet";
 export { useDeleteTechnicalSheet } from "./hooks/useDeleteTechnicalSheet";
 export { useSetTechnicalSheetActive } from "./hooks/useSetTechnicalSheetActive";
+export { useDeletedTechnicalSheets } from "./hooks/useDeletedTechnicalSheets";
+export { useRestoreTechnicalSheet } from "./hooks/useRestoreTechnicalSheet";

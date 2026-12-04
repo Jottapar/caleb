@@ -648,12 +648,12 @@ export function ItemsPage({ kind = "products" }: Props) {
                 <Dialog.Title>Eliminar {deletingName}</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
-                {/* Productos y fichas se eliminan con borrado lógico: el historial se conserva. Una
-                    ficha todavía no se restaura (historia 7j), así que su texto no dice dónde. */}
+                {/* Productos y fichas se eliminan con borrado lógico: el historial se conserva. Las
+                    fichas se restauran desde «Restaurar productos» (historia 7j). */}
                 <Text>
                   {deletingItem
                     ? `¿Seguro que quieres eliminar ${deletingName}? Dejará de aparecer en tus listas, pero los recibos y reportes viejos lo conservan. Podrás restaurarlo desde «Restaurar ${isSupplies ? "insumos" : "productos"}».`
-                    : `¿Seguro que quieres eliminar ${deletingName}? Dejará de aparecer en tus listas, pero los recibos viejos la conservan.`}
+                    : `¿Seguro que quieres eliminar ${deletingName}? Dejará de aparecer en tus listas, pero los recibos viejos la conservan. Podrás restaurarla desde «Restaurar productos».`}
                 </Text>
                 {deleteErrorMessage && (
                   <Text color="fg.error" mt="2">
