@@ -8,12 +8,13 @@ los mensajes, que dicen de quien es la imagen: «El logo…», «La imagen…».
 import re
 import unicodedata
 from io import BytesIO
+from typing import Protocol
 from uuid import uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
 from loguru import logger
 from PIL import Image, ImageOps
-from sqlmodel import Session, SQLModel
+from sqlmodel import Session
 
 from app.core.errors import BusinessError, NotFoundError
 from app.core.storage import Storage
@@ -118,6 +119,16 @@ def delete_unused_file(storage: Storage, ruta: str) -> None:
         logger.exception(f"No se pudo borrar '{ruta}' del almacén; queda huérfano")
 
 
+class ConImagen(Protocol):
+    """Cualquier registro que pueda tener imagen: uno con `id` e `imagen_ruta` (un producto, una
+    ficha tecnica). No hay que heredar de esta clase: `Item` y `TechnicalSheet` la cumplen solos
+    porque tienen esos dos campos. Sirve para que el editor (o mypy) avise si alguien le pasa a
+    estas funciones algo que no los tiene, como un impuesto."""
+
+    id: int
+    imagen_ruta: str
+
+
 def company_folder(nombre_empresa: str, empresa_id: int) -> str:
     """La carpeta de una empresa en el bucket: 'Panadería Luna', 7 -> 'empresas/panaderia-luna-7'.
     El id evita choques entre empresas con el mismo nombre."""
@@ -127,14 +138,14 @@ def company_folder(nombre_empresa: str, empresa_id: int) -> str:
 def save_record_image(
     session: Session,
     storage: Storage,
-    registro: SQLModel,
+    registro: ConImagen,
     carpeta: str,
     contenido: bytes,
     content_type: str,
 ) -> None:
     """Guarda `contenido` (achicado) como la imagen de `registro` y anota su ruta en `imagen_ruta`.
 
-    `registro` es cualquier fila con `id` e `imagen_ruta` (un producto, una ficha tecnica).
+    `registro` es cualquier fila con `id` e `imagen_ruta` (ver `ConImagen`).
     `carpeta` es donde va dentro del bucket ('empresas/panaderia-luna-7/productos'). La ruta queda
     `<carpeta>/<id>-<uuid>.<ext>`: el id dice de quien es con solo mirar el bucket, y el uuid hace
     que cada subida tenga una ruta nueva (asi el navegador no muestra la vieja guardada en cache).
@@ -161,7 +172,7 @@ def read_record_image(storage: Storage, ruta: str) -> tuple[bytes, str]:
     return contenido, TIPO_POR_EXTENSION[ruta.rsplit(".", 1)[1]]
 
 
-def remove_record_image(session: Session, storage: Storage, registro: SQLModel) -> None:
+def remove_record_image(session: Session, storage: Storage, registro: ConImagen) -> None:
     """Deja `registro` sin imagen (`imagen_ruta` = '') y borra el archivo.
     Si no tiene imagen, no hace nada."""
     ruta = registro.imagen_ruta
