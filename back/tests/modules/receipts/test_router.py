@@ -775,7 +775,9 @@ def test_cancel_gives_back_what_was_discounted_even_if_the_sheet_changed_later(
     assert _existencias(logged_in_client, gel["id"]) == Decimal("10")
 
 
-def test_cannot_delete_a_sheet_that_is_in_a_receipt_even_if_canceled(logged_in_client, session):
+def test_a_sheet_in_a_canceled_receipt_can_be_deleted_and_the_receipt_still_shows_it(
+    logged_in_client, session
+):
     cliente_id = _create_cliente(logged_in_client)
     gel = _gel(logged_in_client, session)
     ficha = _create_sheet(logged_in_client, session, [(gel, 1)])
@@ -784,18 +786,19 @@ def test_cannot_delete_a_sheet_that_is_in_a_receipt_even_if_canceled(logged_in_c
         cliente_id,
         lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1"}],
     ).json()
-
-    en_recibo = logged_in_client.delete(
-        f"{SHEETS_URL}/{ficha['id']}", headers=_csrf_headers(logged_in_client)
-    )
     logged_in_client.post(f"{URL}/{recibo['id']}/cancel", headers=_csrf_headers(logged_in_client))
-    anulado = logged_in_client.delete(
+
+    response = logged_in_client.delete(
         f"{SHEETS_URL}/{ficha['id']}", headers=_csrf_headers(logged_in_client)
     )
 
-    assert en_recibo.status_code == 422
-    assert "recibo" in en_recibo.json()["message"]
-    assert anulado.status_code == 422
+    # Borrado logico (historia 7d): una ficha con historia ya se puede eliminar
+    assert response.status_code == 204
+    detalle = logged_in_client.get(f"{URL}/{recibo['id']}").json()
+    linea = detalle["lineas_fichas"][0]
+    assert linea["ficha_tecnica_id"] == ficha["id"]
+    assert linea["descripcion"] == "Corte completo"
+    assert linea["precio_unitario"] == "25000.00"
 
 
 def _credit_receipt(logged_in_client, session, cantidad="3") -> dict:

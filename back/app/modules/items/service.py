@@ -83,6 +83,8 @@ def _names_of_sheets_using(session: Session, item: Item, solo_activas: bool) -> 
         .where(
             TechnicalSheetItemLine.item_id == item.id,
             TechnicalSheet.empresa_id == item.empresa_id,
+            # Una ficha eliminada ya no bloquea: el usuario no la ve (historia 7d)
+            TechnicalSheet.deleted_at.is_(None),
         )
         .order_by(TechnicalSheet.nombre)
     )

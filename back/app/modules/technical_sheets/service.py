@@ -8,18 +8,17 @@ from app.core.codes import next_code
 from app.core.errors import BusinessError, NotFoundError
 from app.core.images import (
     company_folder,
-    delete_unused_file,
     read_record_image,
     remove_record_image,
     save_record_image,
 )
 from app.core.logger import logger
+from app.core.mixins import utc_now
 from app.core.storage import Storage
 from app.core.units import convert, same_family
 from app.modules.companies.models import Company
 from app.modules.items import service as items_service
 from app.modules.items.models import Item
-from app.modules.receipts.models import ReceiptSheetLine
 from app.modules.services.models import Service
 from app.modules.taxes.models import Tax
 from app.modules.technical_sheets.messages import in_use_message
@@ -98,6 +97,15 @@ def _validate_services(
             raise BusinessError(f"Servicio invalido: {linea.servicio_id}")
 
 
+def active_sheets():
+    """El `select` de las fichas que NO estan eliminadas (historia 7d).
+
+    Es el filtro de borrado logico del modulo: listar, buscar por id y agregar una hija parten de
+    aqui, asi ninguna consulta se acuerda del filtro a mano. El historial (los recibos) no lo usa, y
+    el generador de codigos tampoco: el `F-` de una ficha eliminada queda reservado."""
+    return select(TechnicalSheet).where(TechnicalSheet.deleted_at.is_(None))
+
+
 def _has_children(session: Session, sheet_id: int) -> bool:
     return (
         session.exec(
@@ -124,6 +132,8 @@ def _names_of_parents(session: Session, sheet: TechnicalSheet, solo_activas: boo
         .where(
             TechnicalSheetChildLine.ficha_hija_id == sheet.id,
             TechnicalSheet.empresa_id == sheet.empresa_id,
+            # Una padre eliminada ya no bloquea: el usuario no la ve (historia 7d)
+            TechnicalSheet.deleted_at.is_(None),
         )
         .order_by(TechnicalSheet.nombre)
     )
@@ -170,13 +180,9 @@ def _validate_children(
     hija_ids = [linea.ficha_hija_id for linea in fichas]
     if len(hija_ids) != len(set(hija_ids)):
         raise BusinessError("Una ficha no se puede repetir dentro de otra")
+    # Solo cuenta ser hija de una padre no eliminada (historia 7d)
     if fichas and sheet is not None:
-        es_hija = session.exec(
-            select(TechnicalSheetChildLine.id)
-            .where(TechnicalSheetChildLine.ficha_hija_id == sheet.id)
-            .limit(1)
-        ).first()
-        if es_hija:
+        if _names_of_parents(session, sheet, solo_activas=False):
             raise BusinessError(
                 f"{sheet.nombre} ya va dentro de otra ficha: no puede llevar otras fichas"
             )
@@ -186,11 +192,12 @@ def _validate_children(
         if sheet is not None and linea.ficha_hija_id == sheet.id:
             raise BusinessError("Una ficha técnica no puede ir dentro de sí misma")
         hija = session.exec(
-            select(TechnicalSheet).where(
+            active_sheets().where(
                 TechnicalSheet.id == linea.ficha_hija_id, TechnicalSheet.empresa_id == empresa_id
             )
         ).first()
-        # Filtrar por empresa hace que una ficha de otra empresa se trate como inexistente
+        # Filtrar por empresa hace que una ficha de otra empresa se trate como inexistente, y
+        # active_sheets() hace lo mismo con una eliminada
         if not hija:
             raise BusinessError(f"Ficha técnica inválida: {linea.ficha_hija_id}")
         if not hija.activo:
@@ -394,17 +401,16 @@ def create_technical_sheet(
 
 def list_technical_sheets(session: Session, empresa_id: int) -> list[TechnicalSheetRead]:
     sheets = session.exec(
-        select(TechnicalSheet)
-        .where(TechnicalSheet.empresa_id == empresa_id)
-        .order_by(TechnicalSheet.id)
+        active_sheets().where(TechnicalSheet.empresa_id == empresa_id).order_by(TechnicalSheet.id)
     ).all()
     return [_to_read(session, sheet) for sheet in sheets]
 
 
 def get_by_id(session: Session, sheet_id: int, empresa_id: int) -> TechnicalSheet:
-    # Filtrar por empresa hace que una ficha de otra empresa se trate como inexistente
+    # Filtrar por empresa hace que una ficha de otra empresa se trate como inexistente, y
+    # active_sheets() hace lo mismo con una eliminada
     sheet = session.exec(
-        select(TechnicalSheet).where(
+        active_sheets().where(
             TechnicalSheet.id == sheet_id, TechnicalSheet.empresa_id == empresa_id
         )
     ).first()
@@ -465,16 +471,10 @@ def set_active(
     return _to_read(session, sheet)
 
 
-def delete_technical_sheet(
-    session: Session, storage: Storage, sheet_id: int, empresa_id: int
-) -> None:
+def delete_technical_sheet(session: Session, sheet_id: int, empresa_id: int) -> None:
+    """Borrado logico (historia 7d): marca `deleted_at` y la fila se queda, con sus lineas y su
+    imagen, aunque la ficha este en recibos. `deleted_by_id` lo llena la auditoria."""
     sheet = get_by_id(session, sheet_id, empresa_id)
-    # Una ficha que aparece en cualquier recibo (aunque este anulado) tiene historia: no se borra.
-    en_recibo = session.exec(
-        select(ReceiptSheetLine.id).where(ReceiptSheetLine.ficha_tecnica_id == sheet.id).limit(1)
-    ).first()
-    if en_recibo:
-        raise BusinessError("No se puede eliminar una ficha tecnica que ya esta en un recibo")
     # Una ficha que va dentro de otra (activa o inactiva) no se borra: la padre quedaria rota.
     padres = _names_of_parents(session, sheet, solo_activas=False)
     if padres:
@@ -483,14 +483,9 @@ def delete_technical_sheet(
             f"{in_use_message('eliminar', sheet.nombre, padres, 'la')}. Primero quitala de {donde}"
         )
 
-    # Las lineas dependen de la ficha por llave foranea: se borran primero, en el mismo commit.
-    _delete_lines(session, sheet.id)
-    ruta_imagen = sheet.imagen_ruta
-    session.delete(sheet)
+    sheet.deleted_at = utc_now()
+    session.add(sheet)
     session.commit()
-    # La ficha se borra de verdad (hasta la 7d): su imagen quedaria huerfana en el bucket
-    if ruta_imagen:
-        delete_unused_file(storage, ruta_imagen)
     logger.info(f"Ficha tecnica eliminada | id={sheet_id}")
 
 

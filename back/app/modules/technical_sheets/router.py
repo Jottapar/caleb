@@ -52,10 +52,8 @@ def set_technical_sheet_active(
 
 
 @router.delete("/{sheet_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_technical_sheet(
-    sheet_id: int, session: SessionDep, storage: StorageDep, empresa_id: CurrentCompanyId
-):
-    service.delete_technical_sheet(session, storage, sheet_id, empresa_id)
+def delete_technical_sheet(sheet_id: int, session: SessionDep, empresa_id: CurrentCompanyId):
+    service.delete_technical_sheet(session, sheet_id, empresa_id)
 
 
 @router.put("/{sheet_id}/image", status_code=status.HTTP_204_NO_CONTENT)

@@ -411,7 +411,7 @@ def test_set_active_returns_404_if_it_does_not_exist(logged_in_client):
     assert response.status_code == 404
 
 
-def test_delete_sheet_returns_204_and_removes_it_with_its_lines(logged_in_client, session):
+def test_delete_sheet_soft_deletes_it_and_keeps_its_lines(logged_in_client, session):
     gel = _insumo(session, "Gel", 1000)
     corte = _servicio(session)
     creada = _post(
@@ -427,11 +427,23 @@ def test_delete_sheet_returns_204_and_removes_it_with_its_lines(logged_in_client
 
     assert response.status_code == 204
     assert logged_in_client.get(URL).json() == []
-    # El insumo y el servicio son del catalogo: siguen existiendo
-    assert [i["nombre"] for i in logged_in_client.get("/api/v1/items").json()] == ["Gel"]
-    assert [s["nombre"] for s in logged_in_client.get("/api/v1/services").json()] == [
-        "Corte de pelo"
-    ]
+    # Borrado logico (historia 7d): la fila sigue, marcada con la fecha y quien la elimino
+    fila = session.exec(select(TechnicalSheet).where(TechnicalSheet.id == creada["id"])).one()
+    session.refresh(fila)
+    johan = session.exec(select(User.id).where(User.email == EMAIL)).one()
+    assert fila.deleted_at is not None
+    assert fila.deleted_by_id == johan
+    # Sus lineas se conservan, para poder restaurarla completa
+    lineas_insumo = session.exec(
+        select(TechnicalSheetItemLine).where(TechnicalSheetItemLine.ficha_tecnica_id == fila.id)
+    ).all()
+    lineas_servicio = session.exec(
+        select(TechnicalSheetServiceLine).where(
+            TechnicalSheetServiceLine.ficha_tecnica_id == fila.id
+        )
+    ).all()
+    assert len(lineas_insumo) == 1
+    assert len(lineas_servicio) == 1
 
 
 def test_delete_sheet_from_other_company_returns_404(logged_in_client, session):
@@ -1128,9 +1140,7 @@ def test_update_sheet_replaces_its_child_lines(logged_in_client, session):
     assert response.json()["costo"] == "100.00"
 
 
-def test_delete_parent_sheet_removes_its_child_lines_and_keeps_the_child(
-    logged_in_client, session
-):
+def test_delete_parent_sheet_keeps_its_child_lines_and_the_child(logged_in_client, session):
     salsa = _salsa(logged_in_client, session)
     hamburguesa = _post(
         logged_in_client,
@@ -1144,9 +1154,15 @@ def test_delete_parent_sheet_removes_its_child_lines_and_keeps_the_child(
     )
 
     assert response.status_code == 204
-    # Si quedaran lineas apuntando a la hamburguesa, la llave foranea no dejaria borrarla.
     # La salsa es otra ficha: sigue existiendo
     assert [f["nombre"] for f in logged_in_client.get(URL).json()] == ["Salsa de la casa"]
+    # La linea de la hamburguesa hacia la salsa se conserva (borrado logico, historia 7d)
+    lineas = session.exec(
+        select(TechnicalSheetChildLine).where(
+            TechnicalSheetChildLine.ficha_tecnica_id == hamburguesa["id"]
+        )
+    ).all()
+    assert len(lineas) == 1
 
 
 def test_sheet_cost_uses_the_cost_of_one_unit_of_the_supply(logged_in_client, session):
@@ -1455,3 +1471,106 @@ def test_a_sheet_with_children_must_be_sold(logged_in_client, session):
     for response in (creada, editada):
         assert response.status_code == 422
         assert response.json()["message"] == "Una ficha que lleva otras fichas siempre se vende"
+
+
+# ---------- Eliminar una ficha con borrado logico (historia 7d) ----------
+
+
+def test_a_deleted_sheet_cannot_be_sold_edited_or_added_as_a_child(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    _eliminar_ficha(logged_in_client, salsa["id"])
+    headers = _csrf_headers(logged_in_client)
+    cliente = logged_in_client.post(
+        "/api/v1/third-parties",
+        json={
+            "tipo": "cliente",
+            "nombre": "Ana",
+            "documento": "123",
+            "email": "ana@example.com",
+            "telefono": "3001234567",
+            "direccion": "Calle 1 # 2-3",
+        },
+        headers=headers,
+    ).json()
+
+    vendida = logged_in_client.post(
+        "/api/v1/receipts",
+        json={
+            "tercero_id": cliente["id"],
+            "lineas_fichas": [{"ficha_tecnica_id": salsa["id"], "cantidad": "1"}],
+        },
+        headers=headers,
+    )
+    editada = _put(logged_in_client, session, salsa["id"], servicios=[])
+    como_hija = _post(
+        logged_in_client,
+        session,
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    )
+    otra_vez = _eliminar_ficha(logged_in_client, salsa["id"])
+
+    # Para todo lo nuevo, una ficha eliminada no existe
+    assert vendida.status_code == 404
+    assert editada.status_code == 404
+    assert como_hija.status_code == 422
+    assert otra_vez.status_code == 404
+
+
+def test_a_deleted_sheet_code_is_not_reused(logged_in_client, session):
+    corte = _servicio(session)
+    primera = _post(logged_in_client, session, servicios=[{"servicio_id": corte.id}]).json()
+    _eliminar_ficha(logged_in_client, primera["id"])
+
+    segunda = _post(
+        logged_in_client, session, nombre="Barba", servicios=[{"servicio_id": corte.id}]
+    ).json()
+
+    assert primera["codigo"] == "F-0001"
+    assert segunda["codigo"] == "F-0002"
+
+
+def test_a_deleted_sheet_does_not_block_deleting_or_deactivating_its_supply(
+    logged_in_client, session
+):
+    gel = _insumo(session, "Gel", 1000)
+    tinte = _insumo(session, "Tinte", 1000)
+    for insumo, nombre in ((gel, "Corte"), (tinte, "Color")):
+        ficha = _post(
+            logged_in_client,
+            session,
+            nombre=nombre,
+            insumos=[{"item_id": insumo.id, "cantidad": "1", "unidad": "und"}],
+        ).json()
+        _eliminar_ficha(logged_in_client, ficha["id"])
+
+    desactivado = _desactivar_item(logged_in_client, gel.id)
+    eliminado = logged_in_client.delete(
+        f"/api/v1/items/{tinte.id}", headers=_csrf_headers(logged_in_client)
+    )
+
+    assert desactivado.status_code == 200
+    assert eliminado.status_code == 204
+
+
+def test_a_deleted_parent_does_not_block_its_child(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    aderezo = _salsa(logged_in_client, session, nombre="Aderezo")
+    hamburguesa = _padre(logged_in_client, session, "Hamburguesa", salsa)
+    _eliminar_ficha(logged_in_client, hamburguesa["id"])
+
+    desactivada = _desactivar_ficha(logged_in_client, salsa["id"])
+    con_hija = _put(
+        logged_in_client,
+        session,
+        salsa["id"],
+        nombre="Salsa de la casa",
+        fichas=[{"ficha_hija_id": aderezo["id"], "cantidad": "1"}],
+    )
+    _activar_ficha(logged_in_client, salsa["id"])
+    eliminada = _eliminar_ficha(logged_in_client, salsa["id"])
+
+    assert desactivada.status_code == 200
+    # Ya no es hija de una ficha que se vea: puede llevar hijas propias
+    assert con_hija.status_code == 200
+    assert eliminada.status_code == 204

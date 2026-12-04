@@ -2382,3 +2382,23 @@ it("una ficha que no se vende no ofrece Etiquetas", async () => {
 
   expect(within(fila).queryByRole("button", { name: "Etiquetas" })).not.toBeInTheDocument();
 });
+
+// --- Eliminar una ficha con borrado logico (historia 7d) ---
+
+it("el diálogo de eliminar una ficha dice que los recibos viejos la conservan", async () => {
+  mockItems([]);
+  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
+  const user = userEvent.setup();
+
+  renderPage();
+  const fila = (await screen.findByText("Corte de pelo para hombre")).closest("tr") as HTMLElement;
+  await user.click(within(fila).getByRole("button", { name: /eliminar/i }));
+  const dialog = await screen.findByRole("alertdialog");
+
+  expect(
+    within(dialog).getByText(
+      "¿Seguro que quieres eliminar Corte de pelo para hombre? Dejará de aparecer en tus listas, pero los recibos viejos la conservan.",
+    ),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/no se puede deshacer/i)).not.toBeInTheDocument();
+});

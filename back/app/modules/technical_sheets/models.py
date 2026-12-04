@@ -1,6 +1,7 @@
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Numeric
+from sqlalchemy import DateTime, Numeric
 from sqlmodel import Field
 
 from app.core.mixins import AuditMixin
@@ -23,6 +24,10 @@ class TechnicalSheet(AuditMixin, table=True):
     # guarda aqui (historia 7c).
     imagen_ruta: str = Field(max_length=200, default="")
     activo: bool = Field(default=True)
+    # Borrado logico (historia 7d): vacios mientras la ficha no este eliminada. `deleted_by_id` lo
+    # llena solo la auditoria (core/audit.py). Son las unicas columnas que admiten vacio.
+    deleted_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
+    deleted_by_id: int | None = Field(default=None, foreign_key="usuarios.id")
 
 
 class TechnicalSheetItemLine(AuditMixin, table=True):

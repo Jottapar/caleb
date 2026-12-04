@@ -19,6 +19,7 @@ from app.modules.receipts.schemas import (
     ReceiptSheetLineCreate,
 )
 from app.modules.taxes.models import Tax
+from app.modules.technical_sheets import service as technical_sheets_service
 from app.modules.technical_sheets.models import (
     TechnicalSheet,
     TechnicalSheetChildLine,
@@ -106,7 +107,8 @@ def _sheet_supplies(session: Session, sheet_id: int) -> list[tuple[Item, Decimal
 
 def _get_sheet_for_line(session: Session, sheet_id: int, empresa_id: int) -> TechnicalSheet:
     sheet = session.exec(
-        select(TechnicalSheet).where(
+        # Una ficha eliminada no se vende: active_sheets() la trata como inexistente (historia 7d)
+        technical_sheets_service.active_sheets().where(
             TechnicalSheet.id == sheet_id, TechnicalSheet.empresa_id == empresa_id
         )
     ).first()

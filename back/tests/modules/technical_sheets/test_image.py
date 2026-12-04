@@ -123,7 +123,8 @@ def test_removing_the_sheet_image_deletes_the_file(logged_in_client, session, st
     assert logged_in_client.get(f"{URL}/{ficha['id']}/image").status_code == 404
 
 
-def test_deleting_a_sheet_deletes_its_image(logged_in_client, session, storage):
+def test_deleting_a_sheet_keeps_its_image(logged_in_client, session, storage):
+    # Borrado logico (historia 7d): restaurarla la trae completa
     ficha = _create_sheet(logged_in_client, session)
     _upload(logged_in_client, ficha["id"], _image(50, 50))
     ruta = _ficha(logged_in_client, ficha["id"])["imagen_ruta"]
@@ -133,7 +134,7 @@ def test_deleting_a_sheet_deletes_its_image(logged_in_client, session, storage):
     )
 
     assert response.status_code == 204
-    assert storage.read(ruta) is None
+    assert storage.read(ruta) is not None
 
 
 def test_another_company_cannot_see_or_change_my_sheet_image(logged_in_client, session, storage):
