@@ -1,4 +1,4 @@
-import { Box, Button, HStack, Table } from "@chakra-ui/react";
+import { Box, Button, HStack, Table, Text } from "@chakra-ui/react";
 
 import { formatCop, formatStock } from "../../../shared/lib/formatters";
 import type { Item, ProductRow } from "../types";
@@ -57,7 +57,17 @@ export function ItemTable({
             // Una ficha tecnica no tiene existencias propias: gasta las de sus insumos al venderse.
             <Table.Row key={`sheet-${row.sheet.id}`}>
               <Table.Cell>{row.sheet.codigo}</Table.Cell>
-              <Table.Cell>{row.sheet.nombre}</Table.Cell>
+              <Table.Cell>
+                {/* Una ficha que no se vende solo va dentro de otras (historia 7g) */}
+                <HStack>
+                  <Text as="span">{row.sheet.nombre}</Text>
+                  {!row.sheet.se_vende && (
+                    <Text as="span" fontSize="xs" color="fg.muted">
+                      No se vende
+                    </Text>
+                  )}
+                </HStack>
+              </Table.Cell>
               <Table.Cell>{formatCop(row.sheet.costo)}</Table.Cell>
               <Table.Cell>{formatCop(row.sheet.precio_venta)}</Table.Cell>
               <Table.Cell color="fg.muted">—</Table.Cell>

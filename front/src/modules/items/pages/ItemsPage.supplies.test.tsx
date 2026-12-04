@@ -37,6 +37,7 @@ const FICHA = {
   impuesto_id: 1,
   activo: true,
   costo: "8100.00",
+  se_vende: true,
   insumos: [],
   servicios: [],
 };

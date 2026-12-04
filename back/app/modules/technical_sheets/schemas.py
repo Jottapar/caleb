@@ -23,6 +23,8 @@ class TechnicalSheetCreate(SQLModel):
     nombre: str
     impuesto_id: int
     precio_venta: Decimal = Decimal(0)
+    # Verdadero si no llega: la regla de negocio lo define asi (historia 7g)
+    se_vende: bool = True
     # Una ficha necesita al menos una linea, de insumo, de servicio o de otra ficha
     # (lo valida el servicio)
     insumos: list[SheetItemLineCreate] = []
@@ -66,6 +68,7 @@ class TechnicalSheetRead(SQLModel):
     nombre: str
     precio_venta: Decimal
     impuesto_id: int
+    se_vende: bool
     activo: bool
     costo: Decimal  # calculado: suma de (costo x cantidad) de insumos, servicios y fichas hijas
     insumos: list[SheetItemLineRead]

@@ -1357,3 +1357,61 @@ def test_selling_a_product_saves_the_exit_with_the_cost_of_one_unit(logged_in_cl
 
     assert response.status_code == 201
     assert _salida_del_recibo(session, shampoo["id"]).costo_unitario == Decimal("63.3333")
+
+
+# --- Ficha tecnica que no se vende (historia 7g) ---
+
+
+def _salsa_que_no_se_vende(logged_in_client, session, tomate) -> dict:
+    return logged_in_client.post(
+        SHEETS_URL,
+        json={
+            "nombre": "Salsa de la casa",
+            "impuesto_id": _sin_impuesto_id(session),
+            "se_vende": False,
+            "insumos": [{"item_id": tomate["id"], "cantidad": "200", "unidad": "g"}],
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()
+
+
+def test_receipt_rejects_a_sheet_that_is_not_sold(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    tomate = _tomate_en_kg(logged_in_client, session, cantidad_inicial="10")
+    salsa = _salsa_que_no_se_vende(logged_in_client, session, tomate)
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas_fichas=[{"ficha_tecnica_id": salsa["id"], "cantidad": "1"}],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "La ficha tecnica Salsa de la casa no se vende"
+    assert _existencias(logged_in_client, tomate["id"]) == Decimal("10")
+
+
+def test_selling_a_parent_deducts_the_supplies_of_a_child_that_is_not_sold(
+    logged_in_client, session
+):
+    cliente_id = _create_cliente(logged_in_client)
+    tomate = _tomate_en_kg(logged_in_client, session, cantidad_inicial="10")
+    pan = _create_item(logged_in_client, session, es_insumo=True, cantidad_inicial="20")
+    salsa = _salsa_que_no_se_vende(logged_in_client, session, tomate)
+    hamburguesa = _create_sheet(
+        logged_in_client,
+        session,
+        [(pan, 1)],
+        nombre="Hamburguesa",
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}],
+    )
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas_fichas=[{"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10"}],
+    )
+
+    assert response.status_code == 201
+    # 10 hamburguesas x 0,05 de salsa x 200 g = 100 g: de 10 kg quedan 9,9 kg
+    assert _existencias(logged_in_client, tomate["id"]) == Decimal("9.9")

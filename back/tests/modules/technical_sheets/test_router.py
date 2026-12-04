@@ -1404,3 +1404,54 @@ def test_activate_error_orders_names_like_the_other_messages(logged_in_client, s
     response = _activar_ficha(logged_in_client, corte["id"])
 
     assert response.json()["message"].endswith("inactivas: aceite, Salsa de la casa")
+
+
+# ---------- Ficha tecnica que no se vende (historia 7g) ----------
+
+
+def test_create_sheet_is_sold_by_default(logged_in_client, session):
+    corte = _servicio(session)
+
+    response = _post(logged_in_client, session, servicios=[{"servicio_id": corte.id}])
+
+    assert response.status_code == 201
+    assert response.json()["se_vende"] is True
+
+
+def test_create_and_edit_a_sheet_that_is_not_sold(logged_in_client, session):
+    tomate = _insumo(session, "Tomate", 1000)
+    lineas = [{"item_id": tomate.id, "cantidad": "1", "unidad": "und"}]
+
+    creada = _post(
+        logged_in_client,
+        session,
+        nombre="Salsa de la casa",
+        precio_venta="0",
+        se_vende=False,
+        insumos=lineas,
+    )
+    editada = _put(
+        logged_in_client, session, creada.json()["id"], se_vende=True, insumos=lineas
+    )
+    otra_vez = _put(
+        logged_in_client, session, creada.json()["id"], se_vende=False, insumos=lineas
+    )
+
+    assert creada.status_code == 201
+    assert creada.json()["se_vende"] is False
+    assert creada.json()["precio_venta"] == "0.00"
+    assert editada.json()["se_vende"] is True
+    assert otra_vez.json()["se_vende"] is False
+
+
+def test_a_sheet_with_children_must_be_sold(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    hijas = [{"ficha_hija_id": salsa["id"], "cantidad": "0.05"}]
+    hamburguesa = _padre(logged_in_client, session, "Hamburguesa", salsa)
+
+    creada = _post(logged_in_client, session, nombre="Perro", se_vende=False, fichas=hijas)
+    editada = _put(logged_in_client, session, hamburguesa["id"], se_vende=False, fichas=hijas)
+
+    for response in (creada, editada):
+        assert response.status_code == 422
+        assert response.json()["message"] == "Una ficha que lleva otras fichas siempre se vende"

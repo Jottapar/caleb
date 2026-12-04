@@ -88,9 +88,9 @@ function matchesUse(row: ProductRow, use: UseFilter) {
   if (use === "todos") {
     return true;
   }
-  // Una ficha tecnica siempre se vende y nunca es insumo.
+  // Una ficha tecnica nunca es insumo, y pasa «Se venden» solo si se vende (historia 7g).
   if (row.kind === "sheet") {
-    return use === "fichas" || use === "se_vende";
+    return use === "fichas" || (use === "se_vende" && row.sheet.se_vende);
   }
   // Un producto pasa «Se venden» y no «Fichas técnicas».
   return use !== "fichas" && row.item[use];

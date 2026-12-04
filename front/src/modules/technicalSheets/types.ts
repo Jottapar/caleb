@@ -5,6 +5,8 @@ export type TechnicalSheet = {
   nombre: string;
   precio_venta: string;
   impuesto_id: number;
+  // Falso: no se ofrece en el recibo, solo va dentro de otras fichas (historia 7g)
+  se_vende: boolean;
   activo: boolean;
   costo: string; // calculado por el backend con los costos actuales, no se guarda
   insumos: SheetItemLine[];
@@ -44,6 +46,7 @@ export type TechnicalSheetCreate = {
   nombre: string;
   impuesto_id: number;
   precio_venta: string;
+  se_vende: boolean;
   insumos: { item_id: number; cantidad: string; unidad: string }[];
   servicios: { servicio_id: number; cantidad: string }[];
   fichas: { ficha_hija_id: number; cantidad: string }[];

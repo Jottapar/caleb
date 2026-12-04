@@ -990,6 +990,7 @@ const FICHA = {
   impuesto_id: 1,
   activo: true,
   costo: "8100.00",
+  se_vende: true,
   insumos: [],
   servicios: [],
   fichas: [],
@@ -1129,6 +1130,7 @@ it("crea un servicio desde la ficha, entra a ella y se guarda la ficha con insum
     nombre: "Corte de pelo para hombre",
     precio_venta: "25000",
     impuesto_id: 1,
+    se_vende: true,
     insumos: [{ item_id: 10, cantidad: "2", unidad: "und" }],
     servicios: [{ servicio_id: 1, cantidad: "1" }],
     fichas: [],
@@ -1216,6 +1218,7 @@ it("al guardar la edición de una ficha envía la ficha completa y la tabla se a
     nombre: "Corte clásico",
     precio_venta: "25000.00",
     impuesto_id: 1,
+    se_vende: true,
     insumos: [{ item_id: 11, cantidad: "2.0000", unidad: "und" }],
     servicios: [{ servicio_id: 1, cantidad: "1.0000" }],
     fichas: [],
@@ -2256,4 +2259,89 @@ it("el aviso de activar se borra al cambiar a Activos", async () => {
   await user.click(screen.getByRole("button", { name: "Activos" }));
 
   expect(screen.queryByText(MENSAJE_RECETA_INACTIVA)).not.toBeInTheDocument();
+});
+
+// --- Ficha tecnica que no se vende (historia 7g) ---
+
+const SALSA_NO_SE_VENDE = { ...SALSA, se_vende: false };
+
+it("la casilla Se vende viene marcada al crear una ficha y al desmarcarla envía se_vende falso", async () => {
+  let fichaEnviada: Record<string, unknown> = {};
+  mockItems([SHAMPOO]);
+  server.use(
+    http.post(SHEETS_URL, async ({ request }) => {
+      fichaEnviada = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...FICHA, ...fichaEnviada }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await within(dialog).findByRole("option", { name: "Shampoo" });
+  await user.type(within(dialog).getByLabelText(/^nombre/i), "Salsa de la casa");
+  await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "1");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));
+  const seVende = within(dialog).getByRole("checkbox", { name: "Se vende" });
+  expect(seVende).toBeChecked();
+  await user.click(within(dialog).getByText("Se vende"));
+  await user.click(within(dialog).getByRole("button", { name: "Crear ficha técnica" }));
+
+  await waitFor(() => expect(fichaEnviada).toMatchObject({ se_vende: false }));
+});
+
+it("el drawer de editar una ficha precarga Se vende y lo envía al guardar", async () => {
+  let enviado: Record<string, unknown> = {};
+  mockItems([GEL]);
+  server.use(
+    http.get(SHEETS_URL, () =>
+      HttpResponse.json([{ ...FICHA_CON_LINEAS, se_vende: false }]),
+    ),
+    http.put(`${SHEETS_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...FICHA_CON_LINEAS, ...enviado });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const fila = (await screen.findByText("Corte de pelo para hombre")).closest(
+    "tr",
+  ) as HTMLElement;
+  await user.click(within(fila).getByRole("button", { name: /editar/i }));
+  const drawer = await screen.findByRole("dialog", { name: /editar ficha técnica/i });
+  expect(within(drawer).getByRole("checkbox", { name: "Se vende" })).not.toBeChecked();
+  await user.click(within(drawer).getByText("Se vende"));
+  await user.click(within(drawer).getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() => expect(enviado).toMatchObject({ se_vende: true }));
+});
+
+it("la fila de una ficha que no se vende la marca No se vende junto al nombre", async () => {
+  mockItems([]);
+  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA_NO_SE_VENDE, FICHA])));
+
+  renderPage();
+  const salsa = (await screen.findByText("Salsa de la casa")).closest("tr") as HTMLElement;
+  const corte = screen.getByText("Corte de pelo para hombre").closest("tr") as HTMLElement;
+
+  expect(within(salsa).getByText("No se vende")).toBeInTheDocument();
+  expect(within(corte).queryByText("No se vende")).not.toBeInTheDocument();
+});
+
+it("el filtro Se venden deja fuera la ficha que no se vende y Fichas técnicas la muestra", async () => {
+  mockItems([]);
+  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA_NO_SE_VENDE, FICHA])));
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Salsa de la casa");
+  await user.selectOptions(screen.getByLabelText(/filtrar por uso/i), "se_vende");
+
+  expect(screen.queryByText("Salsa de la casa")).not.toBeInTheDocument();
+  expect(screen.getByText("Corte de pelo para hombre")).toBeInTheDocument();
+
+  await user.selectOptions(screen.getByLabelText(/filtrar por uso/i), "fichas");
+
+  expect(screen.getByText("Salsa de la casa")).toBeInTheDocument();
 });

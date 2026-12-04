@@ -114,6 +114,9 @@ def _get_sheet_for_line(session: Session, sheet_id: int, empresa_id: int) -> Tec
         raise NotFoundError("Ficha tecnica", sheet_id)
     if not sheet.activo:
         raise BusinessError(f"La ficha tecnica {sheet.nombre} esta inactiva")
+    # Una ficha que no se vende solo va dentro de otra (historia 7g): sola no entra al recibo
+    if not sheet.se_vende:
+        raise BusinessError(f"La ficha tecnica {sheet.nombre} no se vende")
     return sheet
 
 

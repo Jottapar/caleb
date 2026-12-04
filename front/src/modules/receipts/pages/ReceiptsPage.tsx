@@ -101,7 +101,8 @@ export function ReceiptsPage() {
   const vendibles = (items.data ?? []).filter(
     (item) => item.se_vende && item.activo,
   );
-  const fichasVendibles = (sheets.data ?? []).filter((sheet) => sheet.activo);
+  // Una ficha que no se vende solo va dentro de otras: no se ofrece en el recibo (historia 7g)
+  const fichasVendibles = (sheets.data ?? []).filter((sheet) => sheet.activo && sheet.se_vende);
 
   // Primero se filtra y después se pagina: la página se corta del resultado filtrado.
   const filtered = sortNewestFirst(

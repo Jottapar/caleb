@@ -17,6 +17,8 @@ class TechnicalSheet(AuditMixin, table=True):
     nombre: str = Field(max_length=150)
     precio_venta: Decimal = Field(sa_type=Numeric(14, 2), default=0)
     impuesto_id: int = Field(foreign_key="impuestos.id")
+    # Falso: no va en un recibo, solo como hija de otra ficha. Una padre siempre se vende (7g)
+    se_vende: bool = Field(default=True)
     activo: bool = Field(default=True)
 
 

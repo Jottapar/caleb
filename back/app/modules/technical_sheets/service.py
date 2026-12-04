@@ -308,6 +308,9 @@ def _validate_sheet_data(
     _validate_supplies(session, data.insumos, empresa_id)
     _validate_services(session, data.servicios, empresa_id)
     _validate_children(session, data.fichas, empresa_id, sheet)
+    # Una ficha que no se vende solo sirve como hija, y una padre no puede ser hija
+    if data.fichas and not data.se_vende:
+        raise BusinessError("Una ficha que lleva otras fichas siempre se vende")
 
 
 def _add_lines(
@@ -366,6 +369,7 @@ def create_technical_sheet(
         nombre=data.nombre.strip(),
         precio_venta=data.precio_venta,
         impuesto_id=data.impuesto_id,
+        se_vende=data.se_vende,
     )
     session.add(sheet)
     # flush asigna el id de la ficha sin cerrar la transaccion: las lineas se guardan en el mismo commit
@@ -409,6 +413,7 @@ def update_technical_sheet(
 
     sheet.nombre = data.nombre.strip()
     sheet.precio_venta = data.precio_venta
+    sheet.se_vende = data.se_vende
     sheet.impuesto_id = data.impuesto_id
     # Editar una ficha siempre cuenta como edicion. Las lineas son tablas aparte (sin relacion en
     # el modelo): si solo ellas cambian, SQLAlchemy no ve cambios en la ficha y su fecha y su

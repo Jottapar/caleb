@@ -1,5 +1,6 @@
 import {
   Button,
+  Checkbox,
   Field,
   Heading,
   HStack,
@@ -55,6 +56,8 @@ export function TechnicalSheetForm({
   const taxes = useTaxes();
   const services = useServices();
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
+  // Al crear viene marcada: casi toda ficha se vende. Desmarcada, solo va dentro de otras.
+  const [seVende, setSeVende] = useState(initialValues?.se_vende ?? true);
   const [precioVenta, setPrecioVenta] = useState(
     initialValues?.precio_venta ?? "",
   );
@@ -227,6 +230,7 @@ export function TechnicalSheetForm({
     onSubmit({
       nombre,
       precio_venta: precioVenta || "0",
+      se_vende: seVende,
       impuesto_id: Number(impuestoSeleccionado),
       insumos: supplyLines.map((linea) => ({
         item_id: linea.id,
@@ -265,6 +269,12 @@ export function TechnicalSheetForm({
             }
           />
         </Field.Root>
+
+        <Checkbox.Root checked={seVende} onCheckedChange={(e) => setSeVende(e.checked === true)}>
+          <Checkbox.HiddenInput />
+          <Checkbox.Control />
+          <Checkbox.Label>Se vende</Checkbox.Label>
+        </Checkbox.Root>
 
         <Field.Root required>
           <Field.Label>Impuesto</Field.Label>

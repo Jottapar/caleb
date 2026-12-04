@@ -27,6 +27,7 @@ const FICHA = {
   impuesto_id: 1,
   activo: true,
   costo: "9000.00",
+  se_vende: true,
   insumos: [],
   servicios: [],
 };
@@ -411,6 +412,32 @@ it("el desplegable ofrece los productos activos que se venden y las fichas activ
     .map((option) => option.textContent);
 
   // Sin el insumo que no se vende, sin el producto inactivo y sin la ficha inactiva
+  expect(opciones).toEqual(["Pan", "Corte completo (ficha F-0001)"]);
+});
+
+it("el desplegable no ofrece las fichas que no se venden", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(SHEETS_URL, () =>
+      HttpResponse.json([
+        FICHA,
+        { ...FICHA, id: 2, codigo: "F-0002", nombre: "Salsa de la casa", se_vende: false },
+      ]),
+    ),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  const opciones = within(await within(dialog).findByLabelText("Producto"))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+
+  // La salsa solo va dentro de otras fichas (historia 7g)
   expect(opciones).toEqual(["Pan", "Corte completo (ficha F-0001)"]);
 });
 
