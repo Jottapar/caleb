@@ -117,7 +117,9 @@ Cada una tiene su motivo escrito en `06. Decisiones.md`; aquí va el resumen eje
 - **Las líneas guardan copia** del nombre, precio, costo e impuesto al momento de vender o comprar.
   Si después cambia el precio o el costo del ítem o la ficha, los documentos viejos no cambian.
 - **Borrado lógico.** Eliminar marca `deleted_at`; nunca se borra físicamente. El filtro de
-  eliminados va **una sola vez, global** en el backend, no a mano en cada consulta. Listar y buscar
+  eliminados va **una sola vez por módulo**, en una función `active_…()` (por ejemplo
+  `active_items()`, `active_sheets()`), y toda consulta de registros vivos parte de ella, también
+  las que cruzan tablas; nunca se escribe `deleted_at` a mano en una consulta. Listar y buscar
   los ocultan; el historial (recibos, compras, reportes) los sigue mostrando. Desactivar (`activo`)
   es otra cosa y se mantiene.
 - `empresa_id` en casi todas las tablas. Toda consulta filtra por la empresa del usuario.
