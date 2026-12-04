@@ -31,7 +31,7 @@ import { AddStockCartDialog } from "../components/AddStockCartDialog";
 import { ItemFilters, type UseFilter } from "../components/ItemFilters";
 import { ItemForm } from "../components/ItemForm";
 import { ItemTable } from "../components/ItemTable";
-import { ProductLabelsDialog } from "../components/ProductLabelsDialog";
+import { ProductLabelsDialog, type LabelData } from "../components/ProductLabelsDialog";
 import { RestoreItemsDialog } from "../components/RestoreItemsDialog";
 import { useAddStockBulk } from "../hooks/useAddStockBulk";
 import { ItemImageSaveError, useCreateItem } from "../hooks/useCreateItem";
@@ -136,7 +136,7 @@ export function ItemsPage({ kind = "products" }: Props) {
   // El aviso de que un producto se creó pero su imagen no (la ventana de crear ya se cerró).
   const [imageWarning, setImageWarning] = useState<string | null>(null);
   // El producto del que se están imprimiendo etiquetas (null: la ventana está cerrada)
-  const [labelsItem, setLabelsItem] = useState<Item | null>(null);
+  const [labels, setLabels] = useState<LabelData | null>(null);
   const [deletingSheet, setDeletingSheet] = useState<TechnicalSheet | null>(
     null,
   );
@@ -493,7 +493,7 @@ export function ItemsPage({ kind = "products" }: Props) {
                 onEditSheet={handleOpenEditSheet}
                 onSetActive={handleSetActive}
                 onDelete={setDeletingItem}
-                onLabels={setLabelsItem}
+                onLabels={setLabels}
                 onDeleteSheet={setDeletingSheet}
               />
               <TablePagination
@@ -694,8 +694,8 @@ export function ItemsPage({ kind = "products" }: Props) {
 
       {isRestoreOpen && <RestoreItemsDialog kind={kind} onClose={() => setIsRestoreOpen(false)} />}
 
-      {labelsItem && (
-        <ProductLabelsDialog item={labelsItem} onClose={() => setLabelsItem(null)} />
+      {labels && (
+        <ProductLabelsDialog label={labels} onClose={() => setLabels(null)} />
       )}
 
       {isAddStockDialogOpen && items.data && (

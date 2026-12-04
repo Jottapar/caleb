@@ -2,6 +2,7 @@ import { Box, Button, HStack, Table, Text } from "@chakra-ui/react";
 
 import { formatCop, formatStock } from "../../../shared/lib/formatters";
 import type { Item, ProductRow } from "../types";
+import type { LabelData } from "./ProductLabelsDialog";
 import { ProductImage } from "./ProductImage";
 import { unitSymbol } from "../../../shared/lib/units";
 import type { TechnicalSheet } from "../../technicalSheets";
@@ -14,7 +15,7 @@ type Props = {
   // Quien la usa decide si pide confirmación (desactivar) o cambia directo (activar).
   onSetActive: (row: ProductRow, activo: boolean) => void;
   onDelete: (item: Item) => void;
-  onLabels: (item: Item) => void;
+  onLabels: (label: LabelData) => void;
   onDeleteSheet: (sheet: TechnicalSheet) => void;
 };
 
@@ -122,7 +123,14 @@ export function ItemTable({
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => onLabels(row.item)}
+                  onClick={() =>
+                    // El precio de venta esta en la unidad del producto: 3.500 COP / kg
+                    onLabels({
+                      nombre: row.item.nombre,
+                      codigo: row.item.codigo,
+                      precio: `${formatCop(row.item.precio_venta)} / ${unitSymbol(row.item.unidad)}`,
+                    })
+                  }
                 >
                   Etiquetas
                 </Button>

@@ -2,10 +2,15 @@ import { Box, Button, Dialog, Field, HStack, Image, Input, Stack, Text } from "@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
-import { formatCop } from "../../../shared/lib/formatters";
-import { unitSymbol } from "../../../shared/lib/units";
 import { code128ImageSrc } from "../barcode";
-import type { Item } from "../types";
+
+// Lo que imprime una etiqueta, ya escrito: sirve igual para un producto y para una ficha tecnica.
+// El precio llega armado porque cambia segun quien sea: «3.500 COP / kg» o «25.000 COP».
+export type LabelData = {
+  nombre: string;
+  codigo: string;
+  precio: string;
+};
 
 // Al imprimir solo sale la hoja de etiquetas (.labels-print), que vive directo en <body>: la ventana
 // de Chakra es una capa fija con el scroll bloqueado y cortaria las hojas despues de la primera.
@@ -36,47 +41,44 @@ const PRINT_CSS = `
 `;
 
 type LabelProps = {
-  item: Item;
+  label: LabelData;
   codigoDeBarras: string;
 };
 
-function ProductLabel({ item, codigoDeBarras }: LabelProps) {
+function ProductLabel({ label, codigoDeBarras }: LabelProps) {
   return (
     <Box as="li" borderWidth="1px" borderRadius="sm" padding="2">
       <Text fontSize="sm" fontWeight="medium" truncate>
-        {item.nombre}
+        {label.nombre}
       </Text>
       <Image
         src={codigoDeBarras}
-        alt={`Código de barras ${item.codigo}`}
+        alt={`Código de barras ${label.codigo}`}
         width="full"
         height="10"
         fit="contain"
       />
       <HStack justify="space-between" fontSize="xs">
-        <Text>{item.codigo}</Text>
-        {/* El precio de venta esta en la unidad del producto: 3.500 COP / kg */}
-        <Text>
-          {formatCop(item.precio_venta)} / {unitSymbol(item.unidad)}
-        </Text>
+        <Text>{label.codigo}</Text>
+        <Text>{label.precio}</Text>
       </HStack>
     </Box>
   );
 }
 
 type Props = {
-  item: Item;
+  label: LabelData;
   onClose: () => void;
 };
 
-export function ProductLabelsDialog({ item, onClose }: Props) {
+export function ProductLabelsDialog({ label, onClose }: Props) {
   const [copias, setCopias] = useState("1");
   const cantidad = Number(copias) || 0;
   // Se genera una vez y se repite en cada etiqueta: todas llevan el mismo codigo
-  const codigoDeBarras = code128ImageSrc(item.codigo);
+  const codigoDeBarras = code128ImageSrc(label.codigo);
   const etiquetas = codigoDeBarras
     ? Array.from({ length: cantidad }, (_, indice) => (
-        <ProductLabel key={indice} item={item} codigoDeBarras={codigoDeBarras} />
+        <ProductLabel key={indice} label={label} codigoDeBarras={codigoDeBarras} />
       ))
     : [];
 
@@ -90,7 +92,7 @@ export function ProductLabelsDialog({ item, onClose }: Props) {
         <Dialog.Positioner>
           <Dialog.Content>
             <Dialog.Header>
-              <Dialog.Title>Etiquetas de {item.nombre}</Dialog.Title>
+              <Dialog.Title>Etiquetas de {label.nombre}</Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
               <Stack gap="4">
