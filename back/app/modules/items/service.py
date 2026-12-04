@@ -1,12 +1,16 @@
 from decimal import ROUND_HALF_UP, Decimal
-from uuid import uuid4
 
 from sqlalchemy import case, func
 from sqlmodel import Session, select
 
 from app.core.codes import next_code
 from app.core.errors import BusinessError, NotFoundError
-from app.core.images import TIPO_POR_EXTENSION, delete_unused_file, prepare_image, slug
+from app.core.images import (
+    company_folder,
+    read_record_image,
+    remove_record_image,
+    save_record_image,
+)
 from app.core.mixins import utc_now
 from app.core.storage import Storage
 from app.core.units import UNITS
@@ -325,26 +329,11 @@ def save_image(
     contenido: bytes,
     content_type: str,
 ) -> None:
-    """Guarda `contenido` (achicado) como la imagen del producto y anota su ruta en `imagen_ruta`.
-
-    La ruta es `empresas/<nombre>-<id>/productos/<id-producto>-<uuid>.<ext>`: el id del producto dice
-    de cual es con solo mirar el bucket, y el uuid hace que cada subida tenga una ruta nueva.
-    """
-    imagen, extension, tipo = prepare_image(
-        contenido, content_type, "La imagen", "La imagen debe ser PNG, JPG o WebP"
-    )
+    """Guarda la imagen del producto en la carpeta `productos/` de su empresa (ver core/images)."""
     item = get_by_id(session, item_id, empresa_id)
     empresa = session.get(Company, empresa_id)
-    carpeta = f"{slug(empresa.nombre)}-{empresa_id}"
-    ruta = f"empresas/{carpeta}/productos/{item.id}-{uuid4().hex}.{extension}"
-    storage.save(ruta, imagen, tipo)
-    ruta_anterior = item.imagen_ruta
-    item.imagen_ruta = ruta
-    session.add(item)
-    session.commit()
-    # La anterior se borra al final: si algo fallara antes, el producto no se queda sin imagen.
-    if ruta_anterior:
-        delete_unused_file(storage, ruta_anterior)
+    carpeta = f"{company_folder(empresa.nombre, empresa_id)}/productos"
+    save_record_image(session, storage, item, carpeta, contenido, content_type)
 
 
 def read_image(
@@ -352,19 +341,10 @@ def read_image(
 ) -> tuple[bytes, str]:
     """La imagen del producto: sus bytes y su tipo (`image/png`...). 404 si no tiene."""
     item = get_by_id(session, item_id, empresa_id)
-    contenido = storage.read(item.imagen_ruta) if item.imagen_ruta else None
-    if contenido is None:
-        raise NotFoundError("Imagen")
-    return contenido, TIPO_POR_EXTENSION[item.imagen_ruta.rsplit(".", 1)[1]]
+    return read_record_image(storage, item.imagen_ruta)
 
 
 def remove_image(session: Session, storage: Storage, item_id: int, empresa_id: int) -> None:
-    """Quita la imagen: deja el producto sin imagen (`imagen_ruta` = '') y borra el archivo. Sin imagen, no hace nada."""
+    """Quita la imagen del producto y borra el archivo. Sin imagen, no hace nada."""
     item = get_by_id(session, item_id, empresa_id)
-    ruta = item.imagen_ruta
-    if not ruta:
-        return
-    item.imagen_ruta = ""
-    session.add(item)
-    session.commit()
-    delete_unused_file(storage, ruta)
+    remove_record_image(session, storage, item)

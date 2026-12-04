@@ -1,4 +1,4 @@
-"""Las imagenes que suben los usuarios (el logo de la empresa, la imagen de un producto).
+"""Las imagenes que suben los usuarios (el logo de la empresa, la de un producto o una ficha).
 
 Todas siguen las mismas reglas (ver "02. Reglas del Negocio"): PNG, JPG o WebP, hasta 5 MB y
 25 megapixeles, achicadas a 512 px por el lado mas largo. Lo unico que cambia entre una y otra son
@@ -8,12 +8,14 @@ los mensajes, que dicen de quien es la imagen: «El logo…», «La imagen…».
 import re
 import unicodedata
 from io import BytesIO
+from uuid import uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
 from loguru import logger
 from PIL import Image, ImageOps
+from sqlmodel import Session, SQLModel
 
-from app.core.errors import BusinessError
+from app.core.errors import BusinessError, NotFoundError
 from app.core.storage import Storage
 
 # Formato real de la imagen (como lo llama Pillow al leer el contenido) -> (extension con la que se
@@ -114,3 +116,58 @@ def delete_unused_file(storage: Storage, ruta: str) -> None:
         storage.delete(ruta)
     except (BotoCoreError, ClientError):
         logger.exception(f"No se pudo borrar '{ruta}' del almacén; queda huérfano")
+
+
+def company_folder(nombre_empresa: str, empresa_id: int) -> str:
+    """La carpeta de una empresa en el bucket: 'Panadería Luna', 7 -> 'empresas/panaderia-luna-7'.
+    El id evita choques entre empresas con el mismo nombre."""
+    return f"empresas/{slug(nombre_empresa)}-{empresa_id}"
+
+
+def save_record_image(
+    session: Session,
+    storage: Storage,
+    registro: SQLModel,
+    carpeta: str,
+    contenido: bytes,
+    content_type: str,
+) -> None:
+    """Guarda `contenido` (achicado) como la imagen de `registro` y anota su ruta en `imagen_ruta`.
+
+    `registro` es cualquier fila con `id` e `imagen_ruta` (un producto, una ficha tecnica).
+    `carpeta` es donde va dentro del bucket ('empresas/panaderia-luna-7/productos'). La ruta queda
+    `<carpeta>/<id>-<uuid>.<ext>`: el id dice de quien es con solo mirar el bucket, y el uuid hace
+    que cada subida tenga una ruta nueva (asi el navegador no muestra la vieja guardada en cache).
+    """
+    imagen, extension, tipo = prepare_image(
+        contenido, content_type, "La imagen", "La imagen debe ser PNG, JPG o WebP"
+    )
+    ruta = f"{carpeta}/{registro.id}-{uuid4().hex}.{extension}"
+    storage.save(ruta, imagen, tipo)
+    ruta_anterior = registro.imagen_ruta
+    registro.imagen_ruta = ruta
+    session.add(registro)
+    session.commit()
+    # La anterior se borra al final: si algo fallara antes, el registro no se queda sin imagen.
+    if ruta_anterior:
+        delete_unused_file(storage, ruta_anterior)
+
+
+def read_record_image(storage: Storage, ruta: str) -> tuple[bytes, str]:
+    """La imagen guardada en `ruta`: sus bytes y su tipo (`image/png`...). 404 si no hay."""
+    contenido = storage.read(ruta) if ruta else None
+    if contenido is None:
+        raise NotFoundError("Imagen")
+    return contenido, TIPO_POR_EXTENSION[ruta.rsplit(".", 1)[1]]
+
+
+def remove_record_image(session: Session, storage: Storage, registro: SQLModel) -> None:
+    """Deja `registro` sin imagen (`imagen_ruta` = '') y borra el archivo.
+    Si no tiene imagen, no hace nada."""
+    ruta = registro.imagen_ruta
+    if not ruta:
+        return
+    registro.imagen_ruta = ""
+    session.add(registro)
+    session.commit()
+    delete_unused_file(storage, ruta)
