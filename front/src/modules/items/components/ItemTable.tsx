@@ -116,7 +116,14 @@ export function ItemTable({
                 {/* La caja tiene medida fija: con o sin imagen, los nombres quedan alineados. */}
                 <HStack>
                   <Box boxSize="8" flexShrink="0">
-                    <ProductImage item={row.item} boxSize="8" fit="cover" borderRadius="sm" />
+                    <ProductImage
+                      path={`/items/${row.item.id}/image`}
+                      version={row.item.imagen_ruta}
+                      nombre={row.item.nombre}
+                      boxSize="8"
+                      fit="cover"
+                      borderRadius="sm"
+                    />
                   </Box>
                   {row.item.nombre}
                 </HStack>

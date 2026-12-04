@@ -206,7 +206,14 @@ export function ItemForm({
           cropTitle: "Recortar imagen",
         }}
         current={
-          initialValues?.imagen_ruta ? <ProductImage item={initialValues} maxH="32" /> : null
+          initialValues?.imagen_ruta ? (
+            <ProductImage
+              path={`/items/${initialValues.id}/image`}
+              version={initialValues.imagen_ruta}
+              nombre={initialValues.nombre}
+              maxH="32"
+            />
+          ) : null
         }
         onChange={setPendingImage}
       />
