@@ -1943,19 +1943,16 @@ it("el drawer de editar una ficha muestra sus fichas hijas precargadas", async (
 
 // --- Código de barras y etiquetas (historia 3f) ---
 
-it("cada producto ofrece Etiquetas, sea insumo o de venta, y las fichas técnicas no", async () => {
+it("cada producto ofrece Etiquetas, sea insumo o de venta", async () => {
   // Shampoo es insumo y también se vende: así aparece en Productos
   mockItems([HARINA, { ...SHAMPOO, se_vende: true }]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
 
   renderPage();
 
   const filaHarina = (await screen.findByText("Harina de trigo")).closest("tr") as HTMLElement;
   const filaShampoo = screen.getByText("Shampoo").closest("tr") as HTMLElement;
-  const filaFicha = (await screen.findByText("Corte de pelo para hombre")).closest("tr") as HTMLElement;
   expect(within(filaHarina).getByRole("button", { name: "Etiquetas" })).toBeInTheDocument();
   expect(within(filaShampoo).getByRole("button", { name: "Etiquetas" })).toBeInTheDocument();
-  expect(within(filaFicha).queryByRole("button", { name: "Etiquetas" })).not.toBeInTheDocument();
 });
 
 async function openLabelsDialog(user: ReturnType<typeof userEvent.setup>, nombre: string) {
@@ -2344,4 +2341,44 @@ it("el filtro Se venden deja fuera la ficha que no se vende y Fichas técnicas l
   await user.selectOptions(screen.getByLabelText(/filtrar por uso/i), "fichas");
 
   expect(screen.getByText("Salsa de la casa")).toBeInTheDocument();
+});
+
+// --- Codigo de barras y etiqueta de una ficha tecnica (historia 7b) ---
+
+it("una ficha que se vende ofrece Etiquetas con su nombre, el código de barras de F-0001 y su precio sin unidad, tantas como copias pida", async () => {
+  mockItems([]);
+  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openLabelsDialog(user, "Corte de pelo para hombre");
+  const copias = within(dialog).getByLabelText("Copias");
+  await user.clear(copias);
+  await user.type(copias, "3");
+
+  const etiquetas = within(dialog).getAllByRole("listitem");
+  expect(etiquetas).toHaveLength(3);
+  for (const etiqueta of etiquetas) {
+    expect(within(etiqueta).getByText("Corte de pelo para hombre")).toBeInTheDocument();
+    expect(within(etiqueta).getByText("F-0001")).toBeInTheDocument();
+    // Una ficha no tiene unidad: el precio va solo
+    expect(within(etiqueta).getByText(/^25\.000\sCOP$/)).toBeInTheDocument();
+    expect(
+      within(etiqueta).getByRole("img", { name: "Código de barras F-0001" }).getAttribute("src"),
+    ).toMatch(/^data:image\/svg\+xml/);
+  }
+});
+
+it("una ficha que no se vende no ofrece Etiquetas", async () => {
+  mockItems([]);
+  server.use(
+    http.get(SHEETS_URL, () =>
+      HttpResponse.json([{ ...FICHA, id: 2, codigo: "F-0002", nombre: "Salsa de la casa", se_vende: false }]),
+    ),
+  );
+
+  renderPage();
+  const fila = (await screen.findByText("Salsa de la casa")).closest("tr") as HTMLElement;
+
+  expect(within(fila).queryByRole("button", { name: "Etiquetas" })).not.toBeInTheDocument();
 });

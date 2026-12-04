@@ -80,6 +80,24 @@ export function ItemTable({
                 >
                   Editar
                 </Button>
+                {/* Su codigo de barras es su codigo F-. Una ficha que no se vende no lleva
+                    etiqueta: solo va dentro de otras (historia 7b) */}
+                {row.sheet.se_vende && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      // Una ficha no tiene unidad: el precio va solo («25.000 COP»)
+                      onLabels({
+                        nombre: row.sheet.nombre,
+                        codigo: row.sheet.codigo,
+                        precio: formatCop(row.sheet.precio_venta),
+                      })
+                    }
+                  >
+                    Etiquetas
+                  </Button>
+                )}
                 {activeButton}
                 <Button
                   size="sm"
