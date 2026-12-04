@@ -259,3 +259,31 @@ it("la tabla muestra la miniatura de la ficha con imagen y nada si no tiene", as
   expect(miniatura.getAttribute("src")).toContain("/technical-sheets/1/image?v=");
   expect(within(filaBarba).queryByRole("img")).not.toBeInTheDocument();
 });
+
+it("el aviso de que la imagen de la ficha no se guardó se borra al abrir otra vez Crear ficha técnica", async () => {
+  let fichas: (typeof FICHA)[] = [];
+  server.use(
+    http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
+    http.post(SHEETS_URL, () => {
+      fichas = [FICHA];
+      return HttpResponse.json(FICHA, { status: 201 });
+    }),
+    http.put(`${SHEETS_URL}/1/image`, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "La imagen está dañada y no se puede abrir" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  const aviso = "La ficha se guardó, pero la imagen no: La imagen está dañada y no se puede abrir";
+
+  renderPage();
+  const dialog = await fillNewSheet(user);
+  await chooseAndCrop(user, dialog);
+  await user.click(within(dialog).getByRole("button", { name: "Crear ficha técnica" }));
+  await screen.findByText(aviso);
+  await user.click(screen.getByRole("button", { name: "Crear ficha técnica" }));
+
+  expect(screen.queryByText(aviso)).not.toBeInTheDocument();
+});

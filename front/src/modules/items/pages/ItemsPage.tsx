@@ -243,7 +243,9 @@ export function ItemsPage({ kind = "products" }: Props) {
   }
 
   function handleOpenCreateSheet() {
+    // Limpia el error y el aviso de la imagen de un intento anterior, como al crear un producto.
     createSheet.reset();
+    setImageWarning(null);
     setCreatingSheet(true);
   }
 
