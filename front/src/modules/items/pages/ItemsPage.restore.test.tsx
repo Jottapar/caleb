@@ -387,3 +387,29 @@ it("si las fichas eliminadas no cargan, los productos eliminados se siguen mostr
     await within(dialog).findByText("No pudimos cargar tus fichas técnicas soft eliminadas. Intenta de nuevo."),
   ).toBeInTheDocument();
 });
+
+it("el error de restaurar una ficha se borra al restaurar otra cosa", async () => {
+  const mensaje =
+    "No se puede restaurar Corte de pelo porque lleva cosas eliminadas: Azúcar. Restauralas primero";
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    http.get(DELETED_URL, () => HttpResponse.json([AZUCAR_ELIMINADO])),
+    http.get(SHEETS_DELETED_URL, () => HttpResponse.json([CORTE_ELIMINADO])),
+    http.post(`${SHEETS_URL}/:id/restore`, () =>
+      HttpResponse.json({ error: "business_error", message: mensaje }, { status: 422 }),
+    ),
+    http.post(`${ITEMS_URL}/:id/restore`, () => HttpResponse.json(AZUCAR_ELIMINADO)),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Restaurar productos" }));
+  const dialog = await screen.findByRole("dialog", { name: "Productos soft eliminados" });
+  const filaCorte = (await within(dialog).findByText("Corte de pelo")).closest("tr") as HTMLElement;
+  await user.click(within(filaCorte).getByRole("button", { name: "Restaurar" }));
+  await within(dialog).findByText(mensaje);
+  const filaAzucar = within(dialog).getByText("Azúcar").closest("tr") as HTMLElement;
+  await user.click(within(filaAzucar).getByRole("button", { name: "Restaurar" }));
+
+  await waitFor(() => expect(within(dialog).queryByText(mensaje)).not.toBeInTheDocument());
+});

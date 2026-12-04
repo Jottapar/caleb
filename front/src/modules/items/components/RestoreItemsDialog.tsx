@@ -96,7 +96,11 @@ export function RestoreItemsDialog({ kind, onClose }: Props) {
                           size="sm"
                           variant="outline"
                           loading={restoreItem.isPending && restoreItem.variables === item.id}
-                          onClick={() => restoreItem.mutate(item.id)}
+                          onClick={() => {
+                            // El error de una ficha anterior ya no aplica a esta acción
+                            restoreSheet.reset();
+                            restoreItem.mutate(item.id);
+                          }}
                         >
                           Restaurar
                         </Button>
