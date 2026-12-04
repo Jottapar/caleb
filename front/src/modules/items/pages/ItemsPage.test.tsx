@@ -2402,3 +2402,32 @@ it("el diálogo de eliminar una ficha dice que los recibos viejos la conservan",
   ).toBeInTheDocument();
   expect(within(dialog).queryByText(/no se puede deshacer/i)).not.toBeInTheDocument();
 });
+
+it("con fichas hijas, la casilla Se vende queda marcada y bloqueada, y se libera al quitarlas", async () => {
+  mockItems([GEL]);
+  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA])));
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await within(dialog).findByRole("option", { name: "Salsa de la casa" });
+  const seVende = within(dialog).getByRole("checkbox", { name: "Se vende" });
+  await user.click(within(dialog).getByText("Se vende"));
+  expect(seVende).not.toBeChecked();
+  await user.type(within(dialog).getByLabelText("Cantidad de ficha"), "0.05");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar ficha" }));
+
+  // Una padre siempre se vende (historia 7g): el formulario no deja la combinación prohibida
+  expect(seVende).toBeChecked();
+  expect(seVende).toBeDisabled();
+  expect(
+    within(dialog).getByText("Una ficha que lleva otras fichas siempre se vende"),
+  ).toBeInTheDocument();
+
+  const fila = within(dialog).getByRole("cell", { name: "Salsa de la casa" }).closest(
+    "tr",
+  ) as HTMLElement;
+  await user.click(within(fila).getByRole("button", { name: "Quitar" }));
+
+  expect(seVende).toBeEnabled();
+});

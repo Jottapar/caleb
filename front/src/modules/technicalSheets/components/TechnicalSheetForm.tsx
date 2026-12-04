@@ -181,6 +181,9 @@ export function TechnicalSheetForm({
       : [];
   });
   const rows = [...supplyRows, ...serviceRows, ...childRows];
+  // Con hijas, la ficha se vende siempre; lo elegido en la casilla vuelve a contar si se quitan.
+  const llevaHijas = childLines.length > 0;
+  const seVendeFinal = seVende || llevaHijas;
   // Solo una vista previa: el costo de verdad lo calcula el backend con los costos del momento.
   const costoTotal = rows.reduce((total, row) => total + row.costoLinea, 0);
   const hasLines = supplyLines.length + serviceLines.length + childLines.length > 0;
@@ -237,7 +240,7 @@ export function TechnicalSheetForm({
     onSubmit({
       nombre,
       precio_venta: precioVenta || "0",
-      se_vende: seVende,
+      se_vende: seVendeFinal,
       impuesto_id: Number(impuestoSeleccionado),
       insumos: supplyLines.map((linea) => ({
         item_id: linea.id,
@@ -277,11 +280,24 @@ export function TechnicalSheetForm({
           />
         </Field.Root>
 
-        <Checkbox.Root checked={seVende} onCheckedChange={(e) => setSeVende(e.checked === true)}>
-          <Checkbox.HiddenInput />
-          <Checkbox.Control />
-          <Checkbox.Label>Se vende</Checkbox.Label>
-        </Checkbox.Root>
+        {/* Una padre siempre se vende (historia 7g): con hijas la casilla queda marcada y bloqueada,
+            para que el formulario no permita lo que el backend rechazaria al guardar. */}
+        <Stack gap="1">
+          <Checkbox.Root
+            checked={seVendeFinal}
+            disabled={llevaHijas}
+            onCheckedChange={(e) => setSeVende(e.checked === true)}
+          >
+            <Checkbox.HiddenInput />
+            <Checkbox.Control />
+            <Checkbox.Label>Se vende</Checkbox.Label>
+          </Checkbox.Root>
+          {llevaHijas && (
+            <Text fontSize="xs" color="fg.muted">
+              Una ficha que lleva otras fichas siempre se vende
+            </Text>
+          )}
+        </Stack>
 
         <Field.Root required>
           <Field.Label>Impuesto</Field.Label>
