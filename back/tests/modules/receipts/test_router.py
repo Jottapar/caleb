@@ -763,6 +763,7 @@ def test_cancel_gives_back_what_was_discounted_even_if_the_sheet_changed_later(
             "nombre": ficha["nombre"],
             "impuesto_id": ficha["impuesto_id"],
             "precio_venta": "25000",
+            "se_vende": True,
             "insumos": [{"item_id": gel["id"], "cantidad": "5", "unidad": "und"}],
         },
         headers=_csrf_headers(logged_in_client),

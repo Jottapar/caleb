@@ -10,6 +10,7 @@ from app.modules.technical_sheets.schemas import (
     TechnicalSheetActiveUpdate,
     TechnicalSheetCreate,
     TechnicalSheetRead,
+    TechnicalSheetUpdate,
 )
 
 router = APIRouter(
@@ -44,7 +45,7 @@ def restore_technical_sheet(sheet_id: int, session: SessionDep, empresa_id: Curr
 @router.put("/{sheet_id}", response_model=TechnicalSheetRead)
 def update_technical_sheet(
     sheet_id: int,
-    data: TechnicalSheetCreate,
+    data: TechnicalSheetUpdate,
     session: SessionDep,
     empresa_id: CurrentCompanyId,
 ):

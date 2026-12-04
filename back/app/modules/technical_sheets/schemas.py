@@ -32,6 +32,15 @@ class TechnicalSheetCreate(SQLModel):
     fichas: list[SheetChildLineCreate] = []
 
 
+class TechnicalSheetUpdate(TechnicalSheetCreate):
+    """Editar manda la ficha completa, como crear, pero `se_vende` es obligatorio.
+
+    El «verdadero por defecto» de la regla es solo al crear, y al editar la API no completa lo que
+    falta. Si no, una edicion que no lo trae volveria a vender una ficha que no se vende."""
+
+    se_vende: bool
+
+
 class TechnicalSheetActiveUpdate(SQLModel):
     activo: bool
 

@@ -37,6 +37,7 @@ from app.modules.technical_sheets.schemas import (
     SheetServiceLineRead,
     TechnicalSheetCreate,
     TechnicalSheetRead,
+    TechnicalSheetUpdate,
 )
 
 
@@ -445,7 +446,7 @@ def get_by_id(session: Session, sheet_id: int, empresa_id: int) -> TechnicalShee
 
 
 def update_technical_sheet(
-    session: Session, sheet_id: int, empresa_id: int, data: TechnicalSheetCreate
+    session: Session, sheet_id: int, empresa_id: int, data: TechnicalSheetUpdate
 ) -> TechnicalSheetRead:
     logger.debug(f"Editando ficha tecnica id={sheet_id}")
     sheet = get_by_id(session, sheet_id, empresa_id)

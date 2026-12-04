@@ -276,6 +276,7 @@ def _put(logged_in_client, session, sheet_id, **overrides):
         "nombre": "Corte editado",
         "impuesto_id": _sin_impuesto_id(session),
         "precio_venta": "30000",
+        "se_vende": True,
     }
     body.update(overrides)
     return logged_in_client.put(
@@ -1712,3 +1713,26 @@ def test_restore_rejects_a_parent_whose_child_now_carries_sheets(logged_in_clien
     assert response.json()["message"] == (
         "No se puede restaurar Hamburguesa porque Salsa de la casa ya lleva otras fichas"
     )
+
+
+def test_edit_sheet_without_se_vende_is_rejected_and_keeps_it(logged_in_client, session):
+    # Code review: el «verdadero por defecto» es solo al crear; al editar la API no lo completa
+    tomate = _insumo(session, "Tomate", 1000)
+    lineas = [{"item_id": tomate.id, "cantidad": "1", "unidad": "und"}]
+    salsa = _post(
+        logged_in_client, session, nombre="Salsa de la casa", se_vende=False, insumos=lineas
+    ).json()
+    body = {
+        "nombre": "Salsa renombrada",
+        "impuesto_id": _sin_impuesto_id(session),
+        "precio_venta": "0",
+        "insumos": lineas,
+    }
+
+    response = logged_in_client.put(
+        f"{URL}/{salsa['id']}", json=body, headers=_csrf_headers(logged_in_client)
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Falta el campo «se_vende»"
+    assert _ficha(logged_in_client, salsa["id"])["se_vende"] is False
