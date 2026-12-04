@@ -19,12 +19,12 @@ from app.modules.receipts.schemas import (
     ReceiptSheetLineCreate,
 )
 from app.modules.taxes.models import Tax
-from app.modules.technical_sheets import service as technical_sheets_service
 from app.modules.technical_sheets.models import (
     TechnicalSheet,
     TechnicalSheetChildLine,
     TechnicalSheetItemLine,
 )
+from app.modules.technical_sheets.queries import active_sheets
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
@@ -108,7 +108,7 @@ def _sheet_supplies(session: Session, sheet_id: int) -> list[tuple[Item, Decimal
 def _get_sheet_for_line(session: Session, sheet_id: int, empresa_id: int) -> TechnicalSheet:
     sheet = session.exec(
         # Una ficha eliminada no se vende: active_sheets() la trata como inexistente (historia 7d)
-        technical_sheets_service.active_sheets().where(
+        active_sheets().where(
             TechnicalSheet.id == sheet_id, TechnicalSheet.empresa_id == empresa_id
         )
     ).first()

@@ -28,6 +28,7 @@ from app.modules.technical_sheets.models import (
     TechnicalSheetItemLine,
     TechnicalSheetServiceLine,
 )
+from app.modules.technical_sheets.queries import active_sheets, deleted_sheets
 from app.modules.technical_sheets.schemas import (
     SheetChildLineCreate,
     SheetChildLineRead,
@@ -98,20 +99,6 @@ def _validate_services(
             raise BusinessError(f"Servicio invalido: {linea.servicio_id}")
 
 
-def deleted_sheets():
-    """El espejo de `active_sheets()`: el `select` de las fichas soft eliminadas (historia 7j)."""
-    return select(TechnicalSheet).where(TechnicalSheet.deleted_at.is_not(None))
-
-
-def active_sheets():
-    """El `select` de las fichas que NO estan eliminadas (historia 7d).
-
-    Es el filtro de borrado logico del modulo: listar, buscar por id y agregar una hija parten de
-    aqui, asi ninguna consulta se acuerda del filtro a mano. El historial (los recibos) no lo usa, y
-    el generador de codigos tampoco: el `F-` de una ficha eliminada queda reservado."""
-    return select(TechnicalSheet).where(TechnicalSheet.deleted_at.is_(None))
-
-
 def _has_children(session: Session, sheet_id: int) -> bool:
     return (
         session.exec(
@@ -129,8 +116,10 @@ def _names_of_parents(session: Session, sheet: TechnicalSheet, solo_activas: boo
     `solo_activas` en True cuenta solo las padres activas (lo que bloquea desactivar); en False,
     todas (lo que bloquea eliminar: la padre quedaria rota aunque este inactiva).
     """
+    # Parte de active_sheets(): una padre eliminada ya no bloquea, el usuario no la ve (7d)
     consulta = (
-        select(TechnicalSheet.nombre)
+        active_sheets()
+        .with_only_columns(TechnicalSheet.nombre)
         .join(
             TechnicalSheetChildLine,
             TechnicalSheetChildLine.ficha_tecnica_id == TechnicalSheet.id,
@@ -138,8 +127,6 @@ def _names_of_parents(session: Session, sheet: TechnicalSheet, solo_activas: boo
         .where(
             TechnicalSheetChildLine.ficha_hija_id == sheet.id,
             TechnicalSheet.empresa_id == sheet.empresa_id,
-            # Una padre eliminada ya no bloquea: el usuario no la ve (historia 7d)
-            TechnicalSheet.deleted_at.is_(None),
         )
         .order_by(TechnicalSheet.nombre)
     )

@@ -20,6 +20,7 @@ from app.modules.items.schemas import ItemRead, ItemUpdate, StockMovementLine
 from app.modules.taxes.models import Tax
 from app.modules.technical_sheets.messages import in_use_message
 from app.modules.technical_sheets.models import TechnicalSheet, TechnicalSheetItemLine
+from app.modules.technical_sheets.queries import active_sheets
 
 
 def _validate_item(nombre: str, se_vende: bool, es_insumo: bool) -> None:
@@ -75,16 +76,16 @@ def _names_of_sheets_using(session: Session, item: Item, solo_activas: bool) -> 
     """Los nombres (ordenados) de las fichas tecnicas que llevan este insumo.
 
     `solo_activas` en True cuenta solo las activas (lo que bloquea desactivar); en False, todas
-    (lo que bloquea eliminar: las fichas todavia no tienen borrado logico, historia 7d).
+    (lo que bloquea eliminar). Parte de active_sheets(): una ficha eliminada ya no bloquea, el
+    usuario no la ve (historia 7d).
     """
     consulta = (
-        select(TechnicalSheet.nombre)
+        active_sheets()
+        .with_only_columns(TechnicalSheet.nombre)
         .join(TechnicalSheetItemLine, TechnicalSheetItemLine.ficha_tecnica_id == TechnicalSheet.id)
         .where(
             TechnicalSheetItemLine.item_id == item.id,
             TechnicalSheet.empresa_id == item.empresa_id,
-            # Una ficha eliminada ya no bloquea: el usuario no la ve (historia 7d)
-            TechnicalSheet.deleted_at.is_(None),
         )
         .order_by(TechnicalSheet.nombre)
     )
