@@ -59,8 +59,19 @@ export function ItemTable({
             <Table.Row key={`sheet-${row.sheet.id}`}>
               <Table.Cell>{row.sheet.codigo}</Table.Cell>
               <Table.Cell>
-                {/* Una ficha que no se vende solo va dentro de otras (historia 7g) */}
+                {/* Una ficha que no se vende solo va dentro de otras (historia 7g). La caja de la
+                    miniatura tiene medida fija, como en los productos (historia 7c). */}
                 <HStack>
+                  <Box boxSize="8" flexShrink="0">
+                    <ProductImage
+                      path={`/technical-sheets/${row.sheet.id}/image`}
+                      version={row.sheet.imagen_ruta}
+                      nombre={row.sheet.nombre}
+                      boxSize="8"
+                      fit="cover"
+                      borderRadius="sm"
+                    />
+                  </Box>
                   <Text as="span">{row.sheet.nombre}</Text>
                   {!row.sheet.se_vende && (
                     <Text as="span" fontSize="xs" color="fg.muted">

@@ -10,8 +10,9 @@ import {
   Table,
   Text,
 } from "@chakra-ui/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
+import { ImageField, type PendingImage } from "../../../shared/components/ui/ImageField";
 import {
   formatCop,
   formatQuantity,
@@ -37,7 +38,10 @@ type SupplyLine = SheetLine & { unidad: string };
 type Props = {
   supplies: Supply[]; // solo productos activos marcados como insumo
   initialValues?: TechnicalSheet; // si viene, el formulario edita esa ficha; si no, crea una
-  onSubmit: (data: TechnicalSheetCreate) => void;
+  onSubmit: (data: TechnicalSheetCreate, imagen: PendingImage) => void;
+  // La miniatura de la imagen actual, si la tiene. La arma quien abre el formulario, para que
+  // technicalSheets no dependa de items.
+  currentImage?: ReactNode;
   onCancel: () => void;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -48,6 +52,7 @@ export function TechnicalSheetForm({
   supplies,
   initialValues,
   onSubmit,
+  currentImage = null,
   onCancel,
   isSubmitting,
   errorMessage,
@@ -56,6 +61,8 @@ export function TechnicalSheetForm({
   const taxes = useTaxes();
   const services = useServices();
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
+  // La imagen elegida o quitada todavia no se sube: viaja al pulsar Guardar (historia 7c).
+  const [pendingImage, setPendingImage] = useState<PendingImage>(null);
   // Al crear viene marcada: casi toda ficha se vende. Desmarcada, solo va dentro de otras.
   const [seVende, setSeVende] = useState(initialValues?.se_vende ?? true);
   const [precioVenta, setPrecioVenta] = useState(
@@ -245,7 +252,7 @@ export function TechnicalSheetForm({
         ficha_hija_id: linea.id,
         cantidad: linea.cantidad,
       })),
-    });
+    }, pendingImage);
   }
 
   return (
@@ -435,6 +442,20 @@ export function TechnicalSheetForm({
             </Table.Body>
           </Table.Root>
         )}
+
+        <ImageField
+          texts={{
+            label: "Imagen",
+            typeError: "La imagen debe ser PNG, JPG o WebP",
+            sizeError: "La imagen no puede pesar más de 5 MB",
+            remove: "Quitar imagen",
+            removedNote: "La imagen se quitará al guardar.",
+            previewAlt: "Vista previa de la imagen",
+            cropTitle: "Recortar imagen",
+          }}
+          current={currentImage}
+          onChange={setPendingImage}
+        />
 
         <Text fontWeight="medium">
           Costo de la ficha: {formatCop(String(costoTotal))}

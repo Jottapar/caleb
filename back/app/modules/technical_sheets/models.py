@@ -19,6 +19,9 @@ class TechnicalSheet(AuditMixin, table=True):
     impuesto_id: int = Field(foreign_key="impuestos.id")
     # Falso: no va en un recibo, solo como hija de otra ficha. Una padre siempre se vende (7g)
     se_vende: bool = Field(default=True)
+    # Ruta de la imagen dentro del bucket de R2 del entorno ('' si no tiene). La imagen no se
+    # guarda aqui (historia 7c).
+    imagen_ruta: str = Field(max_length=200, default="")
     activo: bool = Field(default=True)
 
 

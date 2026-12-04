@@ -70,6 +70,9 @@ class TechnicalSheetRead(SQLModel):
     impuesto_id: int
     se_vende: bool
     activo: bool
+    # La ruta de la imagen ('' si no tiene). Cambia con cada imagen nueva: el front la usa como
+    # version en la URL de la miniatura.
+    imagen_ruta: str
     costo: Decimal  # calculado: suma de (costo x cantidad) de insumos, servicios y fichas hijas
     insumos: list[SheetItemLineRead]
     servicios: list[SheetServiceLineRead]

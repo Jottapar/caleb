@@ -1,11 +1,12 @@
 import { Dialog } from "@chakra-ui/react";
 
+import type { PendingImage } from "../../../shared/components/ui/ImageField";
 import type { Supply, TechnicalSheetCreate } from "../types";
 import { TechnicalSheetForm } from "./TechnicalSheetForm";
 
 type Props = {
   supplies: Supply[]; // solo productos activos marcados como insumo
-  onSubmit: (data: TechnicalSheetCreate) => void;
+  onSubmit: (data: TechnicalSheetCreate, imagen: PendingImage) => void;
   onClose: () => void;
   isSubmitting: boolean;
   errorMessage: string | null;

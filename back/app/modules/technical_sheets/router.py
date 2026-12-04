@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, UploadFile, status
 
 from app.core.database import SessionDep
+from app.core.images import PESO_MAXIMO
 from app.core.security import auth
+from app.core.storage import StorageDep
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.technical_sheets import service
 from app.modules.technical_sheets.schemas import (
@@ -50,5 +52,35 @@ def set_technical_sheet_active(
 
 
 @router.delete("/{sheet_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_technical_sheet(sheet_id: int, session: SessionDep, empresa_id: CurrentCompanyId):
-    service.delete_technical_sheet(session, sheet_id, empresa_id)
+def delete_technical_sheet(
+    sheet_id: int, session: SessionDep, storage: StorageDep, empresa_id: CurrentCompanyId
+):
+    service.delete_technical_sheet(session, storage, sheet_id, empresa_id)
+
+
+@router.put("/{sheet_id}/image", status_code=status.HTTP_204_NO_CONTENT)
+def upload_sheet_image(
+    sheet_id: int,
+    file: UploadFile,
+    session: SessionDep,
+    storage: StorageDep,
+    empresa_id: CurrentCompanyId,
+):
+    # Se lee con tope (el maximo + 1 byte), como el logo: nunca se carga en memoria mas que eso.
+    contenido = file.file.read(PESO_MAXIMO + 1)
+    service.save_image(session, storage, sheet_id, empresa_id, contenido, file.content_type)
+
+
+@router.get("/{sheet_id}/image")
+def get_sheet_image(
+    sheet_id: int, session: SessionDep, storage: StorageDep, empresa_id: CurrentCompanyId
+):
+    contenido, media_type = service.read_image(session, storage, sheet_id, empresa_id)
+    return Response(content=contenido, media_type=media_type)
+
+
+@router.delete("/{sheet_id}/image", status_code=status.HTTP_204_NO_CONTENT)
+def remove_sheet_image(
+    sheet_id: int, session: SessionDep, storage: StorageDep, empresa_id: CurrentCompanyId
+):
+    service.remove_image(session, storage, sheet_id, empresa_id)

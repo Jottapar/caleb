@@ -6,8 +6,17 @@ from sqlmodel import Session, select
 
 from app.core.codes import next_code
 from app.core.errors import BusinessError, NotFoundError
+from app.core.images import (
+    company_folder,
+    delete_unused_file,
+    read_record_image,
+    remove_record_image,
+    save_record_image,
+)
 from app.core.logger import logger
+from app.core.storage import Storage
 from app.core.units import convert, same_family
+from app.modules.companies.models import Company
 from app.modules.items import service as items_service
 from app.modules.items.models import Item
 from app.modules.receipts.models import ReceiptSheetLine
@@ -456,7 +465,9 @@ def set_active(
     return _to_read(session, sheet)
 
 
-def delete_technical_sheet(session: Session, sheet_id: int, empresa_id: int) -> None:
+def delete_technical_sheet(
+    session: Session, storage: Storage, sheet_id: int, empresa_id: int
+) -> None:
     sheet = get_by_id(session, sheet_id, empresa_id)
     # Una ficha que aparece en cualquier recibo (aunque este anulado) tiene historia: no se borra.
     en_recibo = session.exec(
@@ -474,6 +485,39 @@ def delete_technical_sheet(session: Session, sheet_id: int, empresa_id: int) -> 
 
     # Las lineas dependen de la ficha por llave foranea: se borran primero, en el mismo commit.
     _delete_lines(session, sheet.id)
+    ruta_imagen = sheet.imagen_ruta
     session.delete(sheet)
     session.commit()
+    # La ficha se borra de verdad (hasta la 7d): su imagen quedaria huerfana en el bucket
+    if ruta_imagen:
+        delete_unused_file(storage, ruta_imagen)
     logger.info(f"Ficha tecnica eliminada | id={sheet_id}")
+
+
+def save_image(
+    session: Session,
+    storage: Storage,
+    sheet_id: int,
+    empresa_id: int,
+    contenido: bytes,
+    content_type: str,
+) -> None:
+    """Guarda la imagen de la ficha en la carpeta `fichas/` de su empresa (ver core/images)."""
+    sheet = get_by_id(session, sheet_id, empresa_id)
+    empresa = session.get(Company, empresa_id)
+    carpeta = f"{company_folder(empresa.nombre, empresa_id)}/fichas"
+    save_record_image(session, storage, sheet, carpeta, contenido, content_type)
+
+
+def read_image(
+    session: Session, storage: Storage, sheet_id: int, empresa_id: int
+) -> tuple[bytes, str]:
+    """La imagen de la ficha: sus bytes y su tipo (`image/png`...). 404 si no tiene."""
+    sheet = get_by_id(session, sheet_id, empresa_id)
+    return read_record_image(storage, sheet.imagen_ruta)
+
+
+def remove_image(session: Session, storage: Storage, sheet_id: int, empresa_id: int) -> None:
+    """Quita la imagen de la ficha y borra el archivo. Sin imagen, no hace nada."""
+    sheet = get_by_id(session, sheet_id, empresa_id)
+    remove_record_image(session, storage, sheet)

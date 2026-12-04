@@ -19,6 +19,7 @@ import { normalizeText } from "../../../shared/lib/normalizeText";
 import {
   CreateTechnicalSheetDialog,
   EditTechnicalSheetDrawer,
+  SheetImageSaveError,
   type TechnicalSheet,
   type TechnicalSheetCreate,
   useCreateTechnicalSheet,
@@ -31,6 +32,7 @@ import { AddStockCartDialog } from "../components/AddStockCartDialog";
 import { ItemFilters, type UseFilter } from "../components/ItemFilters";
 import { ItemForm } from "../components/ItemForm";
 import { ItemTable } from "../components/ItemTable";
+import { ProductImage } from "../components/ProductImage";
 import { ProductLabelsDialog, type LabelData } from "../components/ProductLabelsDialog";
 import { RestoreItemsDialog } from "../components/RestoreItemsDialog";
 import { useAddStockBulk } from "../hooks/useAddStockBulk";
@@ -245,8 +247,23 @@ export function ItemsPage({ kind = "products" }: Props) {
     setCreatingSheet(true);
   }
 
-  function handleCreateSheet(data: TechnicalSheetCreate) {
-    createSheet.mutate(data, { onSuccess: () => setCreatingSheet(false) });
+  function handleCreateSheet(data: TechnicalSheetCreate, imagen: PendingImage) {
+    createSheet.mutate(
+      { data, imagen },
+      {
+        onSuccess: () => setCreatingSheet(false),
+        // La ficha ya quedó creada: la ventana se cierra para que guardar otra vez no la repita,
+        // y el aviso queda arriba de la tabla. La imagen se puede subir desde Editar.
+        onError: (error) => {
+          if (error instanceof SheetImageSaveError) {
+            setCreatingSheet(false);
+            setImageWarning(
+              `La ficha se guardó, pero la imagen no: ${backendMessage(error.original) ?? "no se pudo guardar"}`,
+            );
+          }
+        },
+      },
+    );
   }
 
   function handleOpenEditSheet(sheet: TechnicalSheet) {
@@ -254,12 +271,12 @@ export function ItemsPage({ kind = "products" }: Props) {
     setEditingSheet(sheet);
   }
 
-  function handleUpdateSheet(data: TechnicalSheetCreate) {
+  function handleUpdateSheet(data: TechnicalSheetCreate, imagen: PendingImage) {
     if (!editingSheet) {
       return;
     }
     updateSheet.mutate(
-      { id: editingSheet.id, data },
+      { id: editingSheet.id, data, imagen },
       { onSuccess: () => setEditingSheet(null) },
     );
   }
@@ -682,13 +699,24 @@ export function ItemsPage({ kind = "products" }: Props) {
           sheet={editingSheet}
           supplies={supplies}
           onSubmit={handleUpdateSheet}
+          currentImage={
+            editingSheet.imagen_ruta ? (
+              <ProductImage
+                path={`/technical-sheets/${editingSheet.id}/image`}
+                version={editingSheet.imagen_ruta}
+                nombre={editingSheet.nombre}
+                maxH="32"
+              />
+            ) : null
+          }
           onClose={() => setEditingSheet(null)}
           isSubmitting={updateSheet.isPending}
-          errorMessage={getErrorMessage(
-            updateSheet.isError,
-            updateSheet.error,
-            ERROR_GENERICO_EDITAR_FICHA,
-          )}
+          errorMessage={
+            // Los datos ya se guardaron: el drawer queda abierto para reintentar la imagen.
+            updateSheet.error instanceof SheetImageSaveError
+              ? `La ficha se guardó, pero la imagen no: ${backendMessage(updateSheet.error.original) ?? "no se pudo guardar"}`
+              : getErrorMessage(updateSheet.isError, updateSheet.error, ERROR_GENERICO_EDITAR_FICHA)
+          }
         />
       )}
 

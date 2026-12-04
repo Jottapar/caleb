@@ -1,6 +1,6 @@
 export { CreateTechnicalSheetDialog } from "./components/CreateTechnicalSheetDialog";
 export { EditTechnicalSheetDrawer } from "./components/EditTechnicalSheetDrawer";
-export { useCreateTechnicalSheet } from "./hooks/useCreateTechnicalSheet";
+export { SheetImageSaveError, useCreateTechnicalSheet } from "./hooks/useCreateTechnicalSheet";
 export { useTechnicalSheets } from "./hooks/useTechnicalSheets";
 export type { Supply, TechnicalSheet, TechnicalSheetCreate } from "./types";
 export { useUpdateTechnicalSheet } from "./hooks/useUpdateTechnicalSheet";

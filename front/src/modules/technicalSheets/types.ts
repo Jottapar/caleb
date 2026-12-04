@@ -8,6 +8,8 @@ export type TechnicalSheet = {
   // Falso: no se ofrece en el recibo, solo va dentro de otras fichas (historia 7g)
   se_vende: boolean;
   activo: boolean;
+  // La ruta de la imagen ('' si no tiene). Cambia con cada imagen nueva: es la version de la miniatura.
+  imagen_ruta: string;
   costo: string; // calculado por el backend con los costos actuales, no se guarda
   insumos: SheetItemLine[];
   servicios: SheetServiceLine[];
