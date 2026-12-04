@@ -9,9 +9,9 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react";
-import { isAxiosError } from "axios";
 import { useState } from "react";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
 import { useCreateService } from "../hooks/useCreateService";
 import { useServices } from "../hooks/useServices";
@@ -42,10 +42,7 @@ export function AddServiceDialog({ onAdd, onClose }: Props) {
 
   const errorMessage = !createService.isError
     ? null
-    : isAxiosError(createService.error) &&
-        createService.error.response?.data?.message
-      ? createService.error.response.data.message
-      : ERROR_GENERICO;
+    : (backendMessage(createService.error) ?? ERROR_GENERICO);
 
   function handleAddExisting() {
     if (selected && cantidadValida) {

@@ -1,8 +1,8 @@
 import { Button, Card, Field, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
-import { isAxiosError } from "axios";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useLogin } from "../hooks/useLogin";
 
 const ERROR_GENERICO = "No se pudo iniciar sesión. Intenta de nuevo.";
@@ -23,11 +23,7 @@ export function LoginPage() {
     );
   }
 
-  const errorMessage = login.isError
-    ? isAxiosError(login.error) && login.error.response?.data?.message
-      ? login.error.response.data.message
-      : ERROR_GENERICO
-    : null;
+  const errorMessage = login.isError ? (backendMessage(login.error) ?? ERROR_GENERICO) : null;
 
   return (
     <Flex minH="100dvh" bg="bg.muted" align="center" justify="center" p="4">

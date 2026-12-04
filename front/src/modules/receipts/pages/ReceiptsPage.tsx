@@ -8,9 +8,9 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react";
-import { isAxiosError } from "axios";
 import { useState } from "react";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { useItems } from "../../items/hooks/useItems";
 import { useTechnicalSheets } from "../../technicalSheets";
@@ -34,9 +34,7 @@ function getErrorMessage(isError: boolean, error: unknown) {
   if (!isError) {
     return null;
   }
-  return isAxiosError(error) && error.response?.data?.message
-    ? error.response.data.message
-    : ERROR_GENERICO_CREAR;
+  return backendMessage(error) ?? ERROR_GENERICO_CREAR;
 }
 
 type ReceiptFilterValues = {

@@ -1,6 +1,7 @@
 import { Dialog } from "@chakra-ui/react";
 import { isAxiosError } from "axios";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useCreateUser } from "../hooks/useCreateUser";
 import type { User } from "../types";
 import { UserForm } from "./UserForm";
@@ -20,10 +21,10 @@ export function CreateUserDialog({ onCreated, onClose }: Props) {
   // El backend responde los errores en español: se muestra tal cual. Un 409 es "el correo ya
   // existe" y va junto al campo del correo; cualquier otro error va debajo del formulario.
   const error = createUser.error;
-  const backendMessage = isAxiosError(error) ? (error.response?.data?.message ?? null) : null;
+  const mensaje = backendMessage(error);
   const isEmailTaken = isAxiosError(error) && error.response?.status === 409;
-  const emailError = isEmailTaken ? backendMessage : null;
-  const errorMessage = !createUser.isError || isEmailTaken ? null : (backendMessage ?? ERROR_GENERICO);
+  const emailError = isEmailTaken ? mensaje : null;
+  const errorMessage = !createUser.isError || isEmailTaken ? null : (mensaje ?? ERROR_GENERICO);
 
   return (
     <Dialog.Root open onOpenChange={(details) => !details.open && onClose()}>

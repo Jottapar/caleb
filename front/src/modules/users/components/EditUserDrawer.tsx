@@ -2,6 +2,7 @@ import { Button, Dialog, Drawer, HStack, Text } from "@chakra-ui/react";
 import { isAxiosError } from "axios";
 import { useState } from "react";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useCurrentUser } from "../../auth/hooks/useCurrentUser";
 import { useDeleteUser } from "../hooks/useDeleteUser";
 import { useUpdateUser } from "../hooks/useUpdateUser";
@@ -42,30 +43,26 @@ export function EditUserDrawer({ user, onSaved, onDeleted, onPasswordReset, onCl
   // existe" y va junto al campo del correo; cualquier otro error (por ejemplo, "la empresa debe
   // tener al menos un Admin activo") va debajo del formulario.
   const error = updateUser.error;
-  const backendMessage = isAxiosError(error)
-    ? (error.response?.data?.message ?? null)
-    : null;
+  const mensaje = backendMessage(error);
   const isEmailTaken = isAxiosError(error) && error.response?.status === 409;
-  const emailError = isEmailTaken ? backendMessage : null;
+  const emailError = isEmailTaken ? mensaje : null;
   const errorMessage =
     !updateUser.isError || isEmailTaken
       ? null
-      : (backendMessage ?? ERROR_GENERICO);
+      : (mensaje ?? ERROR_GENERICO);
 
   // El error de activar o desactivar (por ejemplo, "la empresa debe tener al menos un Admin
   // activo") se muestra en la confirmación, que sigue abierta.
   const toggleError = toggleActive.error;
   const toggleMessage = !toggleActive.isError
     ? null
-    : ((isAxiosError(toggleError) ? toggleError.response?.data?.message : null) ??
-      ERROR_GENERICO_ESTADO);
+    : (backendMessage(toggleError) ?? ERROR_GENERICO_ESTADO);
 
   // El error de eliminar (por ejemplo, "tiene historial") se muestra en la confirmación.
   const deleteError = deleteUser.error;
   const deleteMessage = !deleteUser.isError
     ? null
-    : ((isAxiosError(deleteError) ? deleteError.response?.data?.message : null) ??
-      ERROR_GENERICO_ELIMINAR);
+    : (backendMessage(deleteError) ?? ERROR_GENERICO_ELIMINAR);
 
   return (
     <Drawer.Root

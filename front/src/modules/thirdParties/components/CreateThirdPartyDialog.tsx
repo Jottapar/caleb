@@ -1,6 +1,6 @@
 import { Dialog } from "@chakra-ui/react";
-import { isAxiosError } from "axios";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useBanks } from "../hooks/useBanks";
 import { useCreateThirdParty } from "../hooks/useCreateThirdParty";
 import type { ThirdParty, ThirdPartyType } from "../types";
@@ -30,10 +30,7 @@ export function CreateThirdPartyDialog({
 
   const errorMessage = !createThirdParty.isError
     ? null
-    : isAxiosError(createThirdParty.error) &&
-        createThirdParty.error.response?.data?.message
-      ? createThirdParty.error.response.data.message
-      : ERROR_GENERICO;
+    : (backendMessage(createThirdParty.error) ?? ERROR_GENERICO);
 
   return (
     <Dialog.Root open onOpenChange={(details) => !details.open && onClose()}>

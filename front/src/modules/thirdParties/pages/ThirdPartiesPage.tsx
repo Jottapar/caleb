@@ -1,7 +1,7 @@
 import { Button, Center, Dialog, Drawer, Heading, HStack, Spinner, Stack, Text } from "@chakra-ui/react";
-import { isAxiosError } from "axios";
 import { useState } from "react";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { normalizeText } from "../../../shared/lib/normalizeText";
 import { CreateThirdPartyDialog } from "../components/CreateThirdPartyDialog";
@@ -70,9 +70,7 @@ function getErrorMessage(isError: boolean, error: unknown, errorGenerico = ERROR
   if (!isError) {
     return null;
   }
-  return isAxiosError(error) && error.response?.data?.message
-    ? error.response.data.message
-    : errorGenerico;
+  return backendMessage(error) ?? errorGenerico;
 }
 
 function filterByName(thirdParties: ThirdParty[], name: string) {
