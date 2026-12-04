@@ -1,6 +1,6 @@
 import { Button, Center, Dialog, Spinner, Table, Text } from "@chakra-ui/react";
-import { isAxiosError } from "axios";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { formatStock } from "../../../shared/lib/formatters";
 import { unitSymbol } from "../../../shared/lib/units";
 import { useDeletedItems } from "../hooks/useDeletedItems";
@@ -35,10 +35,9 @@ export function RestoreItemsDialog({ kind, onClose }: Props) {
   const isEmpty = items.length === 0 && sheets.length === 0;
   // Si restaurar una ficha se rechaza (su receta se rompió mientras estuvo eliminada), el backend
   // dice qué arreglar.
-  const restoreSheetError =
-    restoreSheet.isError && isAxiosError(restoreSheet.error)
-      ? (restoreSheet.error.response?.data?.message ?? "No se pudo restaurar. Intenta de nuevo.")
-      : null;
+  const restoreSheetError = restoreSheet.isError
+    ? (backendMessage(restoreSheet.error) ?? "No se pudo restaurar. Intenta de nuevo.")
+    : null;
 
   return (
     <Dialog.Root open size="lg" onOpenChange={(details) => !details.open && onClose()}>

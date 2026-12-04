@@ -9,11 +9,11 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react";
-import { isAxiosError } from "axios";
 import { useState } from "react";
 
 import type { PendingImage } from "../../../shared/components/ui/ImageField";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { formatStock } from "../../../shared/lib/formatters";
 import { normalizeText } from "../../../shared/lib/normalizeText";
 import {
@@ -58,11 +58,6 @@ const ERROR_GENERICO_EDITAR_FICHA =
 const ERROR_GENERICO_FICHA =
   "No se pudo crear la ficha técnica. Intenta de nuevo.";
 
-// El mensaje en espanol que el backend manda en un error de negocio, si lo hay.
-function backendMessage(error: unknown): string | null {
-  return isAxiosError(error) ? (error.response?.data?.message ?? null) : null;
-}
-
 function getErrorMessage(
   isError: boolean,
   error: unknown,
@@ -71,9 +66,7 @@ function getErrorMessage(
   if (!isError) {
     return null;
   }
-  return isAxiosError(error) && error.response?.data?.message
-    ? error.response.data.message
-    : errorGenerico;
+  return backendMessage(error) ?? errorGenerico;
 }
 
 type View = "activos" | "inactivos";

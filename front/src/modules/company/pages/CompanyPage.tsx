@@ -1,17 +1,12 @@
 import { Heading, Stack, Text } from "@chakra-ui/react";
-import { isAxiosError } from "axios";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useCurrentUser } from "../../auth";
 import { CompanyForm } from "../components/CompanyForm";
 import { useCompany } from "../hooks/useCompany";
 import { LogoSaveError, useUpdateCompany } from "../hooks/useUpdateCompany";
 
 const ERROR_GENERICO = "No se pudieron guardar los datos. Intenta de nuevo.";
-
-// El mensaje en espanol que el backend manda en un error de negocio, si lo hay.
-function backendMessage(error: unknown): string | null {
-  return isAxiosError(error) ? (error.response?.data?.message ?? null) : null;
-}
 
 export function CompanyPage() {
   const company = useCompany();
