@@ -2174,3 +2174,86 @@ it("eliminar una ficha que otra lleva muestra el mensaje del backend y deja el d
   expect(await within(dialog).findByText(mensaje)).toBeInTheDocument();
   expect(screen.getByRole("alertdialog")).toBeInTheDocument();
 });
+
+// --- Activar una ficha solo si su receta esta activa (historia 7i) ---
+
+const MENSAJE_RECETA_INACTIVA =
+  "No se puede activar Hamburguesa porque lleva insumos o fichas inactivas: Salsa de la casa";
+
+// La hamburguesa esta inactiva. El primer intento de activarla falla; los siguientes funcionan.
+function mockHamburguesaInactiva() {
+  let ficha = { ...HAMBURGUESA, activo: false };
+  let intentos = 0;
+  mockItems([]);
+  server.use(
+    http.get(SHEETS_URL, () => HttpResponse.json([ficha])),
+    http.patch(`${SHEETS_URL}/:id`, async ({ request }) => {
+      intentos += 1;
+      if (intentos === 1) {
+        return HttpResponse.json(
+          { error: "business_error", message: MENSAJE_RECETA_INACTIVA },
+          { status: 422 },
+        );
+      }
+      ficha = { ...ficha, ...((await request.json()) as Record<string, unknown>) };
+      return HttpResponse.json(ficha);
+    }),
+  );
+}
+
+it("activar una ficha con la receta inactiva muestra el mensaje arriba de la tabla y la deja en Inactivos", async () => {
+  mockHamburguesaInactiva();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Inactivos" }));
+  await user.click(await screen.findByRole("button", { name: "Activar" }));
+
+  expect(await screen.findByText(MENSAJE_RECETA_INACTIVA)).toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.getByText("Hamburguesa")).toBeInTheDocument();
+});
+
+it("el aviso de activar se reemplaza al volver a intentarlo", async () => {
+  // Los dos intentos fallan, con mensajes distintos: el segundo reemplaza al primero
+  const segundoMensaje =
+    "No se puede activar Hamburguesa porque lleva insumos o fichas inactivas: Gel";
+  let intentos = 0;
+  mockItems([]);
+  server.use(
+    http.get(SHEETS_URL, () => HttpResponse.json([{ ...HAMBURGUESA, activo: false }])),
+    http.patch(`${SHEETS_URL}/:id`, () => {
+      intentos += 1;
+      return HttpResponse.json(
+        {
+          error: "business_error",
+          message: intentos === 1 ? MENSAJE_RECETA_INACTIVA : segundoMensaje,
+        },
+        { status: 422 },
+      );
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Inactivos" }));
+  await user.click(await screen.findByRole("button", { name: "Activar" }));
+  await screen.findByText(MENSAJE_RECETA_INACTIVA);
+  await user.click(screen.getByRole("button", { name: "Activar" }));
+
+  expect(await screen.findByText(segundoMensaje)).toBeInTheDocument();
+  expect(screen.queryByText(MENSAJE_RECETA_INACTIVA)).not.toBeInTheDocument();
+});
+
+it("el aviso de activar se borra al cambiar a Activos", async () => {
+  mockHamburguesaInactiva();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Inactivos" }));
+  await user.click(await screen.findByRole("button", { name: "Activar" }));
+  await screen.findByText(MENSAJE_RECETA_INACTIVA);
+  await user.click(screen.getByRole("button", { name: "Activos" }));
+
+  expect(screen.queryByText(MENSAJE_RECETA_INACTIVA)).not.toBeInTheDocument();
+});

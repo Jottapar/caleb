@@ -1305,3 +1305,102 @@ def test_a_parent_from_another_company_does_not_block_nor_show_up(logged_in_clie
 
     assert response.status_code == 200
     assert response.json()["activo"] is False
+
+
+# ---------- Activar una ficha solo si su receta esta activa (historia 7i) ----------
+
+
+def _activar_ficha(logged_in_client, sheet_id):
+    return logged_in_client.patch(
+        f"{URL}/{sheet_id}", json={"activo": True}, headers=_csrf_headers(logged_in_client)
+    )
+
+
+def test_cannot_activate_a_sheet_with_an_inactive_child(logged_in_client, session):
+    salsa = _salsa(logged_in_client, session)
+    hamburguesa = _padre(logged_in_client, session, "Hamburguesa", salsa, activa=False)
+    _desactivar_ficha(logged_in_client, salsa["id"])
+
+    response = _activar_ficha(logged_in_client, hamburguesa["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "No se puede activar Hamburguesa porque lleva insumos o fichas inactivas: Salsa de la casa"
+    )
+    assert _ficha(logged_in_client, hamburguesa["id"])["activo"] is False
+
+
+def test_activate_error_names_inactive_supplies_and_children_in_order(logged_in_client, session):
+    gel = _insumo(session, "Gel", 1000)
+    salsa = _salsa(logged_in_client, session)
+    corte = _post(
+        logged_in_client,
+        session,
+        nombre="Corte de pelo",
+        insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}],
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "1"}],
+    ).json()
+    _desactivar_ficha(logged_in_client, corte["id"])
+    _desactivar_ficha(logged_in_client, salsa["id"])
+    _desactivar_item(logged_in_client, gel.id)
+
+    response = _activar_ficha(logged_in_client, corte["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "No se puede activar Corte de pelo porque lleva insumos o fichas inactivas: "
+        "Gel, Salsa de la casa"
+    )
+
+
+def test_can_activate_a_sheet_whose_supplies_and_children_are_active(logged_in_client, session):
+    gel = _insumo(session, "Gel", 1000)
+    salsa = _salsa(logged_in_client, session)
+    corte = _post(
+        logged_in_client,
+        session,
+        nombre="Corte de pelo",
+        insumos=[{"item_id": gel.id, "cantidad": "1", "unidad": "und"}],
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "1"}],
+    ).json()
+    _desactivar_ficha(logged_in_client, corte["id"])
+
+    response = _activar_ficha(logged_in_client, corte["id"])
+
+    assert response.status_code == 200
+    assert response.json()["activo"] is True
+
+
+def test_create_or_edit_a_sheet_with_an_inactive_supply_is_rejected(logged_in_client, session):
+    gel = _insumo(session, "Gel", 1000)
+    corte = _servicio(session)
+    existente = _post(logged_in_client, session, servicios=[{"servicio_id": corte.id}]).json()
+    _desactivar_item(logged_in_client, gel.id)
+    con_gel = [{"item_id": gel.id, "cantidad": "1", "unidad": "und"}]
+
+    creada = _post(logged_in_client, session, nombre="Corte nuevo", insumos=con_gel)
+    editada = _put(logged_in_client, session, existente["id"], insumos=con_gel)
+
+    for response in (creada, editada):
+        assert response.status_code == 422
+        assert response.json()["message"] == "Gel esta inactivo: no puede ir en una ficha tecnica"
+
+
+def test_activate_error_orders_names_like_the_other_messages(logged_in_client, session):
+    # Postgres ordena sin distinguir mayusculas: «aceite» va antes que «Salsa de la casa»
+    aceite = _insumo(session, "aceite", 1000)
+    salsa = _salsa(logged_in_client, session)
+    corte = _post(
+        logged_in_client,
+        session,
+        nombre="Corte con aceite",
+        insumos=[{"item_id": aceite.id, "cantidad": "1", "unidad": "und"}],
+        fichas=[{"ficha_hija_id": salsa["id"], "cantidad": "1"}],
+    ).json()
+    _desactivar_ficha(logged_in_client, corte["id"])
+    _desactivar_ficha(logged_in_client, salsa["id"])
+    _desactivar_item(logged_in_client, aceite.id)
+
+    response = _activar_ficha(logged_in_client, corte["id"])
+
+    assert response.json()["message"].endswith("inactivas: aceite, Salsa de la casa")

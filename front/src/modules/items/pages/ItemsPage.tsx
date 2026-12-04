@@ -48,6 +48,7 @@ import type {
 
 const ERROR_GENERICO_DESACTIVAR =
   "No se pudo desactivar. Intenta de nuevo.";
+const ERROR_GENERICO_ACTIVAR = "No se pudo activar. Intenta de nuevo.";
 const ERROR_GENERICO_AGREGAR =
   "No se pudo actualizar las existencias. Intenta de nuevo.";
 const ERROR_GENERICO_EDITAR_FICHA =
@@ -217,6 +218,13 @@ export function ItemsPage({ kind = "products" }: Props) {
           updateItem.error,
           ERROR_GENERICO_DESACTIVAR,
         );
+  // Activar no tiene diálogo: si falla, el aviso va arriba de la tabla. Activar y desactivar usan
+  // la misma petición, así que solo se muestra cuando lo que falló fue activar (activo: true);
+  // el error de desactivar se ve en su diálogo. Al volver a intentar, el aviso se borra solo.
+  const activateErrorMessage =
+    setSheetActive.variables?.activo === true
+      ? getErrorMessage(setSheetActive.isError, setSheetActive.error, ERROR_GENERICO_ACTIVAR)
+      : null;
   const deletingName = deletingItem?.nombre ?? deletingSheet?.nombre ?? "";
   const activeDelete = deletingSheet ? deleteSheet : deleteItem;
   const deleteErrorMessage = getErrorMessage(
@@ -280,6 +288,8 @@ export function ItemsPage({ kind = "products" }: Props) {
   function handleViewChange(newView: View) {
     setView(newView);
     setPage(1);
+    // El aviso de un intento fallido de activar es de la vista Inactivos: no se arrastra a otra
+    setSheetActive.reset();
   }
 
   // Activar es reversible y no pierde nada: cambia directo. Desactivar pide confirmación.
@@ -432,6 +442,8 @@ export function ItemsPage({ kind = "products" }: Props) {
       )}
 
       {imageWarning && <Text color="fg.error">{imageWarning}</Text>}
+
+      {activateErrorMessage && <Text color="fg.error">{activateErrorMessage}</Text>}
 
       {hasData && rows.length === 0 && (
         <Text color="fg.muted">No tienes {noun}s registrados todavía.</Text>

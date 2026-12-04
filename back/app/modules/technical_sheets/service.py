@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from sqlalchemy import union_all
 from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import Session, select
 
@@ -60,6 +61,9 @@ def _validate_supplies(
             raise BusinessError(f"Insumo invalido: {linea.item_id}")
         if not item.es_insumo:
             raise BusinessError(f"{item.nombre} no esta marcado como insumo")
+        # Una ficha no nace ni se edita con un insumo apagado (historia 7i), aunque ya lo llevara
+        if not item.activo:
+            raise BusinessError(f"{item.nombre} esta inactivo: no puede ir en una ficha tecnica")
         if not same_family(linea.unidad, item.unidad):
             raise BusinessError(
                 f"La unidad «{linea.unidad}» no sirve para {item.nombre}, que está en {item.unidad}"
@@ -117,6 +121,33 @@ def _names_of_parents(session: Session, sheet: TechnicalSheet, solo_activas: boo
     if solo_activas:
         consulta = consulta.where(TechnicalSheet.activo)
     return list(session.exec(consulta).all())
+
+
+def _inactive_recipe_names(session: Session, sheet: TechnicalSheet) -> list[str]:
+    """Los nombres (ordenados) de los insumos y las fichas hijas inactivos que lleva esta ficha.
+    Con alguno inactivo la ficha no se puede activar: se venderia con la receta apagada."""
+    insumos = (
+        select(Item.nombre.label("nombre"))
+        .join(TechnicalSheetItemLine, TechnicalSheetItemLine.item_id == Item.id)
+        .where(
+            TechnicalSheetItemLine.ficha_tecnica_id == sheet.id,
+            Item.empresa_id == sheet.empresa_id,
+            Item.activo.is_(False),
+        )
+    )
+    hijas = (
+        select(TechnicalSheet.nombre.label("nombre"))
+        .join(TechnicalSheetChildLine, TechnicalSheetChildLine.ficha_hija_id == TechnicalSheet.id)
+        .where(
+            TechnicalSheetChildLine.ficha_tecnica_id == sheet.id,
+            TechnicalSheet.empresa_id == sheet.empresa_id,
+            TechnicalSheet.activo.is_(False),
+        )
+    )
+    # Una sola consulta con las dos listas juntas (UNION ALL), ordenada por Postgres como los
+    # demas mensajes: sin distinguir mayusculas, «aceite» antes que «Salsa».
+    juntos = union_all(insumos, hijas).subquery()
+    return list(session.exec(select(juntos.c.nombre).order_by(juntos.c.nombre)).all())
 
 
 def _validate_children(
@@ -405,6 +436,13 @@ def set_active(
         padres = _names_of_parents(session, sheet, solo_activas=True)
         if padres:
             raise BusinessError(in_use_message("desactivar", sheet.nombre, padres, "la"))
+    if activo and not sheet.activo:
+        inactivos = _inactive_recipe_names(session, sheet)
+        if inactivos:
+            raise BusinessError(
+                f"No se puede activar {sheet.nombre} porque lleva insumos o fichas inactivas: "
+                f"{', '.join(inactivos)}"
+            )
     sheet.activo = activo
     session.add(sheet)
     session.commit()
