@@ -1,3 +1,5 @@
+import itertools
+
 import pytest
 from sqlmodel import select
 
@@ -17,12 +19,17 @@ def _csrf_headers(logged_in_client):
     return {"X-CSRF-TOKEN": logged_in_client.cookies.get("csrf_access_token")}
 
 
+_documentos = itertools.count(1001)
+
+
 def _payload(**overrides) -> dict:
-    """Un tercero valido, con todos los campos obligatorios; cada test cambia lo que prueba."""
+    """Un tercero valido, con todos los campos obligatorios; cada test cambia lo que prueba.
+    Cada llamada trae un documento distinto, porque no se repite entre terceros del mismo tipo
+    (historia 2k); el test que prueba el documento lo pone explicito."""
     return {
         "tipo": "cliente",
         "nombre": "Carlos",
-        "documento": "123",
+        "documento": str(next(_documentos)),
         "email": "carlos@example.com",
         "telefono": "3001234567",
         "direccion": "Calle 1 # 2-3",
@@ -69,7 +76,7 @@ def inactive_bank(session) -> Bank:
 
 
 def test_create_third_party_returns_201_and_saved_data(logged_in_client):
-    body = _create(logged_in_client, nombre="Ana Pérez", email="ana@example.com")
+    body = _create(logged_in_client, nombre="Ana Pérez", documento="123", email="ana@example.com")
 
     assert body["tipo"] == "cliente"
     assert body["nombre"] == "Ana Pérez"
