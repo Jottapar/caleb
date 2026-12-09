@@ -105,6 +105,37 @@ export function CreateReceiptDialog({
     }
   }
 
+  // Lo que escribe el lector de código de barras (o el usuario a mano) en «Código».
+  const [codigo, setCodigo] = useState("");
+  // El código del último intento que no encontró nada ("" = no hay aviso que mostrar).
+  const [codigoNoEncontrado, setCodigoNoEncontrado] = useState("");
+
+  // El lector escribe el código y da Enter: se agrega de una vez con cantidad 1, sin pulsar
+  // Agregar, y el campo queda vacío para el siguiente escaneo.
+  function handleAddByCode() {
+    // Exacto, sin los espacios de los extremos: al escribirlo a mano es fácil dejar alguno
+    const buscado = codigo.trim();
+    const item = items.find((producto) => producto.codigo === buscado);
+    const sheet = sheets.find((ficha) => ficha.codigo === buscado);
+    // Primero los productos: si un código escrito a mano coincidiera con el F- de una ficha,
+    // gana el producto (pendiente en «08. Pendientes»).
+    const encontrado = item
+      ? { kind: "item" as const, id: item.id, nombre: item.nombre }
+      : sheet && { kind: "sheet" as const, id: sheet.id, nombre: sheet.nombre };
+    if (encontrado) {
+      // Si ya está en el carrito, su línea suma 1: onAddLine reemplaza la línea, así que se le
+      // pasa la cantidad que tenía más 1. Si no está, entra con 1.
+      const enCarrito = lineas.find(
+        (linea) => linea.kind === encontrado.kind && linea.id === encontrado.id,
+      );
+      const cantidad = enCarrito ? Number(enCarrito.cantidad) + 1 : 1;
+      onAddLine({ ...encontrado, cantidad: String(cantidad) });
+    }
+    // Cada intento reemplaza el aviso del anterior: solo queda si este tampoco encontró nada
+    setCodigoNoEncontrado(encontrado ? "" : buscado);
+    setCodigo("");
+  }
+
   function handleAddLine() {
     if (!selected || !cantidad) {
       return;
@@ -220,6 +251,26 @@ export function CreateReceiptDialog({
                       </Text>
                     </Stack>
                   </Box>
+                )}
+
+                <Field.Root>
+                  <Field.Label>Código</Field.Label>
+                  <Input
+                    value={codigo}
+                    onChange={(event) => setCodigo(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        handleAddByCode();
+                      }
+                    }}
+                  />
+                </Field.Root>
+
+                {codigoNoEncontrado && (
+                  <Text color="fg.muted">
+                    No hay un producto o ficha a la venta con el código{" "}
+                    {codigoNoEncontrado}.
+                  </Text>
                 )}
 
                 {/* Producto o ficha y cantidad en la misma fila, con el botón de agregar al lado */}

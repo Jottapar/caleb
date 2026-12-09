@@ -754,6 +754,160 @@ it("un producto y una ficha con el mismo id no se confunden en el carrito", asyn
   ).toBeInTheDocument();
 });
 
+it("escribir el código de un producto y dar Enter lo agrega al carrito con cantidad 1 y vacía el campo", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText("Producto");
+  // El lector de código de barras escribe el código y da Enter, como un teclado
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+
+  const fila = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr");
+  expect(fila).not.toBeNull();
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "1" })).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Código")).toHaveValue("");
+});
+
+it("el código de una ficha también la agrega al carrito con cantidad 1", async () => {
+  mockBase([http.get(SHEETS_URL, () => HttpResponse.json([FICHA]))]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Corte completo (ficha F-0001)" });
+  await user.type(within(dialog).getByLabelText("Código"), "F-0001{Enter}");
+
+  const fila = within(dialog)
+    .getByRole("cell", { name: "Corte completo" })
+    .closest("tr");
+  expect(fila).not.toBeNull();
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "1" })).toBeInTheDocument();
+});
+
+it("escanear dos veces el mismo producto deja una sola línea con cantidad 2, y así se envía al crear el recibo", async () => {
+  let body: Record<string, unknown> = {};
+  mockBase([
+    http.post(RECEIPTS_URL, async ({ request }) => {
+      body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(RECIBO, { status: 201 });
+    }),
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText("Producto");
+  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+
+  // Una sola fila de Pan, con 2
+  expect(within(dialog).getAllByRole("cell", { name: "Pan" })).toHaveLength(1);
+  const fila = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr");
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "2" })).toBeInTheDocument();
+
+  await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
+  await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(body.lineas).toEqual([{ item_id: 1, cantidad: "2" }]);
+});
+
+it("el código se busca exacto, sin los espacios de los extremos", async () => {
+  // P-00011 empieza igual que P-0001: son productos distintos y no se confunden.
+  const PARECIDO = { ...PRODUCTO, id: 2, codigo: "P-00011", nombre: "Pan grande" };
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ITEMS_URL, () => HttpResponse.json([PARECIDO, PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Pan grande" });
+  await user.type(within(dialog).getByLabelText("Código"), "  P-0001  {Enter}");
+
+  expect(within(dialog).getByRole("cell", { name: "Pan" })).toBeInTheDocument();
+  expect(within(dialog).queryByRole("cell", { name: "Pan grande" })).not.toBeInTheDocument();
+});
+
+it("un código que no existe avisa con el código escrito y no agrega nada", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText("Producto");
+  await user.type(within(dialog).getByLabelText("Código"), "X-999{Enter}");
+
+  expect(
+    within(dialog).getByText("No hay un producto o ficha a la venta con el código X-999."),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
+});
+
+it("el código de un producto inactivo, de uno que no se vende o de una ficha que no se vende avisa y no agrega nada", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ITEMS_URL, () =>
+      HttpResponse.json([
+        PRODUCTO,
+        { ...PRODUCTO, id: 2, codigo: "P-0002", nombre: "Pan viejo", activo: false },
+        { ...PRODUCTO, id: 3, codigo: "P-0003", nombre: "Gel", se_vende: false, es_insumo: true },
+      ]),
+    ),
+    http.get(SHEETS_URL, () =>
+      HttpResponse.json([
+        { ...FICHA, id: 2, codigo: "F-0002", nombre: "Salsa de la casa", se_vende: false },
+      ]),
+    ),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Pan" });
+
+  for (const codigo of ["P-0002", "P-0003", "F-0002"]) {
+    await user.type(within(dialog).getByLabelText("Código"), `${codigo}{Enter}`);
+    expect(
+      within(dialog).getByText(
+        `No hay un producto o ficha a la venta con el código ${codigo}.`,
+      ),
+    ).toBeInTheDocument();
+  }
+  expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
+});
+
+it("el aviso de código no encontrado se borra en el siguiente intento", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText("Producto");
+  await user.type(within(dialog).getByLabelText("Código"), "X-999{Enter}");
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+
+  expect(
+    within(dialog).queryByText(/No hay un producto o ficha a la venta/),
+  ).not.toBeInTheDocument();
+  expect(within(dialog).getByRole("cell", { name: "Pan" })).toBeInTheDocument();
+});
+
 it("debajo del botón dice qué falta para crear el recibo", async () => {
   mockBase();
   const user = userEvent.setup();
