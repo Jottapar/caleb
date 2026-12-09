@@ -29,6 +29,7 @@ export function ItemForm({
 }: Props) {
   const taxes = useTaxes();
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
+  const [codigoFabricante, setCodigoFabricante] = useState(initialValues?.codigo_fabricante ?? "");
   // Al crear llega vacio a proposito: dejar un 1 invita a escribir el costo del frasco como si
   // fuera el de una unidad. Al editar se muestra sin los ceros de sobra ("250.0000" → "250").
   const [contenido, setContenido] = useState(
@@ -59,6 +60,7 @@ export function ItemForm({
         impuesto_id: Number(impuestoSeleccionado),
         se_vende: seVende,
         es_insumo: esInsumo,
+        codigo_fabricante: codigoFabricante,
       }, pendingImage);
       return;
     }
@@ -72,6 +74,7 @@ export function ItemForm({
       impuesto_id: Number(impuestoSeleccionado),
       se_vende: seVende,
       es_insumo: esInsumo,
+      codigo_fabricante: codigoFabricante,
     }, pendingImage);
   }
 
@@ -90,6 +93,21 @@ export function ItemForm({
           <Input value={initialValues.codigo} readOnly />
         </Field.Root>
       )}
+
+      {/* El código de barras que trae el producto (historia 3v), opcional. El lector escribe el
+          código y da Enter: aquí ese Enter no envía el formulario, que todavía está a medio llenar. */}
+      <Field.Root>
+        <Field.Label>Código de barras del fabricante</Field.Label>
+        <Input
+          value={codigoFabricante}
+          // Lo que cabe en la columna; el backend también lo valida
+          maxLength={50}
+          onChange={(event) => setCodigoFabricante(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.preventDefault();
+          }}
+        />
+      </Field.Root>
 
       {/* La unidad no se edita nunca: cambiaría el significado de las existencias y del historial. */}
       <Field.Root disabled={!!initialValues}>

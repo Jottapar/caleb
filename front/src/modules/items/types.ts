@@ -4,6 +4,8 @@ import type { TechnicalSheet } from "../technicalSheets";
 export type Item = {
   id: number;
   codigo: string;
+  // El código de barras del fabricante ('' si no tiene; historia 3v)
+  codigo_fabricante: string;
   nombre: string;
   unidad: string;
   // Cuanto trae el producto, en su unidad (250 ml), y lo que cuesta ese contenido ($19.000)
@@ -31,6 +33,7 @@ export type ItemCreate = {
   cantidad_inicial?: string;
   se_vende?: boolean;
   es_insumo?: boolean;
+  codigo_fabricante?: string;
 };
 
 export type ItemUpdate = {
@@ -42,6 +45,7 @@ export type ItemUpdate = {
   se_vende?: boolean;
   es_insumo?: boolean;
   activo?: boolean;
+  codigo_fabricante?: string;
 };
 
 export type StockCartLine = {

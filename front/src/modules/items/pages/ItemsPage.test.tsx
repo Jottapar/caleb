@@ -125,8 +125,11 @@ it("el formulario de crear producto no tiene campo Código y no envía código",
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
 
-  // El código lo genera siempre Caleb (historia 3t)
-  expect(within(dialog).queryByLabelText(/código/i)).not.toBeInTheDocument();
+  // El código lo genera siempre Caleb (historia 3t): el único campo con «código» es el del
+  // fabricante (historia 3v), así que cualquier otro campo de código hace fallar este test.
+  expect(within(dialog).queryAllByLabelText(/código/i)).toEqual([
+    within(dialog).getByLabelText("Código de barras del fabricante"),
+  ]);
 
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
   await user.type(within(dialog).getByLabelText(/contenido/i), "1");
@@ -213,6 +216,7 @@ it("deja la ventana abierta y muestra el error si crear el producto falla", asyn
 const HARINA = {
   id: 1,
   codigo: "HAR-001",
+  codigo_fabricante: "",
   nombre: "Harina de trigo",
   unidad: "und",
   contenido: "1.0000",
@@ -849,6 +853,79 @@ it("el carrito de Agregar existencias en Productos solo ofrece los productos que
     .map((opcion) => opcion.textContent);
 
   expect(opciones).toEqual(["Pan", "Agua"]);
+});
+
+it("crear producto envía el código del fabricante escaneado, y el Enter del lector no envía el formulario", async () => {
+  let enviado: Record<string, unknown> | null = null;
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.post(ITEMS_URL, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...HARINA, ...enviado }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  // Primero los obligatorios: con ellos vacíos el navegador ya bloquearía el envío por su cuenta
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Gaseosa");
+  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
+  // El lector escribe el código y da Enter, como un teclado (historia 3v)
+  await user.type(
+    within(dialog).getByLabelText("Código de barras del fabricante"),
+    "7702004003508{Enter}",
+  );
+
+  expect(enviado).toBeNull();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(enviado).toMatchObject({ codigo_fabricante: "7702004003508" });
+});
+
+it("el código del fabricante no deja escribir más de 50 caracteres", async () => {
+  mockItems([]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  const campo = within(dialog).getByLabelText("Código de barras del fabricante");
+  await user.type(campo, "7".repeat(51));
+
+  expect(campo).toHaveValue("7".repeat(50));
+});
+
+it("el drawer de editar muestra el código del fabricante y al guardar envía el cambio", async () => {
+  let enviado: Record<string, unknown> = {};
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () =>
+      HttpResponse.json([{ ...HARINA, codigo_fabricante: "7702004003508" }]),
+    ),
+    http.patch(`${ITEMS_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...HARINA, ...enviado });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: /editar/i }));
+  const drawer = await screen.findByRole("dialog");
+  const campo = within(drawer).getByLabelText("Código de barras del fabricante");
+  expect(campo).toHaveValue("7702004003508");
+
+  await user.clear(campo);
+  await user.type(campo, "7702004003515");
+  await user.click(within(drawer).getByRole("button", { name: /guardar/i }));
+
+  await waitFor(() => expect(enviado).toMatchObject({ codigo_fabricante: "7702004003515" }));
 });
 
 it("el drawer de editar muestra el código sin poder cambiarlo, el impuesto y las marcas del producto, y no la cantidad inicial", async () => {

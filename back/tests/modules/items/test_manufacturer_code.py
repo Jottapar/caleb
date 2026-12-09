@@ -1,0 +1,166 @@
+from decimal import Decimal
+
+from sqlmodel import select
+
+from app.modules.companies.models import Company
+from app.modules.items import service as items_service
+from app.modules.taxes.models import Tax
+
+URL = "/api/v1/items"
+
+
+def _csrf_headers(logged_in_client):
+    return {"X-CSRF-TOKEN": logged_in_client.cookies.get("csrf_access_token")}
+
+
+def _sin_impuesto_id(session) -> int:
+    empresa = session.exec(select(Company).where(Company.nombre == "Panadería Luna")).one()
+    return session.exec(
+        select(Tax).where(Tax.nombre == "Sin impuesto", Tax.empresa_id == empresa.id)
+    ).one().id
+
+
+def _create(logged_in_client, session, **extra):
+    body = {"nombre": "Gaseosa", "contenido": "1", "impuesto_id": _sin_impuesto_id(session), **extra}
+    return logged_in_client.post(URL, json=body, headers=_csrf_headers(logged_in_client))
+
+
+def test_create_item_saves_the_manufacturer_code_without_edge_spaces_and_keeps_its_caleb_code(
+    logged_in_client, session
+):
+    response = _create(logged_in_client, session, codigo_fabricante="  7702004003508 ")
+
+    assert response.status_code == 201
+    gaseosa = next(i for i in logged_in_client.get(URL).json() if i["id"] == response.json()["id"])
+    assert gaseosa["codigo_fabricante"] == "7702004003508"
+    assert gaseosa["codigo"] == "P0001"
+
+
+def _update(logged_in_client, item_id: int, **cambios):
+    return logged_in_client.patch(
+        f"{URL}/{item_id}", json=cambios, headers=_csrf_headers(logged_in_client)
+    )
+
+
+def test_create_item_without_manufacturer_code_saves_it_empty(logged_in_client, session):
+    response = _create(logged_in_client, session)
+
+    assert response.status_code == 201
+    assert response.json()["codigo_fabricante"] == ""
+
+
+def test_update_item_changes_the_manufacturer_code_and_keeps_its_caleb_code(
+    logged_in_client, session
+):
+    gaseosa = _create(logged_in_client, session, codigo_fabricante="7702004003508").json()
+
+    response = _update(logged_in_client, gaseosa["id"], codigo_fabricante=" 7702004003515 ")
+
+    assert response.status_code == 200
+    assert response.json()["codigo_fabricante"] == "7702004003515"
+    assert response.json()["codigo"] == "P0001"
+
+
+def test_update_item_can_empty_the_manufacturer_code(logged_in_client, session):
+    gaseosa = _create(logged_in_client, session, codigo_fabricante="7702004003508").json()
+
+    response = _update(logged_in_client, gaseosa["id"], codigo_fabricante="")
+
+    assert response.status_code == 200
+    assert response.json()["codigo_fabricante"] == ""
+
+
+def test_manufacturer_code_with_letters_or_symbols_is_rejected_on_create_and_update(
+    logged_in_client, session
+):
+    gaseosa = _create(logged_in_client, session).json()
+
+    for codigo in ["ABC123", "770-200", "7702 004"]:
+        creado = _create(logged_in_client, session, nombre="Otro", codigo_fabricante=codigo)
+        editado = _update(logged_in_client, gaseosa["id"], codigo_fabricante=codigo)
+
+        for response in (creado, editado):
+            assert response.status_code == 422
+            assert response.json()["message"] == (
+                "El codigo de barras del fabricante solo puede tener numeros"
+            )
+    assert logged_in_client.get(URL).json()[0]["codigo_fabricante"] == ""
+    assert len(logged_in_client.get(URL).json()) == 1
+
+
+REPETIDO = "Ya hay otro producto con el codigo de barras del fabricante 7702004003508"
+
+
+def test_manufacturer_code_of_another_product_is_rejected_on_create_and_update(
+    logged_in_client, session
+):
+    _create(logged_in_client, session, codigo_fabricante="7702004003508")
+    agua = _create(logged_in_client, session, nombre="Agua").json()
+
+    creado = _create(logged_in_client, session, nombre="Otra", codigo_fabricante=" 7702004003508")
+    editado = _update(logged_in_client, agua["id"], codigo_fabricante="7702004003508")
+
+    for response in (creado, editado):
+        assert response.status_code == 422
+        assert response.json()["message"] == REPETIDO
+    assert len(logged_in_client.get(URL).json()) == 2
+
+
+def test_update_item_keeping_its_own_manufacturer_code_is_accepted(logged_in_client, session):
+    gaseosa = _create(logged_in_client, session, codigo_fabricante="7702004003508").json()
+
+    response = _update(
+        logged_in_client, gaseosa["id"], nombre="Gaseosa 400 ml", codigo_fabricante="7702004003508"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["codigo_fabricante"] == "7702004003508"
+
+
+def test_manufacturer_code_of_a_soft_deleted_product_is_rejected(logged_in_client, session):
+    gaseosa = _create(logged_in_client, session, codigo_fabricante="7702004003508").json()
+    logged_in_client.delete(f"{URL}/{gaseosa['id']}", headers=_csrf_headers(logged_in_client))
+
+    response = _create(logged_in_client, session, codigo_fabricante="7702004003508")
+
+    assert response.status_code == 422
+    assert response.json()["message"] == REPETIDO
+
+
+def test_manufacturer_code_of_another_company_is_accepted(logged_in_client, session):
+    otra_empresa = Company(nombre="Otra Empresa")
+    session.add(otra_empresa)
+    session.flush()
+    impuesto = Tax(empresa_id=otra_empresa.id, nombre="Sin impuesto", porcentaje=0)
+    session.add(impuesto)
+    session.flush()
+    items_service.create_item(
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Gaseosa ajena",
+        impuesto_id=impuesto.id,
+        contenido=Decimal(1),
+        codigo_fabricante="7702004003508",
+    )
+
+    response = _create(logged_in_client, session, codigo_fabricante="7702004003508")
+
+    assert response.status_code == 201
+    assert response.json()["codigo_fabricante"] == "7702004003508"
+
+
+def test_manufacturer_code_longer_than_50_numbers_is_rejected_on_create_and_update(
+    logged_in_client, session
+):
+    gaseosa = _create(logged_in_client, session).json()
+
+    creado = _create(logged_in_client, session, nombre="Otro", codigo_fabricante="7" * 51)
+    editado = _update(logged_in_client, gaseosa["id"], codigo_fabricante="7" * 51)
+    cincuenta = _update(logged_in_client, gaseosa["id"], codigo_fabricante="7" * 50)
+
+    for response in (creado, editado):
+        assert response.status_code == 422
+        assert response.json()["message"] == (
+            "El codigo de barras del fabricante no puede tener mas de 50 numeros"
+        )
+    assert cincuenta.status_code == 200

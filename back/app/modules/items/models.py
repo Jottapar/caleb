@@ -18,6 +18,9 @@ class Item(AuditMixin, table=True):
     id: int | None = Field(default=None, primary_key=True)
     empresa_id: int = Field(foreign_key="empresas.id")
     codigo: str = Field(max_length=50)
+    # Codigo de barras del fabricante (EAN, UPC), opcional: '' si no tiene (historia 3v).
+    # Solo numeros y unico por empresa, contando los eliminados (lo valida el servicio).
+    codigo_fabricante: str = Field(max_length=50, default="")
     nombre: str = Field(max_length=150)
     # Valores validos (los valida el servicio): mg, g, kg, lb, ml, l, cm, m, und (app/core/units.py).
     # No se edita nunca: cambiaria el significado de las existencias y del historial.

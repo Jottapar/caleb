@@ -115,7 +115,14 @@ export function CreateReceiptDialog({
   function handleAddByCode() {
     // Exacto, sin los espacios de los extremos: al escribirlo a mano es fácil dejar alguno
     const buscado = codigo.trim();
-    const item = items.find((producto) => producto.codigo === buscado);
+    // Por su código de Caleb o por el del fabricante (historia 3v); nunca chocan, porque el del
+    // fabricante es solo números. `buscado !== ""`: los productos sin código del fabricante lo
+    // tienen en "", y un Enter con el campo vacío no debe encontrar ninguno.
+    const item = items.find(
+      (producto) =>
+        producto.codigo === buscado ||
+        (buscado !== "" && producto.codigo_fabricante === buscado),
+    );
     const sheet = sheets.find((ficha) => ficha.codigo === buscado);
     // Primero los productos: si un código escrito a mano coincidiera con el F- de una ficha,
     // gana el producto (pendiente en «08. Pendientes»).

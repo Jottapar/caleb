@@ -50,6 +50,34 @@ def _validate_tax(session: Session, impuesto_id: int, empresa_id: int) -> None:
         raise BusinessError(f"Impuesto invalido: {impuesto_id}")
 
 
+def _validate_manufacturer_code(
+    session: Session, codigo_fabricante: str, empresa_id: int, item_id: int | None = None
+) -> None:
+    """Vacio es valido: el codigo del fabricante es opcional (historia 3v). Solo numeros 0-9:
+    `isascii()` deja fuera digitos de otros alfabetos que `isdigit()` si acepta (como «²»).
+    `item_id` es el producto que se edita, para que no choque con su propio codigo."""
+    if not codigo_fabricante:
+        return
+    if not (codigo_fabricante.isascii() and codigo_fabricante.isdigit()):
+        raise BusinessError("El codigo de barras del fabricante solo puede tener numeros")
+    # Lo que cabe en la columna (varchar(50)): mas largo, la base lo rechazaria con un error 500
+    if len(codigo_fabricante) > 50:
+        raise BusinessError("El codigo de barras del fabricante no puede tener mas de 50 numeros")
+    # A proposito sin `active_items()`: el codigo de un producto eliminado queda reservado,
+    # asi restaurarlo nunca choca con otro.
+    otro = session.exec(
+        select(Item).where(
+            Item.empresa_id == empresa_id,
+            Item.codigo_fabricante == codigo_fabricante,
+            Item.id != item_id,
+        )
+    ).first()
+    if otro:
+        raise BusinessError(
+            f"Ya hay otro producto con el codigo de barras del fabricante {codigo_fabricante}"
+        )
+
+
 def _generate_code(session: Session, empresa_id: int) -> str:
     return next_code(session, Item, empresa_id, "P")
 
@@ -121,16 +149,20 @@ def create_item(
     se_vende: bool = True,
     es_insumo: bool = False,
     cantidad_inicial: Decimal = Decimal(0),
+    codigo_fabricante: str = "",
 ) -> ItemRead:
     _validate_item(nombre, se_vende, es_insumo)
     _validate_content(contenido)
     _validate_unit(unidad)
     _validate_tax(session, impuesto_id, empresa_id)
+    codigo_fabricante = codigo_fabricante.strip()
+    _validate_manufacturer_code(session, codigo_fabricante, empresa_id)
 
     item = Item(
         empresa_id=empresa_id,
         # Lo genera siempre Caleb (historia 3t): nadie lo escribe
         codigo=_generate_code(session, empresa_id),
+        codigo_fabricante=codigo_fabricante,
         nombre=nombre,
         unidad=unidad,
         contenido=contenido,
@@ -205,6 +237,9 @@ def update_item(session: Session, item_id: int, data: ItemUpdate, empresa_id: in
     )
     if "contenido" in cambios:
         _validate_content(cambios["contenido"])
+    if "codigo_fabricante" in cambios:
+        cambios["codigo_fabricante"] = cambios["codigo_fabricante"].strip()
+        _validate_manufacturer_code(session, cambios["codigo_fabricante"], empresa_id, item.id)
     if "impuesto_id" in cambios:
         _validate_tax(session, cambios["impuesto_id"], empresa_id)
     # Solo importa cuando se desactiva un producto que hoy esta activo

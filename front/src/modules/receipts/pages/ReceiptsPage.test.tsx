@@ -46,6 +46,7 @@ const CLIENTE = {
 const PRODUCTO = {
   id: 1,
   codigo: "P-0001",
+  codigo_fabricante: "",
   nombre: "Pan",
   unidad: "und",
   contenido: "1.0000",
@@ -769,6 +770,41 @@ it("escribir el código de un producto y dar Enter lo agrega al carrito con cant
   expect(fila).not.toBeNull();
   expect(within(fila as HTMLElement).getByRole("cell", { name: "1" })).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Código")).toHaveValue("");
+});
+
+it("escanear el código del fabricante de un producto lo agrega al carrito con cantidad 1", async () => {
+  mockBase();
+  // Un server.use posterior tiene prioridad sobre el producto de mockBase
+  server.use(
+    http.get(ITEMS_URL, () =>
+      HttpResponse.json([{ ...PRODUCTO, nombre: "Gaseosa", codigo_fabricante: "7702004003508" }]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: /Gaseosa/ });
+  await user.type(within(dialog).getByLabelText("Código"), "7702004003508{Enter}");
+
+  const fila = within(dialog).getByRole("cell", { name: "Gaseosa" }).closest("tr");
+  expect(fila).not.toBeNull();
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "1" })).toBeInTheDocument();
+});
+
+it("dar Enter con el campo Código vacío no agrega nada", async () => {
+  // PRODUCTO no tiene código del fabricante (""): un Enter vacío no debe encontrarlo
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: /Pan/ });
+  await user.type(within(dialog).getByLabelText("Código"), "{Enter}");
+
+  expect(within(dialog).queryByRole("cell", { name: "Pan" })).not.toBeInTheDocument();
 });
 
 it("el código de una ficha también la agrega al carrito con cantidad 1", async () => {
