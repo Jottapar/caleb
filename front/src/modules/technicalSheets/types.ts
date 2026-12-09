@@ -1,7 +1,7 @@
 // Tal como lo devuelve GET/POST /technical-sheets (TechnicalSheetRead en el backend)
 export type TechnicalSheet = {
   id: number;
-  codigo: string; // → "F-0001", lo genera el backend
+  codigo: string; // → "F0001", lo genera el backend
   nombre: string;
   precio_venta: string;
   impuesto_id: number;

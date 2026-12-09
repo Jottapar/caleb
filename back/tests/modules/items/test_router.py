@@ -90,8 +90,8 @@ def test_create_item_with_a_code_of_only_spaces_generates_one(logged_in_client, 
     )
 
     assert response.status_code == 201
-    # Es el primer producto de la empresa: el generado es P-0001
-    assert response.json()["codigo"] == "P-0001"
+    # Es el primer producto de la empresa: el generado es P0001
+    assert response.json()["codigo"] == "P0001"
 
 
 def test_create_item_rejects_duplicate_code(logged_in_client, session):
@@ -763,7 +763,7 @@ def test_create_item_code_does_not_repeat_after_deleting_one_from_the_middle(
         ).json()
         for nombre in ("A", "B", "C")
     ]
-    assert [c["codigo"] for c in creados] == ["P-0001", "P-0002", "P-0003"]
+    assert [c["codigo"] for c in creados] == ["P0001", "P0002", "P0003"]
     logged_in_client.delete(f"{URL}/{creados[0]['id']}", headers=_csrf_headers(logged_in_client))
 
     nuevo = logged_in_client.post(
@@ -776,7 +776,7 @@ def test_create_item_code_does_not_repeat_after_deleting_one_from_the_middle(
         headers=_csrf_headers(logged_in_client),
     ).json()
 
-    assert nuevo["codigo"] == "P-0004"
+    assert nuevo["codigo"] == "P0004"
 
 
 def test_create_item_code_ignores_codes_written_by_hand(logged_in_client, session):
@@ -802,7 +802,7 @@ def test_create_item_code_ignores_codes_written_by_hand(logged_in_client, sessio
         headers=_csrf_headers(logged_in_client),
     ).json()
 
-    assert nuevo["codigo"] == "P-0001"
+    assert nuevo["codigo"] == "P0001"
 
 
 def _create_item(logged_in_client, session, **overrides) -> dict:

@@ -82,7 +82,7 @@ def test_create_sheet_returns_201_with_code_and_cost_from_supplies_and_services(
 
     assert response.status_code == 201
     body = response.json()
-    assert body["codigo"] == "F-0001"
+    assert body["codigo"] == "F0001"
     assert body["nombre"] == "Corte de pelo para hombre"
     assert body["precio_venta"] == "25000.00"
     # 0,1 x 1000 + 1 x 8000
@@ -118,7 +118,7 @@ def test_create_sheet_codes_are_consecutive(logged_in_client, session):
         logged_in_client, session, nombre="Otro", servicios=[{"servicio_id": corte.id}]
     )
 
-    assert response.json()["codigo"] == "F-0002"
+    assert response.json()["codigo"] == "F0002"
 
 
 def test_sheet_cost_follows_the_current_cost_of_supplies_and_services(logged_in_client, session):
@@ -307,7 +307,7 @@ def test_update_sheet_changes_header_and_replaces_all_lines(logged_in_client, se
     assert response.status_code == 200
     body = response.json()
     assert body["id"] == creada["id"]
-    assert body["codigo"] == "F-0001"  # el codigo no cambia
+    assert body["codigo"] == "F0001"  # el codigo no cambia
     assert body["nombre"] == "Corte editado"
     assert body["precio_venta"] == "30000.00"
     assert [i["nombre"] for i in body["insumos"]] == ["Cera"]
@@ -552,14 +552,14 @@ def test_sheet_code_does_not_repeat_after_deleting_one_from_the_middle(logged_in
         _post(logged_in_client, session, nombre=nombre, servicios=linea).json()
         for nombre in ("A", "B", "C")
     ]
-    assert [c["codigo"] for c in creadas] == ["F-0001", "F-0002", "F-0003"]
+    assert [c["codigo"] for c in creadas] == ["F0001", "F0002", "F0003"]
     logged_in_client.delete(
         f"{URL}/{creadas[0]['id']}", headers=_csrf_headers(logged_in_client)
     )
 
     nueva = _post(logged_in_client, session, nombre="D", servicios=linea).json()
 
-    assert nueva["codigo"] == "F-0004"
+    assert nueva["codigo"] == "F0004"
 
 
 def _user_id(session, email: str) -> int:
@@ -1305,7 +1305,7 @@ def test_a_parent_from_another_company_does_not_block_nor_show_up(logged_in_clie
     session.add(impuesto)
     session.flush()
     ajena = TechnicalSheet(
-        empresa_id=otra.id, codigo="F-0001", nombre="Hamburguesa ajena", impuesto_id=impuesto.id
+        empresa_id=otra.id, codigo="F0001", nombre="Hamburguesa ajena", impuesto_id=impuesto.id
     )
     session.add(ajena)
     session.flush()
@@ -1528,8 +1528,8 @@ def test_a_deleted_sheet_code_is_not_reused(logged_in_client, session):
         logged_in_client, session, nombre="Barba", servicios=[{"servicio_id": corte.id}]
     ).json()
 
-    assert primera["codigo"] == "F-0001"
-    assert segunda["codigo"] == "F-0002"
+    assert primera["codigo"] == "F0001"
+    assert segunda["codigo"] == "F0002"
 
 
 def test_a_deleted_sheet_does_not_block_deleting_or_deactivating_its_supply(
@@ -1614,7 +1614,7 @@ def test_list_deleted_sheets_returns_only_deleted_ones_of_current_company(
     session.add(
         TechnicalSheet(
             empresa_id=otra.id,
-            codigo="F-0001",
+            codigo="F0001",
             nombre="Ajena eliminada",
             impuesto_id=impuesto.id,
             deleted_at=datetime.now(UTC),

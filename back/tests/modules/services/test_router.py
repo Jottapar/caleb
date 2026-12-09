@@ -24,7 +24,7 @@ def test_create_service_returns_201_with_generated_code(logged_in_client):
     assert response.status_code == 201
     assert response.json() == {
         "id": response.json()["id"],
-        "codigo": "S-0001",
+        "codigo": "S0001",
         "nombre": "Corte de pelo",
         "costo": "8000.00",
         "activo": True,
@@ -36,7 +36,7 @@ def test_create_service_codes_are_consecutive(logged_in_client):
 
     response = _post(logged_in_client, nombre="Lavado")
 
-    assert response.json()["codigo"] == "S-0002"
+    assert response.json()["codigo"] == "S0002"
 
 
 def test_create_service_without_cost_defaults_to_zero(logged_in_client):
@@ -67,7 +67,7 @@ def test_list_services_returns_only_the_company_services(logged_in_client, sessi
     otra = Company(nombre="Otra empresa")
     session.add(otra)
     session.flush()
-    session.add(Service(empresa_id=otra.id, codigo="S-0001", nombre="Ajeno", costo=1))
+    session.add(Service(empresa_id=otra.id, codigo="S0001", nombre="Ajeno", costo=1))
     session.flush()
 
     response = logged_in_client.get(URL)
