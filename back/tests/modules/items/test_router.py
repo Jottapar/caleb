@@ -28,7 +28,6 @@ def test_create_item_returns_201_and_saved_data(logged_in_client, session):
         URL,
         json={
             "contenido": "1",
-            "codigo": "HAR-001",
             "nombre": "Harina de trigo",
             "costo": "2000",
             "precio_venta": "3500",
@@ -39,7 +38,7 @@ def test_create_item_returns_201_and_saved_data(logged_in_client, session):
 
     assert response.status_code == 201
     body = response.json()
-    assert body["codigo"] == "HAR-001"
+    assert body["codigo"] == "P0001"
     assert body["nombre"] == "Harina de trigo"
     assert body["costo"] == "2000.00"
     assert body["precio_venta"] == "3500.00"
@@ -61,12 +60,13 @@ def test_create_item_without_code_generates_one(logged_in_client, session):
     assert response.json()["codigo"] != ""
 
 
-def test_create_item_saves_the_code_without_surrounding_spaces(logged_in_client, session):
+def test_create_item_ignores_a_code_sent_and_generates_the_next_one(logged_in_client, session):
+    # El codigo lo genera siempre Caleb (historia 3t): si llega uno, no se usa
     response = logged_in_client.post(
         URL,
         json={
             "contenido": "1",
-            "codigo": "  HAR-001  ",
+            "codigo": "HAR-001",
             "nombre": "Harina de trigo",
             "impuesto_id": _sin_impuesto_id(session),
         },
@@ -74,52 +74,8 @@ def test_create_item_saves_the_code_without_surrounding_spaces(logged_in_client,
     )
 
     assert response.status_code == 201
-    assert response.json()["codigo"] == "HAR-001"
-
-
-def test_create_item_with_a_code_of_only_spaces_generates_one(logged_in_client, session):
-    response = logged_in_client.post(
-        URL,
-        json={
-            "contenido": "1",
-            "codigo": "   ",
-            "nombre": "Harina de trigo",
-            "impuesto_id": _sin_impuesto_id(session),
-        },
-        headers=_csrf_headers(logged_in_client),
-    )
-
-    assert response.status_code == 201
-    # Es el primer producto de la empresa: el generado es P0001
+    # Es el primer producto de la empresa
     assert response.json()["codigo"] == "P0001"
-
-
-def test_create_item_rejects_duplicate_code(logged_in_client, session):
-    impuesto_id = _sin_impuesto_id(session)
-    logged_in_client.post(
-        URL,
-        json={
-            "contenido": "1",
-            "codigo": "HAR-001",
-            "nombre": "Harina",
-            "impuesto_id": impuesto_id,
-        },
-        headers=_csrf_headers(logged_in_client),
-    )
-
-    response = logged_in_client.post(
-        URL,
-        json={
-            "contenido": "1",
-            "codigo": "HAR-001",
-            "nombre": "Harina de trigo",
-            "impuesto_id": impuesto_id,
-        },
-        headers=_csrf_headers(logged_in_client),
-    )
-
-    assert response.status_code == 422
-    assert response.json()["error"] == "business_error"
 
 
 def test_create_item_with_initial_quantity_shows_in_stock(logged_in_client, session):
@@ -158,7 +114,6 @@ def test_create_item_appears_in_list_with_company_data(logged_in_client, session
         URL,
         json={
             "contenido": "1",
-            "codigo": "HAR-001",
             "nombre": "Harina de trigo",
             "costo": "2000",
             "precio_venta": "3500",
@@ -174,7 +129,7 @@ def test_create_item_appears_in_list_with_company_data(logged_in_client, session
     items = response.json()
     assert len(items) == 1
     item = items[0]
-    assert item["codigo"] == "HAR-001"
+    assert item["codigo"] == "P0001"
     assert item["nombre"] == "Harina de trigo"
     assert item["costo"] == "2000.00"
     assert item["precio_venta"] == "3500.00"
@@ -623,7 +578,6 @@ def test_update_item_only_changes_sent_fields(logged_in_client, session):
         URL,
         json={
             "contenido": "1",
-            "codigo": "HAR-001",
             "nombre": "Harina",
             "costo": "2000",
             "impuesto_id": impuesto_id,
@@ -640,7 +594,7 @@ def test_update_item_only_changes_sent_fields(logged_in_client, session):
     assert response.status_code == 200
     body = response.json()
     assert body["nombre"] == "Harina de trigo"
-    assert body["codigo"] == "HAR-001"
+    assert body["codigo"] == "P0001"
     assert body["costo"] == "2000.00"
 
 
@@ -671,56 +625,19 @@ def _create_item(logged_in_client, session, **extra):
     return response.json()
 
 
-def test_update_item_can_change_code(logged_in_client, session):
-    created = _create_item(logged_in_client, session, nombre="Harina", codigo="HAR-001")
+def test_update_item_ignores_a_code_sent_and_keeps_its_own(logged_in_client, session):
+    created = _create_item(logged_in_client, session, nombre="Harina")
 
     response = logged_in_client.patch(
         f"{URL}/{created['id']}",
-        json={"codigo": "HAR-002"},
+        json={"nombre": "Harina de trigo", "codigo": "HAR-002"},
         headers=_csrf_headers(logged_in_client),
     )
 
     assert response.status_code == 200
-    assert response.json()["codigo"] == "HAR-002"
-
-
-def test_update_item_keeping_its_own_code_is_not_a_duplicate(logged_in_client, session):
-    created = _create_item(logged_in_client, session, nombre="Harina", codigo="HAR-001")
-
-    response = logged_in_client.patch(
-        f"{URL}/{created['id']}",
-        json={"nombre": "Harina de trigo", "codigo": "HAR-001"},
-        headers=_csrf_headers(logged_in_client),
-    )
-
-    assert response.status_code == 200
-
-
-def test_update_item_rejects_code_used_by_another_item(logged_in_client, session):
-    _create_item(logged_in_client, session, nombre="Harina", codigo="HAR-001")
-    azucar = _create_item(logged_in_client, session, nombre="Azucar", codigo="AZU-001")
-
-    response = logged_in_client.patch(
-        f"{URL}/{azucar['id']}",
-        json={"codigo": "HAR-001"},
-        headers=_csrf_headers(logged_in_client),
-    )
-
-    assert response.status_code == 422
-    assert response.json()["error"] == "business_error"
-
-
-def test_update_item_rejects_empty_code(logged_in_client, session):
-    created = _create_item(logged_in_client, session, nombre="Harina", codigo="HAR-001")
-
-    response = logged_in_client.patch(
-        f"{URL}/{created['id']}",
-        json={"codigo": "   "},
-        headers=_csrf_headers(logged_in_client),
-    )
-
-    assert response.status_code == 422
-    assert response.json()["error"] == "business_error"
+    assert response.json()["nombre"] == "Harina de trigo"
+    # Es el primer producto de la empresa: conserva el P0001 que le genero Caleb
+    assert response.json()["codigo"] == "P0001"
 
 
 def test_update_item_can_change_se_vende_and_es_insumo(logged_in_client, session):
@@ -777,32 +694,6 @@ def test_create_item_code_does_not_repeat_after_deleting_one_from_the_middle(
     ).json()
 
     assert nuevo["codigo"] == "P0004"
-
-
-def test_create_item_code_ignores_codes_written_by_hand(logged_in_client, session):
-    impuesto_id = _sin_impuesto_id(session)
-    logged_in_client.post(
-        URL,
-        json={
-            "contenido": "1",
-            "nombre": "Harina",
-            "impuesto_id": impuesto_id,
-            "codigo": "HAR-001",
-        },
-        headers=_csrf_headers(logged_in_client),
-    )
-
-    nuevo = logged_in_client.post(
-        URL,
-        json={
-            "contenido": "1",
-            "nombre": "Pan",
-            "impuesto_id": impuesto_id,
-        },
-        headers=_csrf_headers(logged_in_client),
-    ).json()
-
-    assert nuevo["codigo"] == "P0001"
 
 
 def _create_item(logged_in_client, session, **overrides) -> dict:

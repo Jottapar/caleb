@@ -29,7 +29,6 @@ export function ItemForm({
 }: Props) {
   const taxes = useTaxes();
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
-  const [codigo, setCodigo] = useState(initialValues?.codigo ?? "");
   // Al crear llega vacio a proposito: dejar un 1 invita a escribir el costo del frasco como si
   // fuera el de una unidad. Al editar se muestra sin los ceros de sobra ("250.0000" → "250").
   const [contenido, setContenido] = useState(
@@ -54,7 +53,6 @@ export function ItemForm({
     if (initialValues) {
       onSubmit({
         nombre,
-        codigo,
         contenido,
         costo,
         precio_venta: precioVenta,
@@ -66,7 +64,6 @@ export function ItemForm({
     }
     onSubmit({
       nombre,
-      codigo,
       unidad,
       contenido,
       costo,
@@ -85,10 +82,14 @@ export function ItemForm({
         <Input value={nombre} onChange={(event) => setNombre(event.target.value)} />
       </Field.Root>
 
-      <Field.Root>
-        <Field.Label>Código</Field.Label>
-        <Input value={codigo} onChange={(event) => setCodigo(event.target.value)} />
-      </Field.Root>
+      {/* El código lo genera Caleb (historia 3t): al crear todavía no existe, y al editar se
+          muestra para saber cuál es, pero no se cambia ni se envía. */}
+      {initialValues && (
+        <Field.Root readOnly>
+          <Field.Label>Código</Field.Label>
+          <Input value={initialValues.codigo} readOnly />
+        </Field.Root>
+      )}
 
       {/* La unidad no se edita nunca: cambiaría el significado de las existencias y del historial. */}
       <Field.Root disabled={!!initialValues}>

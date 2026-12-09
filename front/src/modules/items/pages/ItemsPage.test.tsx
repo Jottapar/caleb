@@ -108,6 +108,33 @@ it("registra un producto y aparece en la lista", async () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it("el formulario de crear producto no tiene campo Código y no envía código", async () => {
+  let enviado: Record<string, unknown> = {};
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.post(ITEMS_URL, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...HARINA, ...enviado }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+
+  // El código lo genera siempre Caleb (historia 3t)
+  expect(within(dialog).queryByLabelText(/código/i)).not.toBeInTheDocument();
+
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
+  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(enviado).not.toHaveProperty("codigo");
+});
+
 it("Crear producto ofrece solo También se usa como insumo y envía las marcas según esa casilla", async () => {
   const enviados: Record<string, unknown>[] = [];
   server.use(
@@ -824,7 +851,7 @@ it("el carrito de Agregar existencias en Productos solo ofrece los productos que
   expect(opciones).toEqual(["Pan", "Agua"]);
 });
 
-it("el drawer de editar muestra código, impuesto y las marcas del producto, y no la cantidad inicial", async () => {
+it("el drawer de editar muestra el código sin poder cambiarlo, el impuesto y las marcas del producto, y no la cantidad inicial", async () => {
   mockItems([{ ...HARINA, se_vende: true, es_insumo: false }]);
   const user = userEvent.setup();
 
@@ -832,7 +859,9 @@ it("el drawer de editar muestra código, impuesto y las marcas del producto, y n
   await user.click(await screen.findByRole("button", { name: /editar/i }));
   const drawer = await screen.findByRole("dialog");
 
-  expect(within(drawer).getByDisplayValue("HAR-001")).toBeInTheDocument();
+  // El código lo genera Caleb (historia 3t): se ve para saber cuál es, pero no se cambia
+  expect(within(drawer).getByLabelText("Código")).toHaveValue("HAR-001");
+  expect(within(drawer).getByLabelText("Código")).toHaveAttribute("readonly");
   expect(
     within(drawer).getByRole("checkbox", { name: "Se vende" }),
   ).toBeChecked();
@@ -844,7 +873,7 @@ it("el drawer de editar muestra código, impuesto y las marcas del producto, y n
   ).not.toBeInTheDocument();
 });
 
-it("al guardar la edición envía código y marcas, y la tabla se actualiza", async () => {
+it("al guardar la edición envía el nombre y las marcas, sin código, y la tabla se actualiza", async () => {
   let producto = { ...HARINA };
   let enviado: Record<string, unknown> = {};
   server.use(
@@ -861,18 +890,19 @@ it("al guardar la edición envía código y marcas, y la tabla se actualiza", as
   renderPage();
   await user.click(await screen.findByRole("button", { name: /editar/i }));
   const drawer = await screen.findByRole("dialog");
-  const codigo = within(drawer).getByDisplayValue("HAR-001");
-  await user.clear(codigo);
-  await user.type(codigo, "HAR-002");
+  const nombre = within(drawer).getByDisplayValue("Harina de trigo");
+  await user.clear(nombre);
+  await user.type(nombre, "Harina integral");
   await user.click(within(drawer).getByText("Es insumo"));
   await user.click(within(drawer).getByRole("button", { name: /guardar/i }));
 
-  expect(await screen.findByText("HAR-002")).toBeInTheDocument();
+  expect(await screen.findByText("Harina integral")).toBeInTheDocument();
   expect(enviado).toMatchObject({
-    codigo: "HAR-002",
+    nombre: "Harina integral",
     se_vende: true,
     es_insumo: true,
   });
+  expect(enviado).not.toHaveProperty("codigo");
 });
 
 it("muestra en el drawer el error del backend si el código ya existe", async () => {

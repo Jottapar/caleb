@@ -24,7 +24,6 @@ export type Item = {
 export type ItemCreate = {
   nombre: string;
   impuesto_id: number;
-  codigo?: string;
   unidad?: string;
   contenido: string;
   costo?: string;
@@ -36,7 +35,6 @@ export type ItemCreate = {
 
 export type ItemUpdate = {
   nombre?: string;
-  codigo?: string;
   contenido?: string;
   costo?: string;
   precio_venta?: string;

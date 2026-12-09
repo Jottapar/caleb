@@ -7,7 +7,6 @@ class ItemCreate(SQLModel):
     nombre: str
     impuesto_id: int
     contenido: Decimal
-    codigo: str | None = None
     unidad: str = "und"
     costo: Decimal = Decimal(0)
     precio_venta: Decimal = Decimal(0)
@@ -18,7 +17,6 @@ class ItemCreate(SQLModel):
 
 class ItemUpdate(SQLModel):
     nombre: str | None = None
-    codigo: str | None = None
     contenido: Decimal | None = None
     costo: Decimal | None = None
     precio_venta: Decimal | None = None

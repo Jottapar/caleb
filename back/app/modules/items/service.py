@@ -54,23 +54,6 @@ def _generate_code(session: Session, empresa_id: int) -> str:
     return next_code(session, Item, empresa_id, "P")
 
 
-def _validate_code(
-    session: Session, codigo: str, empresa_id: int, excluding_item_id: int | None = None
-) -> None:
-    # Al editar, el producto no cuenta contra si mismo: dejar su mismo codigo no es un duplicado.
-    query = select(Item).where(Item.codigo == codigo, Item.empresa_id == empresa_id)
-    if excluding_item_id is not None:
-        query = query.where(Item.id != excluding_item_id)
-    # Sin el filtro de eliminados: el codigo de un soft eliminado sigue reservado (historia 3h)
-    existing = session.exec(query).first()
-    if existing and existing.deleted_at is not None:
-        raise BusinessError(
-            f"Ya existe un producto con el código {codigo}, pero está eliminado. "
-            "Restáuralo desde «Restaurar productos»"
-        )
-    if existing:
-        raise BusinessError(f"Ya existe un producto con el codigo {codigo}")
-
 
 def _names_of_sheets_using(session: Session, item: Item, solo_activas: bool) -> list[str]:
     """Los nombres (ordenados) de las fichas tecnicas que llevan este insumo.
@@ -132,7 +115,6 @@ def create_item(
     nombre: str,
     impuesto_id: int,
     contenido: Decimal,
-    codigo: str | None = None,
     unidad: str = "und",
     costo: Decimal = Decimal(0),
     precio_venta: Decimal = Decimal(0),
@@ -145,17 +127,10 @@ def create_item(
     _validate_unit(unidad)
     _validate_tax(session, impuesto_id, empresa_id)
 
-    # Sin los espacios de los extremos, como al editar: si no, al escanearlo en el recibo (4d) no
-    # se encontraria. Un codigo de solo espacios queda vacio y se genera uno.
-    codigo = (codigo or "").strip()
-    if codigo:
-        _validate_code(session, codigo, empresa_id)
-    else:
-        codigo = _generate_code(session, empresa_id)
-
     item = Item(
         empresa_id=empresa_id,
-        codigo=codigo,
+        # Lo genera siempre Caleb (historia 3t): nadie lo escribe
+        codigo=_generate_code(session, empresa_id),
         nombre=nombre,
         unidad=unidad,
         contenido=contenido,
@@ -228,12 +203,6 @@ def update_item(session: Session, item_id: int, data: ItemUpdate, empresa_id: in
         cambios.get("se_vende", item.se_vende),
         cambios.get("es_insumo", item.es_insumo),
     )
-    if "codigo" in cambios:
-        codigo = cambios["codigo"].strip()
-        if not codigo:
-            raise BusinessError("El codigo del producto es obligatorio")
-        _validate_code(session, codigo, empresa_id, excluding_item_id=item.id)
-        cambios["codigo"] = codigo
     if "contenido" in cambios:
         _validate_content(cambios["contenido"])
     if "impuesto_id" in cambios:

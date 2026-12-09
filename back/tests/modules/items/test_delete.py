@@ -99,23 +99,10 @@ def test_item_read_no_longer_reports_tiene_movimientos(logged_in_client, session
 
 def test_the_code_of_a_deleted_item_stays_reserved(logged_in_client, session):
     # Las etiquetas ya impresas y los recibos viejos apuntan a ese codigo: no se reutiliza
-    escrito = _create_item(logged_in_client, session, nombre="Harina", codigo="HAR-001")
     mas_alto = _create_item(logged_in_client, session, nombre="Pan")
     assert mas_alto["codigo"] == "P0001"
-    _delete(logged_in_client, escrito["id"])
     _delete(logged_in_client, mas_alto["id"])
 
-    repetido = logged_in_client.post(
-        URL,
-        json={
-            "contenido": "1",
-            "nombre": "Otra harina",
-            "codigo": "HAR-001",
-            "impuesto_id": _sin_impuesto_id(session),
-        },
-        headers=_csrf_headers(logged_in_client),
-    )
     siguiente = _create_item(logged_in_client, session, nombre="Azúcar")
 
-    assert repetido.status_code == 422
     assert siguiente["codigo"] == "P0002"  # P0001 estaba eliminado, y no se vuelve a asignar

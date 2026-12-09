@@ -120,7 +120,7 @@ def test_restore_item_clears_deleted_at_and_deleted_by_and_brings_it_back(
 
 def test_restore_item_keeps_its_state_code_image_and_stock(logged_in_client, session, storage):
     item = _create_item(
-        logged_in_client, session, nombre="Harina", codigo="HAR-001", cantidad_inicial="5"
+        logged_in_client, session, nombre="Harina", cantidad_inicial="5"
     )
     headers = _csrf_headers(logged_in_client)
     logged_in_client.patch(f"{URL}/{item['id']}", json={"activo": False}, headers=headers)
@@ -136,7 +136,7 @@ def test_restore_item_keeps_its_state_code_image_and_stock(logged_in_client, ses
 
     # Un inactivo vuelve inactivo: restaurar no cambia `activo`
     assert restaurado["activo"] is False
-    assert restaurado["codigo"] == "HAR-001"
+    assert restaurado["codigo"] == "P0001"
     assert Decimal(restaurado["existencias"]) == Decimal("5")
     assert restaurado["imagen_ruta"] == imagen_antes != ""
     assert logged_in_client.get(f"{URL}/{item['id']}/image").status_code == 200
@@ -162,62 +162,4 @@ def test_restore_item_from_other_company_returns_404(logged_in_client, session):
     assert ajeno.deleted_at is not None
 
 
-MENSAJE_CODIGO_ELIMINADO = (
-    "Ya existe un producto con el código HAR-001, pero está eliminado. "
-    "Restáuralo desde «Restaurar productos»"
-)
 
-
-def test_creating_an_item_with_the_code_of_a_deleted_one_says_it_is_deleted(
-    logged_in_client, session
-):
-    eliminado = _create_item(logged_in_client, session, nombre="Harina", codigo="HAR-001")
-    _delete(logged_in_client, eliminado["id"])
-
-    response = logged_in_client.post(
-        URL,
-        json={
-            "contenido": "1",
-            "nombre": "Otra harina",
-            "codigo": "HAR-001",
-            "impuesto_id": _sin_impuesto_id(session),
-        },
-        headers=_csrf_headers(logged_in_client),
-    )
-
-    assert response.status_code == 422
-    assert response.json()["error"] == "business_error"
-    assert response.json()["message"] == MENSAJE_CODIGO_ELIMINADO
-
-
-def test_the_message_for_the_code_of_an_active_item_does_not_change(logged_in_client, session):
-    _create_item(logged_in_client, session, nombre="Harina", codigo="HAR-001")
-
-    response = logged_in_client.post(
-        URL,
-        json={
-            "contenido": "1",
-            "nombre": "Otra harina",
-            "codigo": "HAR-001",
-            "impuesto_id": _sin_impuesto_id(session),
-        },
-        headers=_csrf_headers(logged_in_client),
-    )
-
-    assert response.status_code == 422
-    assert response.json()["message"] == "Ya existe un producto con el codigo HAR-001"
-
-
-def test_editing_an_item_to_the_code_of_a_deleted_one_says_it_is_deleted(
-    logged_in_client, session
-):
-    eliminado = _create_item(logged_in_client, session, nombre="Harina", codigo="HAR-001")
-    _delete(logged_in_client, eliminado["id"])
-    otro = _create_item(logged_in_client, session, nombre="Azúcar", codigo="AZU-001")
-
-    response = logged_in_client.patch(
-        f"{URL}/{otro['id']}", json={"codigo": "HAR-001"}, headers=_csrf_headers(logged_in_client)
-    )
-
-    assert response.status_code == 422
-    assert response.json()["message"] == MENSAJE_CODIGO_ELIMINADO
