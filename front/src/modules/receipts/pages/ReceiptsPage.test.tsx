@@ -368,6 +368,243 @@ it("crea un cliente desde el recibo con el mismo formulario y queda elegido", as
   expect(within(dialog).getByText(/800111222/)).toBeInTheDocument();
 });
 
+it("busca un cliente por su documento y queda elegido con sus datos a la vista", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(
+    within(dialog).getByLabelText("Buscar por documento"),
+    "900123456",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Buscar" }));
+
+  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("1");
+  expect(within(dialog).getByText(/uno@correo\.com/)).toBeInTheDocument();
+});
+
+it("Enter en el campo de documento también busca", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(
+    within(dialog).getByLabelText("Buscar por documento"),
+    "900123456{Enter}",
+  );
+
+  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("1");
+});
+
+it("el documento se busca exacto, sin los espacios de los extremos", async () => {
+  // Un cliente con el documento 1.23 y otro con 123: son distintos, no se confunden.
+  const PUNTOS = { ...CLIENTE, id: 2, nombre: "Cliente Dos", documento: "1.23" };
+  const EXACTO = { ...CLIENTE, id: 3, nombre: "Cliente Tres", documento: "123" };
+  server.use(
+    http.get(THIRD_PARTIES_URL, () =>
+      HttpResponse.json([CLIENTE, PUNTOS, EXACTO]),
+    ),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(
+    within(dialog).getByLabelText("Buscar por documento"),
+    "  123  {Enter}",
+  );
+
+  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("3");
+});
+
+it("si ningún cliente tiene el documento, avisa y ofrece Crear cliente con ese documento ya escrito", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(
+    within(dialog).getByLabelText("Buscar por documento"),
+    "999{Enter}",
+  );
+
+  expect(
+    within(dialog).getByText("No hay un cliente con el documento 999."),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("");
+
+  await user.click(
+    within(dialog).getByRole("button", { name: "Crear cliente" }),
+  );
+  const clienteDialog = await screen.findByRole("dialog", {
+    name: "Crear cliente",
+  });
+  expect(within(clienteDialog).getByLabelText("Documento")).toHaveValue("999");
+});
+
+it("el aviso de «no encontrado» desaparece al cambiar el texto del campo", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  const campo = within(dialog).getByLabelText("Buscar por documento");
+  await user.type(campo, "999{Enter}");
+  expect(
+    within(dialog).getByText("No hay un cliente con el documento 999."),
+  ).toBeInTheDocument();
+
+  await user.type(campo, "1");
+
+  expect(
+    within(dialog).queryByText(/No hay un cliente con el documento/),
+  ).not.toBeInTheDocument();
+});
+
+it("Buscar no hace nada mientras el campo de documento esté vacío", async () => {
+  // Un cliente con el documento vacío no debe salir al buscar sin escribir nada
+  const SIN_DOCUMENTO = { ...CLIENTE, id: 2, nombre: "Sin Documento", documento: "" };
+  server.use(
+    http.get(THIRD_PARTIES_URL, () =>
+      HttpResponse.json([CLIENTE, SIN_DOCUMENTO]),
+    ),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  const campo = within(dialog).getByLabelText("Buscar por documento");
+  const buscar = within(dialog).getByRole("button", { name: "Buscar" });
+
+  // Vacío o solo espacios: el botón está deshabilitado y Enter tampoco elige nada
+  expect(buscar).toBeDisabled();
+  await user.type(campo, "   {Enter}");
+  expect(buscar).toBeDisabled();
+  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("");
+
+  // Con un documento escrito, se habilita
+  await user.type(campo, "9");
+  expect(buscar).toBeEnabled();
+});
+
+it("el cliente creado desde la búsqueda queda elegido, con el documento que se buscó", async () => {
+  let enviado: Record<string, unknown> = {};
+  let terceros = [CLIENTE];
+  const NUEVO = {
+    id: 2,
+    tipo: "cliente",
+    nombre: "Cliente Nuevo",
+    documento: "999",
+    email: "nuevo@correo.com",
+    telefono: "3109876543",
+    direccion: "Carrera 4 # 5-6",
+    activo: true,
+    cuenta_bancaria: null,
+  };
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json(terceros)),
+    http.post(THIRD_PARTIES_URL, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      terceros = [CLIENTE, NUEVO];
+      return HttpResponse.json(NUEVO, { status: 201 });
+    }),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog", { name: "Crear Recibo" });
+  await user.type(
+    within(dialog).getByLabelText("Buscar por documento"),
+    "999{Enter}",
+  );
+  await user.click(
+    within(dialog).getByRole("button", { name: "Crear cliente" }),
+  );
+  const clienteDialog = await screen.findByRole("dialog", {
+    name: "Crear cliente",
+  });
+  // El documento ya viene escrito: solo se llenan los demás datos
+  await user.type(
+    within(clienteDialog).getByLabelText("Nombre"),
+    "Cliente Nuevo",
+  );
+  await user.type(
+    within(clienteDialog).getByLabelText("Correo"),
+    "nuevo@correo.com",
+  );
+  await user.type(
+    within(clienteDialog).getByLabelText("Teléfono"),
+    "3109876543",
+  );
+  await user.type(
+    within(clienteDialog).getByLabelText("Dirección"),
+    "Carrera 4 # 5-6",
+  );
+  await user.click(
+    within(clienteDialog).getByRole("button", { name: "Guardar" }),
+  );
+
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Crear cliente" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(enviado).toMatchObject({ tipo: "cliente", documento: "999" });
+  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("2");
+  // Ya hay cliente elegido: el aviso de "no encontrado" deja de tener sentido
+  expect(
+    within(dialog).queryByText(/No hay un cliente con el documento/),
+  ).not.toBeInTheDocument();
+});
+
+it("un proveedor con ese documento no se encuentra como cliente", async () => {
+  const PROVEEDOR = {
+    ...CLIENTE,
+    id: 2,
+    tipo: "proveedor",
+    nombre: "Proveedor Uno",
+    documento: "555",
+  };
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE, PROVEEDOR])),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(
+    within(dialog).getByLabelText("Buscar por documento"),
+    "555{Enter}",
+  );
+
+  expect(
+    within(dialog).getByText("No hay un cliente con el documento 555."),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("");
+});
+
 it("producto y cantidad están en la misma fila, junto al botón Agregar", async () => {
   mockBase();
   const user = userEvent.setup();

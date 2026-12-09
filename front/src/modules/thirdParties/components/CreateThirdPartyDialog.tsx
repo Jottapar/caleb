@@ -12,6 +12,8 @@ type Props = {
   title: string;
   // El tipo con el que se crea: lo decide quien abre la ventana, no el usuario.
   tipo: ThirdPartyType;
+  // Documento con el que arranca el formulario, si quien abre la ventana ya lo conoce.
+  documento?: string;
   // Recibe el tercero recién creado (ya con su id), para quien necesite elegirlo.
   onCreated?: (thirdParty: ThirdParty) => void;
   onClose: () => void;
@@ -22,6 +24,7 @@ type Props = {
 export function CreateThirdPartyDialog({
   title,
   tipo,
+  documento,
   onCreated,
   onClose,
 }: Props) {
@@ -47,6 +50,7 @@ export function CreateThirdPartyDialog({
               banks={banks.data ?? []}
               banksError={banks.isError}
               tipo={tipo}
+              initialDocumento={documento}
               onSubmit={(data) =>
                 createThirdParty.mutate(data, {
                   onSuccess: (thirdParty) => {

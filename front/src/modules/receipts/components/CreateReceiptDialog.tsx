@@ -78,10 +78,32 @@ export function CreateReceiptDialog({
     options.find((option) => option.key === selectedKey) ?? options[0];
   const [cantidad, setCantidad] = useState("");
   const [creatingClient, setCreatingClient] = useState(false);
+  // Lo que el usuario escribe en «Buscar por documento».
+  const [documentoBuscado, setDocumentoBuscado] = useState("");
+  // El documento de la última búsqueda sin resultado ("" = no hay aviso que mostrar).
+  const [documentoNoEncontrado, setDocumentoNoEncontrado] = useState("");
 
   const cliente = thirdParties.find(
     (tercero) => tercero.id.toString() === terceroId,
   );
+
+  // Busca entre los clientes ya cargados el que tenga ese documento exacto (sin los espacios de
+  // los extremos, como se guarda). Si lo encuentra, lo elige igual que el desplegable.
+  function handleSearchByDocument() {
+    // Sin nada escrito no se busca: un documento vacío no identifica a nadie.
+    if (!documentoBuscado.trim()) {
+      return;
+    }
+    const encontrado = thirdParties.find(
+      (tercero) => tercero.documento === documentoBuscado.trim(),
+    );
+    if (encontrado) {
+      onTerceroChange(encontrado.id.toString());
+      setDocumentoNoEncontrado("");
+    } else {
+      setDocumentoNoEncontrado(documentoBuscado.trim());
+    }
+  }
 
   function handleAddLine() {
     if (!selected || !cantidad) {
@@ -144,6 +166,39 @@ export function CreateReceiptDialog({
                     Crear cliente
                   </Button>
                 </HStack>
+
+                <HStack align="end">
+                  <Field.Root>
+                    <Field.Label>Buscar por documento</Field.Label>
+                    <Input
+                      value={documentoBuscado}
+                      onChange={(event) => {
+                        setDocumentoBuscado(event.target.value);
+                        // Un aviso de otra búsqueda ya no aplica a lo que se está escribiendo
+                        setDocumentoNoEncontrado("");
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          handleSearchByDocument();
+                        }
+                      }}
+                    />
+                  </Field.Root>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleSearchByDocument}
+                    disabled={!documentoBuscado.trim()}
+                  >
+                    Buscar
+                  </Button>
+                </HStack>
+
+                {documentoNoEncontrado && !terceroId && (
+                  <Text color="fg.muted">
+                    No hay un cliente con el documento {documentoNoEncontrado}.
+                  </Text>
+                )}
 
                 {/* Los datos del cliente elegido, para confirmar que es el correcto */}
                 {cliente && (
@@ -290,6 +345,7 @@ export function CreateReceiptDialog({
         <CreateThirdPartyDialog
           title="Crear cliente"
           tipo="cliente"
+          documento={documentoNoEncontrado}
           onCreated={(tercero) => onTerceroChange(tercero.id.toString())}
           onClose={() => setCreatingClient(false)}
         />

@@ -38,6 +38,9 @@ type Props = {
   banks: Bank[];
   banksError: boolean;
   initialValues?: ThirdParty;
+  // Documento con el que arranca el formulario al crear (por ejemplo, el que no se encontró en
+  // la búsqueda del recibo). Si hay initialValues (editar), manda el de initialValues.
+  initialDocumento?: string;
   // El tipo no se pregunta: lo pone quien abre el formulario (la pantalla de Clientes o la de
   // Proveedores, o el recibo, que siempre crea un cliente). Un tercero no cambia de tipo.
   tipo: ThirdPartyType;
@@ -51,6 +54,7 @@ export function ThirdPartyForm({
   banks,
   banksError,
   initialValues,
+  initialDocumento,
   tipo,
   onSubmit,
   onCancel,
@@ -59,7 +63,9 @@ export function ThirdPartyForm({
 }: Props) {
   const cuentaInicial = initialValues?.cuenta_bancaria;
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
-  const [documento, setDocumento] = useState(initialValues?.documento ?? "");
+  const [documento, setDocumento] = useState(
+    initialValues?.documento ?? initialDocumento ?? "",
+  );
   const [email, setEmail] = useState(initialValues?.email ?? "");
   const [telefono, setTelefono] = useState(initialValues?.telefono ?? "");
   const [direccion, setDireccion] = useState(initialValues?.direccion ?? "");
