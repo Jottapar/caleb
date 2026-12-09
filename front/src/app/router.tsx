@@ -83,9 +83,10 @@ export const router = createBrowserRouter([
     errorElement: <ErrorPage />,
     children: [
       { index: true, element: <HomePage /> },
-      // La misma pagina dos veces; el tipo decide que muestra y que crea.
-      { path: "clientes", element: <ThirdPartiesPage tipo="cliente" /> },
-      { path: "proveedores", element: <ThirdPartiesPage tipo="proveedor" /> },
+      // La misma pagina dos veces; el tipo decide que muestra y que crea. El key distinto hace
+      // que al pasar de una a otra arranque de cero, sin arrastrar errores ni filtros de la otra.
+      { path: "clientes", element: <ThirdPartiesPage key="cliente" tipo="cliente" /> },
+      { path: "proveedores", element: <ThirdPartiesPage key="proveedor" tipo="proveedor" /> },
       // También la misma página dos veces. El key distinto hace que al pasar de una a otra
       // arranque de cero (búsqueda, página, carrito) en vez de arrastrar lo de la anterior.
       { path: "productos", element: <ItemsPage key="products" kind="products" /> },
