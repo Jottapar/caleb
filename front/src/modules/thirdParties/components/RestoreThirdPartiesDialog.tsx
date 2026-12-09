@@ -1,5 +1,6 @@
 import { Button, Center, Dialog, Spinner, Table, Text } from "@chakra-ui/react";
 
+import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useDeletedThirdParties } from "../hooks/useDeletedThirdParties";
 import { useRestoreThirdParty } from "../hooks/useRestoreThirdParty";
 import type { ThirdPartyType } from "../types";
@@ -17,6 +18,10 @@ export function RestoreThirdPartiesDialog({ title, emptyMessage, errorMessage, t
   const restoreThirdParty = useRestoreThirdParty();
   // La API devuelve los dos tipos juntos: aquí se queda solo el de esta pantalla.
   const ofType = (deletedThirdParties.data ?? []).filter((thirdParty) => thirdParty.tipo === tipo);
+  // Si restaurar se rechaza (otro ya tiene su documento), el backend dice que hacer.
+  const restoreError = restoreThirdParty.isError
+    ? (backendMessage(restoreThirdParty.error) ?? "No se pudo restaurar. Intenta de nuevo.")
+    : null;
 
   return (
     <Dialog.Root open size="lg" onOpenChange={(details) => !details.open && onClose()}>
@@ -34,6 +39,8 @@ export function RestoreThirdPartiesDialog({ title, emptyMessage, errorMessage, t
             )}
 
             {deletedThirdParties.isError && <Text color="fg.error">{errorMessage}</Text>}
+
+            {restoreError && <Text color="fg.error">{restoreError}</Text>}
 
             {deletedThirdParties.data && ofType.length === 0 && (
               <Text color="fg.muted">{emptyMessage}</Text>

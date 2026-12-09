@@ -812,6 +812,71 @@ it("al restaurar un cliente sale del diálogo y vuelve a aparecer en la lista de
   expect(await screen.findByText("Carlos Soto")).toBeInTheDocument();
 });
 
+const MENSAJE_DOCUMENTO_REPETIDO =
+  "No se puede restaurar: ya existe un cliente con el documento 555. Cambia o elimina ese cliente primero";
+
+function mockRestoreRejectedByDocument() {
+  server.use(
+    http.get(URL, () => HttpResponse.json([])),
+    http.get(DELETED_URL, () => HttpResponse.json([CLIENTE_SOFT_ELIMINADO])),
+    http.post(`${URL}/7/restore`, () =>
+      HttpResponse.json(
+        { error: "business_error", message: MENSAJE_DOCUMENTO_REPETIDO },
+        { status: 422 },
+      ),
+    ),
+  );
+}
+
+it("muestra en el diálogo de restaurar el mensaje cuando el backend rechaza por el documento", async () => {
+  mockRestoreRejectedByDocument();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Restaurar clientes" }));
+  const dialog = await screen.findByRole("dialog", { name: /clientes soft eliminados/i });
+  await user.click(await within(dialog).findByRole("button", { name: "Restaurar" }));
+
+  expect(await within(dialog).findByText(MENSAJE_DOCUMENTO_REPETIDO)).toBeInTheDocument();
+  // El cliente sigue en la lista del diálogo: no se restauró.
+  expect(within(dialog).getByText("Carlos Soto")).toBeInTheDocument();
+});
+
+it("muestra un mensaje genérico en el diálogo de restaurar cuando el error no trae mensaje del backend", async () => {
+  server.use(
+    http.get(URL, () => HttpResponse.json([])),
+    http.get(DELETED_URL, () => HttpResponse.json([CLIENTE_SOFT_ELIMINADO])),
+    http.post(`${URL}/7/restore`, () => new HttpResponse(null, { status: 500 })),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Restaurar clientes" }));
+  const dialog = await screen.findByRole("dialog", { name: /clientes soft eliminados/i });
+  await user.click(await within(dialog).findByRole("button", { name: "Restaurar" }));
+
+  expect(
+    await within(dialog).findByText("No se pudo restaurar. Intenta de nuevo."),
+  ).toBeInTheDocument();
+});
+
+it("el mensaje de restaurar desaparece al cerrar el diálogo y volver a abrirlo", async () => {
+  mockRestoreRejectedByDocument();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Restaurar clientes" }));
+  const dialog = await screen.findByRole("dialog", { name: /clientes soft eliminados/i });
+  await user.click(await within(dialog).findByRole("button", { name: "Restaurar" }));
+  await within(dialog).findByText(MENSAJE_DOCUMENTO_REPETIDO);
+  await user.click(within(dialog).getByRole("button", { name: /cerrar/i }));
+  await user.click(await screen.findByRole("button", { name: "Restaurar clientes" }));
+
+  const reopened = await screen.findByRole("dialog", { name: /clientes soft eliminados/i });
+  await within(reopened).findByText("Carlos Soto");
+  expect(screen.queryByText(MENSAJE_DOCUMENTO_REPETIDO)).not.toBeInTheDocument();
+});
+
 it("muestra un mensaje cuando no hay clientes soft eliminados", async () => {
   server.use(
     http.get(URL, () => HttpResponse.json([])),
