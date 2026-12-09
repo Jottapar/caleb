@@ -61,6 +61,39 @@ def test_create_item_without_code_generates_one(logged_in_client, session):
     assert response.json()["codigo"] != ""
 
 
+def test_create_item_saves_the_code_without_surrounding_spaces(logged_in_client, session):
+    response = logged_in_client.post(
+        URL,
+        json={
+            "contenido": "1",
+            "codigo": "  HAR-001  ",
+            "nombre": "Harina de trigo",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["codigo"] == "HAR-001"
+
+
+def test_create_item_with_a_code_of_only_spaces_generates_one(logged_in_client, session):
+    response = logged_in_client.post(
+        URL,
+        json={
+            "contenido": "1",
+            "codigo": "   ",
+            "nombre": "Harina de trigo",
+            "impuesto_id": _sin_impuesto_id(session),
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 201
+    # Es el primer producto de la empresa: el generado es P-0001
+    assert response.json()["codigo"] == "P-0001"
+
+
 def test_create_item_rejects_duplicate_code(logged_in_client, session):
     impuesto_id = _sin_impuesto_id(session)
     logged_in_client.post(

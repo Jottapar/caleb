@@ -145,6 +145,9 @@ def create_item(
     _validate_unit(unidad)
     _validate_tax(session, impuesto_id, empresa_id)
 
+    # Sin los espacios de los extremos, como al editar: si no, al escanearlo en el recibo (4d) no
+    # se encontraria. Un codigo de solo espacios queda vacio y se genera uno.
+    codigo = (codigo or "").strip()
     if codigo:
         _validate_code(session, codigo, empresa_id)
     else:
