@@ -60,14 +60,14 @@ def _build_bank_account(
     )
 
 
-def _validate_document(
+def _find_with_document(
     session: Session,
     empresa_id: int,
     tipo: str,
     documento: str,
     excluding_third_party_id: int | None = None,
-) -> None:
-    """El documento no se repite entre terceros del mismo tipo de la empresa (historia 2k).
+) -> ThirdParty | None:
+    """El tercero no eliminado del mismo tipo y empresa que ya tiene ese documento, o None.
     Parte de active_third_parties(): un tercero soft eliminado no bloquea su documento."""
     query = active_third_parties().where(
         ThirdParty.empresa_id == empresa_id,
@@ -77,8 +77,18 @@ def _validate_document(
     # Al editar, el tercero no cuenta contra si mismo: dejar su mismo documento no es un duplicado.
     if excluding_third_party_id is not None:
         query = query.where(ThirdParty.id != excluding_third_party_id)
-    existing = session.exec(query).first()
-    if existing:
+    return session.exec(query).first()
+
+
+def _validate_document(
+    session: Session,
+    empresa_id: int,
+    tipo: str,
+    documento: str,
+    excluding_third_party_id: int | None = None,
+) -> None:
+    """El documento no se repite entre terceros del mismo tipo de la empresa (historia 2k)."""
+    if _find_with_document(session, empresa_id, tipo, documento, excluding_third_party_id):
         raise BusinessError(f"Ya existe un {tipo} con el documento {documento}")
 
 
@@ -211,6 +221,12 @@ def restore_third_party(session: Session, third_party_id: int, empresa_id: int) 
     ).first()
     if not third_party:
         raise NotFoundError("Tercero", third_party_id)
+    # Mientras estaba eliminado otro pudo quedarse con su documento (historia 2l).
+    if _find_with_document(session, empresa_id, third_party.tipo, third_party.documento):
+        raise BusinessError(
+            f"No se puede restaurar: ya existe un {third_party.tipo} con el documento "
+            f"{third_party.documento}. Cambia o elimina ese {third_party.tipo} primero"
+        )
     third_party.deleted_at = None
     third_party.deleted_by_id = None
     session.add(third_party)

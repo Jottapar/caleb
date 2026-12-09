@@ -757,6 +757,66 @@ def test_restore_third_party_keeps_its_activo_value(logged_in_client):
     assert response.json()["activo"] is False
 
 
+@pytest.mark.parametrize("tipo", ["cliente", "proveedor"])
+def test_restore_rejects_when_another_third_party_of_same_type_has_its_document(
+    logged_in_client, tipo
+):
+    eliminado = _create(logged_in_client, tipo=tipo, nombre="Carlos", documento="123")
+    _soft_delete(logged_in_client, eliminado["id"])
+    _create(logged_in_client, tipo=tipo, nombre="Otro Carlos", documento="123")
+
+    response = _restore(logged_in_client, eliminado["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        f"No se puede restaurar: ya existe un {tipo} con el documento 123. "
+        f"Cambia o elimina ese {tipo} primero"
+    )
+    nombres_activos = [tercero["nombre"] for tercero in logged_in_client.get(URL).json()]
+    assert nombres_activos == ["Otro Carlos"]
+    nombres_eliminados = [
+        tercero["nombre"] for tercero in logged_in_client.get(f"{URL}/deleted").json()
+    ]
+    assert nombres_eliminados == ["Carlos"]
+
+
+def test_restore_allows_document_shared_with_the_other_type(logged_in_client):
+    eliminado = _create(logged_in_client, tipo="cliente", nombre="Carlos", documento="123")
+    _soft_delete(logged_in_client, eliminado["id"])
+    _create(logged_in_client, tipo="proveedor", nombre="Carlos Proveedor", documento="123")
+
+    response = _restore(logged_in_client, eliminado["id"])
+
+    assert response.status_code == 200
+
+
+def test_restore_allows_document_of_another_deleted_third_party(logged_in_client):
+    primero = _create(logged_in_client, nombre="Carlos", documento="123")
+    _soft_delete(logged_in_client, primero["id"])
+    # El primero ya no bloquea su documento (2k), asi que se puede crear otro con el.
+    segundo = _create(logged_in_client, nombre="Otro Carlos", documento="123")
+    _soft_delete(logged_in_client, segundo["id"])
+
+    response = _restore(logged_in_client, primero["id"])
+
+    assert response.status_code == 200
+
+
+def test_restore_allows_document_of_a_third_party_in_other_company(logged_in_client, session):
+    eliminado = _create(logged_in_client, nombre="Carlos", documento="123")
+    _soft_delete(logged_in_client, eliminado["id"])
+    otra_empresa = Company(nombre="Otra Empresa")
+    session.add(otra_empresa)
+    session.flush()
+    third_parties_service.create_third_party(
+        session, otra_empresa.id, ThirdPartyCreate(**_payload(nombre="Ajeno", documento="123"))
+    )
+
+    response = _restore(logged_in_client, eliminado["id"])
+
+    assert response.status_code == 200
+
+
 def test_restore_third_party_that_is_not_deleted_returns_404(logged_in_client):
     created = _create(logged_in_client)
 
