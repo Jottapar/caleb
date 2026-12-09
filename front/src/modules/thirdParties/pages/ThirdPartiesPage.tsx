@@ -137,6 +137,19 @@ export function ThirdPartiesPage({ tipo }: Props) {
     });
   }
 
+  // La mutacion vive en la pagina, no en el drawer ni en el dialogo: guarda su ultimo error
+  // hasta que se resetea. Al cerrar se limpia, para que el siguiente tercero no herede el
+  // mensaje del anterior.
+  function closeEditDrawer() {
+    setEditingThirdParty(null);
+    updateThirdParty.reset();
+  }
+
+  function closeDeleteDialog() {
+    setDeletingThirdParty(null);
+    deleteThirdParty.reset();
+  }
+
   function handleUpdate(data: ThirdPartyCreate) {
     if (!editingThirdParty) {
       return;
@@ -226,7 +239,7 @@ export function ThirdPartiesPage({ tipo }: Props) {
         <Drawer.Root
           placement="end"
           open
-          onOpenChange={(details) => !details.open && setEditingThirdParty(null)}
+          onOpenChange={(details) => !details.open && closeEditDrawer()}
         >
           <Drawer.Backdrop />
           <Drawer.Positioner>
@@ -242,7 +255,7 @@ export function ThirdPartiesPage({ tipo }: Props) {
                   banksError={banks.isError}
                   initialValues={editingThirdParty}
                   onSubmit={handleUpdate}
-                  onCancel={() => setEditingThirdParty(null)}
+                  onCancel={closeEditDrawer}
                   isSubmitting={updateThirdParty.isPending}
                   errorMessage={getErrorMessage(updateThirdParty.isError, updateThirdParty.error)}
                 />
@@ -256,7 +269,7 @@ export function ThirdPartiesPage({ tipo }: Props) {
         <Dialog.Root
           role="alertdialog"
           open
-          onOpenChange={(details) => !details.open && setDeletingThirdParty(null)}
+          onOpenChange={(details) => !details.open && closeDeleteDialog()}
         >
           <Dialog.Backdrop />
           <Dialog.Positioner>
@@ -285,7 +298,7 @@ export function ThirdPartiesPage({ tipo }: Props) {
               </Dialog.Body>
               <Dialog.Footer>
                 <HStack>
-                  <Button variant="outline" onClick={() => setDeletingThirdParty(null)}>
+                  <Button variant="outline" onClick={closeDeleteDialog}>
                     Cancelar
                   </Button>
                   <Button

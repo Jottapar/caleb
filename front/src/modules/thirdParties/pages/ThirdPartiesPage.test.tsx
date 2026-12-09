@@ -215,6 +215,57 @@ it("cierra el drawer sin guardar al hacer click en Cerrar", async () => {
   expect(screen.queryByRole("heading", { name: /editar cliente/i })).not.toBeInTheDocument();
 });
 
+const BETO = { ...ANA, id: 2, nombre: "Beto Gómez", documento: "456", email: "beto@example.com" };
+
+it("al cerrar el drawer con un error y editar otro tercero, no se ve el error anterior", async () => {
+  server.use(
+    http.get(URL, () => HttpResponse.json([ANA, BETO])),
+    http.patch(`${URL}/:id`, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "Ya existe un cliente con el documento 456" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const [editarAna, editarBeto] = await screen.findAllByRole("button", { name: /editar/i });
+  await user.click(editarAna);
+  await user.click(await screen.findByRole("button", { name: /guardar/i }));
+  expect(await screen.findByText("Ya existe un cliente con el documento 456")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /cerrar/i }));
+  await user.click(editarBeto);
+
+  expect(await screen.findByDisplayValue("Beto Gómez")).toBeInTheDocument();
+  expect(screen.queryByText("Ya existe un cliente con el documento 456")).not.toBeInTheDocument();
+});
+
+it("al cancelar una eliminacion con error y eliminar otro tercero, no se ve el error anterior", async () => {
+  server.use(
+    http.get(URL, () => HttpResponse.json([ANA, BETO])),
+    http.delete(`${URL}/:id`, () =>
+      HttpResponse.json(
+        { error: "not_found", message: "Tercero no encontrado" },
+        { status: 404 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const [eliminarAna, eliminarBeto] = await screen.findAllByRole("button", { name: /eliminar/i });
+  await user.click(eliminarAna);
+  const dialogAna = await screen.findByRole("alertdialog");
+  await user.click(within(dialogAna).getByRole("button", { name: /eliminar/i }));
+  expect(await within(dialogAna).findByText("Tercero no encontrado")).toBeInTheDocument();
+  await user.click(within(dialogAna).getByRole("button", { name: /cancelar/i }));
+  await user.click(eliminarBeto);
+
+  const dialogBeto = await screen.findByRole("alertdialog", { name: /beto gómez/i });
+  expect(within(dialogBeto).queryByText("Tercero no encontrado")).not.toBeInTheDocument();
+});
+
 it("elimina un tercero al confirmar en el dialogo", async () => {
   let terceros = [ANA];
   server.use(
