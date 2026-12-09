@@ -107,6 +107,57 @@ def test_same_person_can_be_registered_as_client_and_supplier(logged_in_client):
     assert tipos == ["cliente", "proveedor"]
 
 
+@pytest.mark.parametrize("tipo", ["cliente", "proveedor"])
+def test_create_rejects_document_of_another_third_party_of_same_type(logged_in_client, tipo):
+    _create(logged_in_client, tipo=tipo, nombre="Carlos", documento="123")
+
+    response = logged_in_client.post(
+        URL,
+        json=_payload(tipo=tipo, nombre="Otro Carlos", documento="123"),
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == f"Ya existe un {tipo} con el documento 123"
+    nombres = [tercero["nombre"] for tercero in logged_in_client.get(URL).json()]
+    assert nombres == ["Carlos"]
+
+
+def test_create_rejects_document_with_surrounding_spaces_of_existing_one(logged_in_client):
+    _create(logged_in_client, nombre="Carlos", documento="123")
+
+    response = logged_in_client.post(
+        URL,
+        json=_payload(nombre="Otro Carlos", documento=" 123 "),
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Ya existe un cliente con el documento 123"
+
+
+def test_create_allows_document_of_a_deleted_third_party(logged_in_client):
+    eliminado = _create(logged_in_client, nombre="Carlos", documento="123")
+    _soft_delete(logged_in_client, eliminado["id"])
+
+    nuevo = _create(logged_in_client, nombre="Otro Carlos", documento="123")
+
+    assert nuevo["documento"] == "123"
+
+
+def test_create_allows_document_of_a_third_party_in_other_company(logged_in_client, session):
+    otra_empresa = Company(nombre="Otra Empresa")
+    session.add(otra_empresa)
+    session.flush()
+    third_parties_service.create_third_party(
+        session, otra_empresa.id, ThirdPartyCreate(**_payload(nombre="Ajeno", documento="123"))
+    )
+
+    nuevo = _create(logged_in_client, nombre="Carlos", documento="123")
+
+    assert nuevo["documento"] == "123"
+
+
 def test_create_third_party_appears_in_list(logged_in_client):
     _create(logged_in_client, tipo="proveedor", nombre="Insumos SAS")
 
@@ -332,6 +383,34 @@ def test_update_third_party_returns_200_and_updated_data(logged_in_client):
     body = response.json()
     assert body["nombre"] == "Carlos Actualizado"
     assert body["direccion"] == "Carrera 9"
+
+
+@pytest.mark.parametrize("tipo", ["cliente", "proveedor"])
+def test_update_rejects_document_of_another_third_party_of_same_type(logged_in_client, tipo):
+    _create(logged_in_client, tipo=tipo, nombre="Carlos", documento="123")
+    otro = _create(logged_in_client, tipo=tipo, nombre="Ana", documento="456")
+
+    response = logged_in_client.patch(
+        f"{URL}/{otro['id']}", json={"documento": "123"}, headers=_csrf_headers(logged_in_client)
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == f"Ya existe un {tipo} con el documento 123"
+    documentos = {t["nombre"]: t["documento"] for t in logged_in_client.get(URL).json()}
+    assert documentos["Ana"] == "456"
+
+
+def test_update_keeping_its_own_document_is_allowed(logged_in_client):
+    created = _create(logged_in_client, nombre="Carlos", documento="123")
+
+    response = logged_in_client.patch(
+        f"{URL}/{created['id']}",
+        json={"nombre": "Carlos Pérez", "documento": "123"},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["documento"] == "123"
 
 
 def test_update_third_party_accepts_same_type(logged_in_client):
