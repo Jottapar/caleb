@@ -29,7 +29,7 @@ class Receipt(AuditMixin, table=True):
 
 
 class ReceiptItemLine(AuditMixin, table=True):
-    """Una linea de ítem de un recibo. Copia nombre, precio e impuesto al momento de vender."""
+    """Una linea de ítem de un recibo. Copia nombre, precio, costo e impuesto al momento de vender."""
 
     __tablename__ = "recibo_lineas_items"
 
@@ -39,12 +39,14 @@ class ReceiptItemLine(AuditMixin, table=True):
     descripcion: str = Field(max_length=150)
     cantidad: Decimal = Field(sa_type=Numeric(14, 4))
     precio_unitario: Decimal = Field(sa_type=Numeric(14, 2))
+    # Copia del costo de una unidad al vender, con 4 decimales (historia 4j). El margen se calcula.
+    costo_unitario: Decimal = Field(sa_type=Numeric(14, 4), default=0)
     impuesto_porcentaje: Decimal = Field(sa_type=Numeric(5, 2))
     total_linea: Decimal = Field(sa_type=Numeric(14, 2))
 
 
 class ReceiptSheetLine(AuditMixin, table=True):
-    """Una ficha tecnica vendida en un recibo. Copia nombre, precio e impuesto al vender.
+    """Una ficha tecnica vendida en un recibo. Copia nombre, precio, costo e impuesto al vender.
 
     Tabla aparte de `recibo_lineas_items` para no dejar `item_id` o `ficha_tecnica_id` vacios.
     """
@@ -57,6 +59,8 @@ class ReceiptSheetLine(AuditMixin, table=True):
     descripcion: str = Field(max_length=150)
     cantidad: Decimal = Field(sa_type=Numeric(14, 4))
     precio_unitario: Decimal = Field(sa_type=Numeric(14, 2))
+    # Copia del costo de una unidad al vender, con 4 decimales (historia 4j). El margen se calcula.
+    costo_unitario: Decimal = Field(sa_type=Numeric(14, 4), default=0)
     impuesto_porcentaje: Decimal = Field(sa_type=Numeric(5, 2))
     total_linea: Decimal = Field(sa_type=Numeric(14, 2))
 

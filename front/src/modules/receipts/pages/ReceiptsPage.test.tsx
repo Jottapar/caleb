@@ -12,11 +12,19 @@ const THIRD_PARTIES_URL = "/api/v1/third-parties";
 const ITEMS_URL = "/api/v1/items";
 const BANKS_URL = "/api/v1/banks";
 const SHEETS_URL = "/api/v1/technical-sheets";
+const TAXES_URL = "/api/v1/taxes";
 
-// La pantalla también pide las fichas técnicas. Por defecto no hay ninguna; un test que las
-// necesite declara su propio handler con server.use, que tiene prioridad sobre este.
+const SIN_IMPUESTO = { id: 1, nombre: "Sin impuesto", porcentaje: "0.00", activo: true };
+const IVA_19 = { id: 2, nombre: "IVA 19%", porcentaje: "19.00", activo: true };
+
+// La pantalla también pide las fichas técnicas y los impuestos (para los totales del carrito).
+// Por defecto no hay fichas; un test que las necesite declara su propio handler con server.use,
+// que tiene prioridad sobre este.
 beforeEach(() => {
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([])));
+  server.use(
+    http.get(SHEETS_URL, () => HttpResponse.json([])),
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO, IVA_19])),
+  );
 });
 
 const FICHA = {
@@ -72,6 +80,8 @@ const RECIBO = {
   subtotal: "10000.00",
   impuestos_total: "0.00",
   total: "10000.00",
+  costo_total: "4000.00",
+  margen: "60.00",
   notas: "",
   saldo: "0.00",
   lineas: [
@@ -81,6 +91,9 @@ const RECIBO = {
       descripcion: "Pan",
       cantidad: "2.0000",
       precio_unitario: "5000.00",
+      costo_unitario: "2000.0000",
+      costo_total: "4000.00",
+      margen: "60.00",
       impuesto_porcentaje: "0.00",
       total_linea: "10000.00",
     },
@@ -1088,7 +1101,7 @@ it("muestra el detalle completo de un recibo al hacer clic en Ver", async () => 
   expect(within(dialog).getByText(/2026-11-11/)).toBeInTheDocument();
   expect(within(dialog).getByRole("cell", { name: "Pan" })).toBeInTheDocument();
   expect(
-    within(dialog).getByRole("cell", { name: "2.0000" }),
+    within(dialog).getByRole("cell", { name: "2" }),
   ).toBeInTheDocument();
   expect(
     within(dialog).getByRole("cell", { name: "5000.00" }),
@@ -1687,4 +1700,216 @@ it("el campo de precio de la línea indica que está en pesos colombianos (COP)"
 
   const celda = within(dialog).getByLabelText("Precio de Pan").closest("td");
   expect(within(celda as HTMLElement).getByText("COP")).toBeInTheDocument();
+});
+
+// --- Costo y margen en el recibo (historia 4j) ---
+
+// Abre «Crear Recibo» y devuelve la ventana, ya con los productos cargados
+async function openCreateDialog(user: ReturnType<typeof userEvent.setup>) {
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText("Producto");
+  return dialog;
+}
+
+async function addLine(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+  producto: string,
+  cantidad: string,
+) {
+  await user.selectOptions(within(dialog).getByLabelText("Producto"), producto);
+  await user.type(within(dialog).getByLabelText("Cantidad"), cantidad);
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+}
+
+async function changePrice(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+  nombre: string,
+  precio: string,
+) {
+  const campo = within(dialog).getByLabelText(`Precio de ${nombre}`);
+  await user.clear(campo);
+  await user.type(campo, precio);
+}
+
+// Camisa: cuesta $32.600, se vende en $50.000 y lleva IVA del 19 %
+const CAMISA = {
+  ...PRODUCTO,
+  id: 2,
+  codigo: "P-0002",
+  nombre: "Camisa",
+  costo: "32600.00",
+  costo_unidad: "32600.0000",
+  precio_venta: "50000.00",
+  impuesto_id: 2,
+};
+
+it("cada línea del carrito muestra su costo unitario, su costo total y su margen, y se recalculan al cambiar la cantidad o el precio", async () => {
+  mockBase([http.get(SHEETS_URL, () => HttpResponse.json([FICHA]))]);
+  const user = userEvent.setup();
+  const dialog = await openCreateDialog(user);
+
+  await addLine(user, dialog, "Pan", "2");
+  await addLine(user, dialog, "Corte completo (ficha F-0001)", "1");
+
+  // Pan: cuesta $2.000; 2 cuestan $4.000; (5.000 - 2.000) / 5.000 = 60 %
+  expect(within(dialog).getByLabelText("Costo unitario de Pan")).toHaveTextContent("2000.0000");
+  expect(within(dialog).getByLabelText("Costo total de Pan")).toHaveTextContent("4000.00");
+  expect(within(dialog).getByLabelText("Margen de Pan")).toHaveTextContent("60.00 %");
+  // La ficha: cuesta $9.000 y se vende en $25.000: 64 %
+  expect(within(dialog).getByLabelText("Costo unitario de Corte completo")).toHaveTextContent(
+    "9000.00",
+  );
+  expect(within(dialog).getByLabelText("Margen de Corte completo")).toHaveTextContent("64.00 %");
+
+  // A $4.000: (4.000 - 2.000) / 4.000 = 50 %
+  await changePrice(user, dialog, "Pan", "4000");
+  expect(within(dialog).getByLabelText("Margen de Pan")).toHaveTextContent("50.00 %");
+
+  // Escanear otro pan: 3 panes cuestan $6.000
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+  expect(within(dialog).getByLabelText("Costo total de Pan")).toHaveTextContent("6000.00");
+});
+
+it("debajo del carrito se ven el subtotal, los impuestos, el total, el costo total y el margen total", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO, CAMISA])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+  const dialog = await openCreateDialog(user);
+
+  await addLine(user, dialog, "Camisa", "1");
+  await addLine(user, dialog, "Pan", "1");
+
+  // Subtotal 50.000 + 5.000 = 55.000; IVA solo de la camisa: 9.500; costo 32.600 + 2.000 = 34.600;
+  // margen (55.000 - 34.600) / 55.000 = 37,09 %
+  expect(within(dialog).getByText("Subtotal: 55000.00")).toBeInTheDocument();
+  expect(within(dialog).getByText("Impuestos: 9500.00")).toBeInTheDocument();
+  expect(within(dialog).getByText("Total: 64500.00")).toBeInTheDocument();
+  expect(within(dialog).getByText("Costo total: 34600.00")).toBeInTheDocument();
+  expect(within(dialog).getByText("Margen total: 37.09 %")).toBeInTheDocument();
+
+  // La camisa a $40.000: subtotal 45.000; IVA 7.600; total 52.600; (45.000 - 34.600) / 45.000
+  await changePrice(user, dialog, "Camisa", "40000");
+  expect(within(dialog).getByText("Subtotal: 45000.00")).toBeInTheDocument();
+  expect(within(dialog).getByText("Impuestos: 7600.00")).toBeInTheDocument();
+  expect(within(dialog).getByText("Total: 52600.00")).toBeInTheDocument();
+  expect(within(dialog).getByText("Margen total: 23.11 %")).toBeInTheDocument();
+});
+
+it("con precio 0 el margen de la línea queda vacío", async () => {
+  mockBase();
+  const user = userEvent.setup();
+  const dialog = await openCreateDialog(user);
+
+  await addLine(user, dialog, "Pan", "1");
+  await changePrice(user, dialog, "Pan", "0");
+
+  expect(within(dialog).getByLabelText("Margen de Pan")).toBeEmptyDOMElement();
+  expect(within(dialog).getByText("Margen total:")).toBeInTheDocument();
+  // El costo sí se ve: regalarlo también cuesta
+  expect(within(dialog).getByLabelText("Costo total de Pan")).toHaveTextContent("2000.00");
+});
+
+it("una línea con el precio por debajo del costo dice «Vendes a pérdida» y el recibo se puede crear igual", async () => {
+  let creado = false;
+  mockBase([
+    http.post(RECEIPTS_URL, () => {
+      creado = true;
+      return HttpResponse.json(RECIBO, { status: 201 });
+    }),
+  ]);
+  const user = userEvent.setup();
+  const dialog = await openCreateDialog(user);
+  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
+  await addLine(user, dialog, "Pan", "1");
+  const fila = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr") as HTMLElement;
+
+  // Al costo ($2.000) no es pérdida: el margen es 0
+  await changePrice(user, dialog, "Pan", "2000");
+  expect(within(fila).queryByText("Vendes a pérdida")).not.toBeInTheDocument();
+
+  await changePrice(user, dialog, "Pan", "1500");
+  expect(within(fila).getByText("Vendes a pérdida")).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(creado).toBe(true);
+});
+
+it("el detalle del recibo muestra el costo y el margen de cada línea y del total", async () => {
+  const conFicha = {
+    ...RECIBO,
+    subtotal: "10000.00",
+    costo_total: "13000.00",
+    margen: "-30.00",
+    lineas_fichas: [
+      {
+        id: 1,
+        ficha_tecnica_id: 1,
+        descripcion: "Corte completo",
+        cantidad: "1.0000",
+        precio_unitario: "0.00",
+        costo_unitario: "9000.0000",
+        costo_total: "9000.00",
+        margen: null,
+        impuesto_porcentaje: "0.00",
+        total_linea: "0.00",
+      },
+    ],
+  };
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([conFicha])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const dialog = await screen.findByRole("dialog");
+
+  // Lo que dice el recibo guardado, no el costo actual del producto o la ficha
+  expect(within(dialog).getByLabelText("Costo unitario de Pan")).toHaveTextContent("2000.0000");
+  expect(within(dialog).getByLabelText("Costo total de Pan")).toHaveTextContent("4000.00");
+  expect(within(dialog).getByLabelText("Margen de Pan")).toHaveTextContent("60.00 %");
+  expect(within(dialog).getByLabelText("Costo unitario de Corte completo")).toHaveTextContent(
+    "9000.0000",
+  );
+  expect(within(dialog).getByLabelText("Margen de Corte completo")).toBeEmptyDOMElement();
+  expect(within(dialog).getByText("Costo total: 13000.00")).toBeInTheDocument();
+  expect(within(dialog).getByText("Margen total: -30.00 %")).toBeInTheDocument();
+});
+
+it("el detalle del recibo muestra la cantidad sin ceros de sobra", async () => {
+  const conDecimales = {
+    ...RECIBO,
+    lineas: [
+      RECIBO.lineas[0],
+      { ...RECIBO.lineas[0], id: 2, descripcion: "Harina", cantidad: "1.2300" },
+    ],
+  };
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([conDecimales])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const dialog = await screen.findByRole("dialog");
+
+  // "2.0000" → "2" y "1.2300" → "1,23"
+  const pan = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr") as HTMLElement;
+  expect(within(pan).getByRole("cell", { name: "2" })).toBeInTheDocument();
+  const harina = within(dialog).getByRole("cell", { name: "Harina" }).closest("tr") as HTMLElement;
+  expect(within(harina).getByRole("cell", { name: "1,23" })).toBeInTheDocument();
 });

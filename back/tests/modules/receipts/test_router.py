@@ -1728,3 +1728,137 @@ def test_create_receipt_rejects_a_line_without_price(logged_in_client, session):
         response = _post_receipt(logged_in_client, cliente_id, **linea)
 
         assert response.status_code == 422
+
+
+# --- Costo y margen en el recibo (historia 4j) ---
+
+
+def test_receipt_line_of_a_product_copies_its_unit_cost(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    shampoo = _shampoo_de_300_ml(logged_in_client, session)
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas=[{"item_id": shampoo["id"], "cantidad": "10", "precio_unitario": "100"}],
+    )
+
+    assert response.status_code == 201
+    linea = logged_in_client.get(f"{URL}/{response.json()['id']}").json()["lineas"][0]
+    # $19.000 / 300 ml = $63,3333 el ml; 10 ml cuestan $633,33
+    assert linea["costo_unitario"] == "63.3333"
+    assert linea["costo_total"] == "633.33"
+
+
+def test_receipt_line_of_a_sheet_copies_its_cost_with_supplies_services_and_children(
+    logged_in_client, session
+):
+    cliente_id = _create_cliente(logged_in_client)
+    tomate = _tomate_en_kg(logged_in_client, session, cantidad_inicial="10")
+    pan = _create_item(logged_in_client, session, es_insumo=True, cantidad_inicial="20")
+    hamburguesa = _hamburguesa_con_salsa(logged_in_client, session, tomate, pan)
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas_fichas=[
+            {"ficha_tecnica_id": hamburguesa["id"], "cantidad": "2", "precio_unitario": "25000"}
+        ],
+    )
+
+    assert response.status_code == 201
+    linea = logged_in_client.get(f"{URL}/{response.json()['id']}").json()["lineas_fichas"][0]
+    # 1 pan ($2.000) + el corte ($8.000) + 0,05 de salsa (200 g de tomate a $6.000 el kg = $1.200,
+    # x 0,05 = $60) = $10.060 la hamburguesa; 2 cuestan $20.120
+    assert linea["costo_unitario"] == "10060.0000"
+    assert linea["costo_total"] == "20120.00"
+
+
+def test_receipt_keeps_its_cost_when_the_product_and_sheet_costs_change_later(
+    logged_in_client, session
+):
+    cliente_id = _create_cliente(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    gel = _gel(logged_in_client, session)
+    ficha = _create_sheet(logged_in_client, session, [(gel, 1)])
+    recibo = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas=[{"item_id": pan["id"], "cantidad": "1", "precio_unitario": "5000"}],
+        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": "25000"}],
+    ).json()
+
+    for item_id in (pan["id"], gel["id"]):
+        logged_in_client.patch(
+            f"{ITEMS_URL}/{item_id}", json={"costo": "9999"}, headers=_csrf_headers(logged_in_client)
+        )
+
+    detalle = logged_in_client.get(f"{URL}/{recibo['id']}").json()
+    # El pan costaba $2.000; la ficha, 1 gel ($1.000) + el corte ($8.000) = $9.000
+    assert detalle["lineas"][0]["costo_unitario"] == "2000.0000"
+    assert detalle["lineas_fichas"][0]["costo_unitario"] == "9000.0000"
+
+
+def test_receipt_returns_the_margin_of_each_line_and_of_the_total(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    camisa = _create_item(
+        logged_in_client, session, nombre="Camisa", costo="32600", impuesto_id=_iva_19_id(session)
+    )
+    pan = _create_item(logged_in_client, session)
+    ficha = _create_sheet(logged_in_client, session, [(_gel(logged_in_client, session), 1)])
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas=[
+            {"item_id": camisa["id"], "cantidad": "1", "precio_unitario": "50000"},
+            {"item_id": pan["id"], "cantidad": "1", "precio_unitario": "5000"},
+        ],
+        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": "12000"}],
+    )
+
+    assert response.status_code == 201
+    detalle = logged_in_client.get(f"{URL}/{response.json()['id']}").json()
+    margenes = {linea["descripcion"]: linea["margen"] for linea in detalle["lineas"]}
+    # (50.000 - 32.600) / 50.000 = 34,8 %: el IVA no cuenta, el margen es antes de impuesto
+    assert margenes["Camisa"] == "34.80"
+    # (5.000 - 2.000) / 5.000 = 60 %
+    assert margenes["Pan"] == "60.00"
+    # (12.000 - 9.000) / 12.000 = 25 %
+    assert detalle["lineas_fichas"][0]["margen"] == "25.00"
+    # Costo total 32.600 + 2.000 + 9.000 = 43.600; subtotal 67.000; (67.000 - 43.600) / 67.000
+    assert detalle["costo_total"] == "43600.00"
+    assert detalle["margen"] == "34.93"
+
+
+def test_margin_is_empty_when_the_price_is_zero(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas=[{"item_id": pan["id"], "cantidad": "1", "precio_unitario": "0"}],
+    )
+
+    assert response.status_code == 201
+    detalle = logged_in_client.get(f"{URL}/{response.json()['id']}").json()
+    assert detalle["lineas"][0]["margen"] is None
+    assert detalle["margen"] is None
+    assert detalle["costo_total"] == "2000.00"
+
+
+def test_receipt_is_created_when_a_line_is_sold_below_its_cost(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas=[{"item_id": pan["id"], "cantidad": "1", "precio_unitario": "1500"}],
+    )
+
+    assert response.status_code == 201
+    # (1.500 - 2.000) / 1.500 = -33,33 %: a perdida, pero se crea
+    assert response.json()["lineas"][0]["margen"] == "-33.33"
+    assert response.json()["margen"] == "-33.33"

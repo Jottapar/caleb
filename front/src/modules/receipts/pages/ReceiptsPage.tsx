@@ -13,6 +13,7 @@ import { useState } from "react";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { useItems } from "../../items/hooks/useItems";
+import { useTaxes } from "../../taxes";
 import { useTechnicalSheets } from "../../technicalSheets";
 import { useThirdParties } from "../../thirdParties/hooks/useThirdParties";
 import { CreateReceiptDialog } from "../components/CreateReceiptDialog";
@@ -71,6 +72,8 @@ export function ReceiptsPage() {
   const thirdParties = useThirdParties();
   const items = useItems();
   const sheets = useTechnicalSheets();
+  // El porcentaje de cada impuesto, para los totales del carrito (historia 4j)
+  const taxes = useTaxes();
   const createReceipt = useCreateReceipt();
   const cancelReceipt = useCancelReceipt();
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -300,6 +303,7 @@ export function ReceiptsPage() {
           thirdParties={clientes}
           items={vendibles}
           sheets={fichasVendibles}
+          taxes={taxes.data ?? []}
           terceroId={terceroId}
           onTerceroChange={setTerceroId}
           condicion={condicion}

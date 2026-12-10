@@ -1,5 +1,7 @@
 import { Button, Dialog, HStack, Stack, Table, Text } from "@chakra-ui/react";
 
+import { formatQuantity } from "../../../shared/lib/formatters";
+import { formatMargin } from "../margin";
 import { estadoLabel } from "../receiptLabels";
 import type { Receipt } from "../types";
 
@@ -17,7 +19,12 @@ export function ReceiptDetailDialog({
   onCancelRequest,
 }: Props) {
   return (
-    <Dialog.Root open onOpenChange={(details) => !details.open && onClose()}>
+    // Ancha: la tabla lleva siete columnas desde que muestra el costo y el margen (historia 4j)
+    <Dialog.Root
+      open
+      size="xl"
+      onOpenChange={(details) => !details.open && onClose()}
+    >
       <Dialog.Backdrop />
       <Dialog.Positioner>
         <Dialog.Content>
@@ -32,39 +39,68 @@ export function ReceiptDetailDialog({
                 <Text>Estado: {estadoLabel(receipt.estado)}</Text>
               </Stack>
 
-              <Table.Root>
-                <Table.Header>
-                  <Table.Row>
-                    <Table.ColumnHeader>Producto</Table.ColumnHeader>
-                    <Table.ColumnHeader>Cantidad</Table.ColumnHeader>
-                    <Table.ColumnHeader>Precio</Table.ColumnHeader>
-                    <Table.ColumnHeader>Total</Table.ColumnHeader>
-                  </Table.Row>
-                </Table.Header>
-                <Table.Body>
-                  {receipt.lineas.map((linea) => (
-                    <Table.Row key={linea.id}>
-                      <Table.Cell>{linea.descripcion}</Table.Cell>
-                      <Table.Cell>{linea.cantidad}</Table.Cell>
-                      <Table.Cell>{linea.precio_unitario}</Table.Cell>
-                      <Table.Cell>{linea.total_linea}</Table.Cell>
+              <Table.ScrollArea>
+                <Table.Root>
+                  <Table.Header>
+                    <Table.Row>
+                      <Table.ColumnHeader>Producto</Table.ColumnHeader>
+                      <Table.ColumnHeader>Cantidad</Table.ColumnHeader>
+                      <Table.ColumnHeader>Precio</Table.ColumnHeader>
+                      <Table.ColumnHeader>Total</Table.ColumnHeader>
+                      <Table.ColumnHeader>Costo unitario</Table.ColumnHeader>
+                      <Table.ColumnHeader>Costo total</Table.ColumnHeader>
+                      <Table.ColumnHeader>Margen</Table.ColumnHeader>
                     </Table.Row>
-                  ))}
-                  {receipt.lineas_fichas.map((linea) => (
-                    <Table.Row key={`ficha-${linea.id}`}>
-                      <Table.Cell>{linea.descripcion} (ficha)</Table.Cell>
-                      <Table.Cell>{linea.cantidad}</Table.Cell>
-                      <Table.Cell>{linea.precio_unitario}</Table.Cell>
-                      <Table.Cell>{linea.total_linea}</Table.Cell>
-                    </Table.Row>
-                  ))}
-                </Table.Body>
-              </Table.Root>
+                  </Table.Header>
+                  <Table.Body>
+                    {/* El costo y el margen son los del momento de la venta: los trae el backend */}
+                    {[
+                      ...receipt.lineas.map((linea) => ({
+                        ...linea,
+                        key: `item-${linea.id}`,
+                        nombre: linea.descripcion,
+                      })),
+                      ...receipt.lineas_fichas.map((linea) => ({
+                        ...linea,
+                        key: `ficha-${linea.id}`,
+                        nombre: `${linea.descripcion} (ficha)`,
+                      })),
+                    ].map((linea) => (
+                      <Table.Row key={linea.key}>
+                        <Table.Cell>{linea.nombre}</Table.Cell>
+                        {/* "1.0000" → "1" y "1.2300" → "1,23" */}
+                        <Table.Cell>
+                          {formatQuantity(linea.cantidad)}
+                        </Table.Cell>
+                        <Table.Cell>{linea.precio_unitario}</Table.Cell>
+                        <Table.Cell>{linea.total_linea}</Table.Cell>
+                        <Table.Cell
+                          aria-label={`Costo unitario de ${linea.descripcion}`}
+                        >
+                          {linea.costo_unitario}
+                        </Table.Cell>
+                        <Table.Cell
+                          aria-label={`Costo total de ${linea.descripcion}`}
+                        >
+                          {linea.costo_total}
+                        </Table.Cell>
+                        <Table.Cell
+                          aria-label={`Margen de ${linea.descripcion}`}
+                        >
+                          {formatMargin(linea.margen)}
+                        </Table.Cell>
+                      </Table.Row>
+                    ))}
+                  </Table.Body>
+                </Table.Root>
+              </Table.ScrollArea>
 
               <Stack gap="1">
                 <Text>Subtotal: {receipt.subtotal}</Text>
                 <Text>Impuesto: {receipt.impuestos_total}</Text>
                 <Text fontWeight="bold">Total: {receipt.total}</Text>
+                <Text>Costo total: {receipt.costo_total}</Text>
+                <Text>Margen total: {formatMargin(receipt.margen)}</Text>
               </Stack>
             </Stack>
           </Dialog.Body>

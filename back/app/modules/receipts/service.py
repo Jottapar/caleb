@@ -15,8 +15,10 @@ from app.modules.receipts.models import (
 )
 from app.modules.receipts.schemas import (
     ReceiptItemLineCreate,
+    ReceiptItemLineRead,
     ReceiptRead,
     ReceiptSheetLineCreate,
+    ReceiptSheetLineRead,
 )
 from app.modules.taxes.models import Tax
 from app.modules.technical_sheets.models import (
@@ -25,6 +27,7 @@ from app.modules.technical_sheets.models import (
     TechnicalSheetItemLine,
 )
 from app.modules.technical_sheets.queries import active_sheets
+from app.modules.technical_sheets.service import sheet_cost
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
@@ -34,6 +37,14 @@ CONDICIONES_VALIDAS = {"contado", "credito"}
 
 def _round(monto: Decimal) -> Decimal:
     return monto.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _margin(precio: Decimal, costo: Decimal) -> Decimal | None:
+    """Margen % = (precio - costo) / precio x 100, con 2 decimales. Con precio 0 no se puede
+    dividir: el margen queda vacio (None). Negativo es vender a perdida (historia 4j)."""
+    if precio == 0:
+        return None
+    return _round((precio - costo) / precio * 100)
 
 
 def _validate_third_party(session: Session, tercero_id: int, empresa_id: int) -> None:
@@ -208,6 +219,8 @@ def create_receipt(
                 descripcion=item.nombre,
                 cantidad=linea.cantidad,
                 precio_unitario=linea.precio_unitario,
+                # El costo de una unidad del producto en este momento (historia 4j)
+                costo_unitario=item.costo_unidad_redondeado,
                 impuesto_porcentaje=tax.porcentaje,
                 total_linea=total_linea,
             )
@@ -236,6 +249,10 @@ def create_receipt(
                 descripcion=sheet.nombre,
                 cantidad=linea.cantidad,
                 precio_unitario=linea.precio_unitario,
+                # El costo de la ficha en este momento: insumos, servicios e hijas (historia 4j)
+                costo_unitario=sheet_cost(session, sheet.id).quantize(
+                    Decimal("0.0001"), rounding=ROUND_HALF_UP
+                ),
                 impuesto_porcentaje=tax.porcentaje,
                 total_linea=total_linea,
             )
@@ -295,14 +312,37 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
     lineas_fichas = session.exec(
         select(ReceiptSheetLine).where(ReceiptSheetLine.recibo_id == receipt.id)
     ).all()
+    # El costo de la linea y los margenes se calculan con el precio y el costo copiados al vender
+    # (historia 4j): no se guardan.
+    lineas_read = [
+        ReceiptItemLineRead(
+            **linea.model_dump(),
+            costo_total=_round(linea.costo_unitario * linea.cantidad),
+            margen=_margin(linea.precio_unitario, linea.costo_unitario),
+        )
+        for linea in lineas
+    ]
+    lineas_fichas_read = [
+        ReceiptSheetLineRead(
+            **linea.model_dump(),
+            costo_total=_round(linea.costo_unitario * linea.cantidad),
+            margen=_margin(linea.precio_unitario, linea.costo_unitario),
+        )
+        for linea in lineas_fichas
+    ]
+    costo_total = sum(
+        (linea.costo_total for linea in [*lineas_read, *lineas_fichas_read]), Decimal(0)
+    )
     # `session.get` lee al cliente sin el filtro de eliminados: un recibo viejo conserva el nombre.
     cliente = session.get(ThirdParty, receipt.tercero_id)
     return ReceiptRead(
         **receipt.model_dump(),
         cliente_nombre=cliente.nombre,
         saldo=get_balance(session, receipt),
-        lineas=list(lineas),
-        lineas_fichas=list(lineas_fichas),
+        costo_total=costo_total,
+        margen=_margin(receipt.subtotal, costo_total),
+        lineas=lineas_read,
+        lineas_fichas=lineas_fichas_read,
     )
 
 

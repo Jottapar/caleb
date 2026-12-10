@@ -34,6 +34,9 @@ class ReceiptItemLineRead(SQLModel):
     descripcion: str
     cantidad: Decimal
     precio_unitario: Decimal
+    costo_unitario: Decimal
+    costo_total: Decimal  # costo_unitario x cantidad, calculado (historia 4j)
+    margen: Decimal | None  # % calculado; None si el precio es 0
     impuesto_porcentaje: Decimal
     total_linea: Decimal
 
@@ -44,6 +47,9 @@ class ReceiptSheetLineRead(SQLModel):
     descripcion: str
     cantidad: Decimal
     precio_unitario: Decimal
+    costo_unitario: Decimal
+    costo_total: Decimal  # costo_unitario x cantidad, calculado (historia 4j)
+    margen: Decimal | None  # % calculado; None si el precio es 0
     impuesto_porcentaje: Decimal
     total_linea: Decimal
 
@@ -60,6 +66,8 @@ class ReceiptRead(SQLModel):
     subtotal: Decimal
     impuestos_total: Decimal
     total: Decimal
+    costo_total: Decimal  # suma del costo de las lineas, calculado (historia 4j)
+    margen: Decimal | None  # % con el subtotal y el costo total; None si el subtotal es 0
     notas: str
     saldo: Decimal
     lineas: list[ReceiptItemLineRead]

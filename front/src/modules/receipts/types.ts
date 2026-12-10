@@ -5,6 +5,9 @@ export type ReceiptItemLine = {
   descripcion: string;
   cantidad: string;
   precio_unitario: string;
+  costo_unitario: string; // → "63.3333": copia del costo de una unidad al vender (historia 4j)
+  costo_total: string; // costo_unitario × cantidad, calculado por el backend
+  margen: string | null; // → "34.80" (%); null si el precio es 0
   impuesto_porcentaje: string;
   total_linea: string;
 };
@@ -16,6 +19,9 @@ export type ReceiptSheetLine = {
   descripcion: string;
   cantidad: string;
   precio_unitario: string;
+  costo_unitario: string; // → "63.3333": copia del costo de una unidad al vender (historia 4j)
+  costo_total: string; // costo_unitario × cantidad, calculado por el backend
+  margen: string | null; // → "34.80" (%); null si el precio es 0
   impuesto_porcentaje: string;
   total_linea: string;
 };
@@ -32,6 +38,8 @@ export type Receipt = {
   subtotal: string;
   impuestos_total: string;
   total: string;
+  costo_total: string; // suma del costo de las líneas (historia 4j)
+  margen: string | null; // con el subtotal y el costo total; null si el subtotal es 0
   notas: string;
   saldo: string;
   lineas: ReceiptItemLine[];

@@ -13,15 +13,19 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 
+import { formatQuantity } from "../../../shared/lib/formatters";
 import type { Item } from "../../items/types";
+import type { Tax } from "../../taxes";
 import type { TechnicalSheet } from "../../technicalSheets";
 import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
+import { formatMargin, margin, round2 } from "../margin";
 import type { ReceiptCartLine } from "../types";
 
 type Props = {
   thirdParties: ThirdParty[];
   items: Item[]; // solo productos activos que se venden
   sheets: TechnicalSheet[]; // solo fichas técnicas activas
+  taxes: Tax[]; // para los impuestos del carrito
   terceroId: string;
   onTerceroChange: (terceroId: string) => void;
   condicion: string;
@@ -42,6 +46,7 @@ export function CreateReceiptDialog({
   thirdParties,
   items,
   sheets,
+  taxes,
   terceroId,
   onTerceroChange,
   condicion,
@@ -177,6 +182,39 @@ export function CreateReceiptDialog({
     setCantidad("");
   }
 
+  // Costo, margen e impuesto de cada línea (historia 4j), con el costo ACTUAL del producto o la
+  // ficha: el backend copia el suyo al crear el recibo. Se redondea cada línea, como el backend.
+  const cartLines = lineas.map((linea) => {
+    const item =
+      linea.kind === "item" ? items.find((i) => i.id === linea.id) : undefined;
+    const sheet =
+      linea.kind === "sheet"
+        ? sheets.find((s) => s.id === linea.id)
+        : undefined;
+    // Un producto trae el costo de una unidad; una ficha, su costo calculado
+    const costoUnitario = item?.costo_unidad ?? sheet?.costo ?? "0";
+    const impuestoId = item?.impuesto_id ?? sheet?.impuesto_id;
+    const porcentaje = Number(
+      taxes.find((tax) => tax.id === impuestoId)?.porcentaje ?? 0,
+    );
+    const cantidad = Number(linea.cantidad);
+    const precio = Number(linea.precio) || 0;
+    const totalLinea = round2(cantidad * precio);
+    return {
+      linea,
+      costoUnitario,
+      costoTotal: round2(cantidad * Number(costoUnitario)),
+      margen: margin(precio, Number(costoUnitario)),
+      // Solo con un precio escrito: un campo vacío no es vender a pérdida
+      aPerdida: linea.precio.trim() !== "" && precio < Number(costoUnitario),
+      totalLinea,
+      impuesto: round2((totalLinea * porcentaje) / 100),
+    };
+  });
+  const subtotal = cartLines.reduce((suma, l) => suma + l.totalLinea, 0);
+  const impuestos = cartLines.reduce((suma, l) => suma + l.impuesto, 0);
+  const costoTotal = cartLines.reduce((suma, l) => suma + l.costoTotal, 0);
+
   // Lo que todavía falta para poder crear el recibo, en palabras, para explicar el botón.
   const faltan = [
     !terceroId && "elegir un cliente",
@@ -187,13 +225,20 @@ export function CreateReceiptDialog({
     lineas.length === 0 && "agregar al menos un producto o ficha técnica",
     // El 0 vale (lo que se regala); vacío, negativo o algo que no es número, no
     ...lineas
-      .filter((linea) => !(linea.precio.trim() !== "" && Number(linea.precio) >= 0))
+      .filter(
+        (linea) => !(linea.precio.trim() !== "" && Number(linea.precio) >= 0),
+      )
       .map((linea) => `poner un precio válido a ${linea.nombre}`),
   ].filter(Boolean);
 
   return (
     <>
-      <Dialog.Root open onOpenChange={(details) => !details.open && onClose()}>
+      {/* Ancha: el carrito lleva precio, costo y margen por línea (historia 4j) */}
+      <Dialog.Root
+        open
+        size="xl"
+        onOpenChange={(details) => !details.open && onClose()}
+      >
         <Dialog.Backdrop />
         <Dialog.Positioner>
           <Dialog.Content>
@@ -365,47 +410,92 @@ export function CreateReceiptDialog({
                 )}
 
                 {lineas.length > 0 && (
-                  <Table.Root>
-                    <Table.Header>
-                      <Table.Row>
-                        <Table.ColumnHeader>
-                          Producto o ficha
-                        </Table.ColumnHeader>
-                        <Table.ColumnHeader>Cantidad</Table.ColumnHeader>
-                        <Table.ColumnHeader>Precio</Table.ColumnHeader>
-                        <Table.ColumnHeader></Table.ColumnHeader>
-                      </Table.Row>
-                    </Table.Header>
-                    <Table.Body>
-                      {lineas.map((linea) => (
-                        <Table.Row key={`${linea.kind}-${linea.id}`}>
-                          <Table.Cell>{linea.nombre}</Table.Cell>
-                          <Table.Cell>{linea.cantidad}</Table.Cell>
-                          <Table.Cell>
-                            {/* Solo Colombia, solo COP: se dice al lado para que no quede duda */}
-                            <InputGroup endElement="COP">
-                              <Input
-                                aria-label={`Precio de ${linea.nombre}`}
-                                value={linea.precio}
-                                onChange={(event) =>
-                                  onPriceChange(linea, event.target.value)
-                                }
-                              />
-                            </InputGroup>
-                          </Table.Cell>
-                          <Table.Cell>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => onRemoveLine(linea)}
-                            >
-                              Quitar
-                            </Button>
-                          </Table.Cell>
+                  <Table.ScrollArea>
+                    <Table.Root>
+                      <Table.Header>
+                        <Table.Row>
+                          <Table.ColumnHeader>
+                            Producto o ficha
+                          </Table.ColumnHeader>
+                          <Table.ColumnHeader>Cantidad</Table.ColumnHeader>
+                          <Table.ColumnHeader>Precio</Table.ColumnHeader>
+                          <Table.ColumnHeader>
+                            Costo unitario
+                          </Table.ColumnHeader>
+                          <Table.ColumnHeader>Costo total</Table.ColumnHeader>
+                          <Table.ColumnHeader>Margen</Table.ColumnHeader>
+                          <Table.ColumnHeader></Table.ColumnHeader>
                         </Table.Row>
-                      ))}
-                    </Table.Body>
-                  </Table.Root>
+                      </Table.Header>
+                      <Table.Body>
+                        {cartLines.map(({ linea, ...calculo }) => (
+                          <Table.Row key={`${linea.kind}-${linea.id}`}>
+                            <Table.Cell>{linea.nombre}</Table.Cell>
+                            <Table.Cell>
+                              {formatQuantity(linea.cantidad)}
+                            </Table.Cell>
+                            <Table.Cell>
+                              {/* Solo Colombia, solo COP: se dice al lado para que no quede duda */}
+                              <InputGroup endElement="COP" minW="36">
+                                <Input
+                                  aria-label={`Precio de ${linea.nombre}`}
+                                  value={linea.precio}
+                                  onChange={(event) =>
+                                    onPriceChange(linea, event.target.value)
+                                  }
+                                />
+                              </InputGroup>
+                            </Table.Cell>
+                            <Table.Cell
+                              aria-label={`Costo unitario de ${linea.nombre}`}
+                            >
+                              {calculo.costoUnitario}
+                            </Table.Cell>
+                            <Table.Cell
+                              aria-label={`Costo total de ${linea.nombre}`}
+                            >
+                              {calculo.costoTotal.toFixed(2)}
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Text aria-label={`Margen de ${linea.nombre}`}>
+                                {formatMargin(calculo.margen)}
+                              </Text>
+                              {/* Solo avisa: vender a pérdida a veces es a propósito. Va debajo del
+                                margen, en la misma celda, para no descuadrar las columnas. */}
+                              {calculo.aPerdida && (
+                                <Text color="fg.error" fontSize="sm">
+                                  Vendes a pérdida
+                                </Text>
+                              )}
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => onRemoveLine(linea)}
+                              >
+                                Quitar
+                              </Button>
+                            </Table.Cell>
+                          </Table.Row>
+                        ))}
+                      </Table.Body>
+                    </Table.Root>
+                  </Table.ScrollArea>
+                )}
+
+                {lineas.length > 0 && (
+                  <Stack gap="1">
+                    <Text>Subtotal: {subtotal.toFixed(2)}</Text>
+                    <Text>Impuestos: {impuestos.toFixed(2)}</Text>
+                    <Text fontWeight="bold">
+                      Total: {(subtotal + impuestos).toFixed(2)}
+                    </Text>
+                    <Text>Costo total: {costoTotal.toFixed(2)}</Text>
+                    <Text>
+                      Margen total: {formatMargin(margin(subtotal, costoTotal))}
+                    </Text>
+                  </Stack>
                 )}
 
                 {/* Mientras falte algo, el botón de crear está deshabilitado: aquí se dice qué */}
