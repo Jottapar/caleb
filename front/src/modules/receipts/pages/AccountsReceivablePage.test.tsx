@@ -1,4 +1,5 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
@@ -66,4 +67,22 @@ it("muestra el nombre del cliente aunque ya no esté en la lista de clientes", a
 
   const row = await screen.findByRole("row", { name: /R-0002/ });
   expect(row).toHaveTextContent("Cliente Eliminado");
+});
+
+it("el detalle desde Cuentas por cobrar no ofrece Imprimir", async () => {
+  // Imprimir es solo desde el detalle de Recibos (historia 4k)
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([{ ...RECIBO_CREDITO, lineas_fichas: [] }]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const detalle = await screen.findByRole("dialog", { name: "Recibo R-0002" });
+
+  expect(within(detalle).getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
+  expect(within(detalle).queryByRole("button", { name: "Imprimir" })).not.toBeInTheDocument();
 });

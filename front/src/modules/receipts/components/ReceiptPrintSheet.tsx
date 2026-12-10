@@ -5,18 +5,16 @@ import { PrintSheet } from "../../../shared/components/ui/PrintSheet";
 import { formatCop, formatQuantity } from "../../../shared/lib/formatters";
 import { useCurrentUser } from "../../auth";
 import type { Company } from "../../company";
-import type { ThirdParty } from "../../thirdParties";
 import { condicionLabel } from "../receiptLabels";
 import type { Receipt } from "../types";
 
 type Props = {
   receipt: Receipt;
   company: Company | undefined; // undefined mientras carga GET /company
-  client: ThirdParty | undefined; // el cliente del recibo, de la lista ya cargada
 };
 
 // El comprobante para el cliente, en tamaño carta (historia 4f). Solo sale al imprimir.
-export function ReceiptPrintSheet({ receipt, company, client }: Props) {
+export function ReceiptPrintSheet({ receipt, company }: Props) {
   // El logo sale de /auth/me, la misma consulta del encabezado (historia 4g)
   const me = useCurrentUser();
   const logoVersion = me.data?.logo_version ?? "";
@@ -40,24 +38,28 @@ export function ReceiptPrintSheet({ receipt, company, client }: Props) {
           )}
 
           <Stack gap="0">
-            <Heading size="lg">Recibo {receipt.numero}</Heading>
+            {/* Un cancelado también se imprime, marcado para que nadie lo tome como válido (historia 4k) */}
+            <Flex gap="3" align="baseline">
+              <Heading size="lg">Recibo {receipt.numero}</Heading>
+              {receipt.estado === "anulado" && (
+                <Text fontSize="lg" fontWeight="bold" textTransform="uppercase">
+                  Cancelado
+                </Text>
+              )}
+            </Flex>
             <Text>Fecha: {receipt.fecha}</Text>
             <Text>Condición: {condicionLabel(receipt.condicion)}</Text>
             {/* De contado la API manda el vencimiento igual a la fecha: no aporta nada */}
             {receipt.condicion === "credito" && <Text>Vence: {receipt.fecha_vencimiento}</Text>}
           </Stack>
 
-          {/* El nombre viene en el recibo; si el cliente no estuviera en la lista, sale al menos él */}
+          {/* Los datos del cliente vienen en el recibo, aunque el cliente esté eliminado (historia 4k) */}
           <Stack gap="0">
             <Text>Cliente: {receipt.cliente_nombre}</Text>
-            {client && (
-              <>
-                <Text>Documento: {client.documento}</Text>
-                <Text>Correo: {client.email}</Text>
-                <Text>Teléfono: {client.telefono}</Text>
-                <Text>Dirección: {client.direccion}</Text>
-              </>
-            )}
+            <Text>Documento: {receipt.cliente_documento}</Text>
+            <Text>Correo: {receipt.cliente_email}</Text>
+            <Text>Teléfono: {receipt.cliente_telefono}</Text>
+            <Text>Dirección: {receipt.cliente_direccion}</Text>
           </Stack>
 
           {/* Para el cliente, solo hasta el total de cada línea: nunca el costo ni el margen */}

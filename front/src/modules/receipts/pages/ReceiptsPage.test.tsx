@@ -88,6 +88,11 @@ const RECIBO = {
   id: 1,
   tercero_id: 1,
   cliente_nombre: "Cliente Uno",
+  // Los datos del cliente vienen en el recibo (historia 4k): los mismos de CLIENTE
+  cliente_documento: "900123456",
+  cliente_email: "uno@correo.com",
+  cliente_telefono: "3001234567",
+  cliente_direccion: "Calle 1 # 2-3",
   numero: "R-0001",
   fecha: "2026-11-11",
   condicion: "contado",
@@ -2141,4 +2146,78 @@ it("si el logo no carga, la hoja sale sin logo y no con una imagen rota", async 
 
   expect(within(hoja).queryByRole("img", { hidden: true })).not.toBeInTheDocument();
   expect(within(hoja).getByText("Panadería La Espiga")).toBeInTheDocument();
+});
+
+// --- Imprimir desde el detalle (historia 4k) ---
+
+// Abre el detalle del único recibo de la lista; los clientes que trae la lista los decide el test
+async function openDetail(
+  user: ReturnType<typeof userEvent.setup>,
+  recibo: Record<string, unknown> = RECIBO,
+  clientes: unknown[] = [CLIENTE],
+) {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json(clientes)),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([recibo])),
+  );
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  return screen.findByRole("dialog", { name: "Recibo R-0001" });
+}
+
+it("el detalle del recibo tiene «Imprimir», que abre la ventana de impresión y deja el detalle abierto", async () => {
+  const imprimir = vi.spyOn(window, "print").mockImplementation(() => {});
+  const user = userEvent.setup();
+
+  const detalle = await openDetail(user);
+  await user.click(within(detalle).getByRole("button", { name: "Imprimir" }));
+
+  expect(imprimir).toHaveBeenCalledOnce();
+  expect(screen.getByRole("dialog", { name: "Recibo R-0001" })).toBeInTheDocument();
+  imprimir.mockRestore();
+});
+
+it("desde el detalle, la hoja para imprimir trae los datos de la empresa, del cliente y los totales del recibo", async () => {
+  const user = userEvent.setup();
+
+  await openDetail(user);
+  const hoja = await screen.findByRole("region", { name: "Recibo R-0001 para imprimir", hidden: true });
+
+  expect(await within(hoja).findByText("Panadería La Espiga")).toBeInTheDocument();
+  expect(within(hoja).getByText("Cliente: Cliente Uno")).toBeInTheDocument();
+  expect(within(hoja).getByText("Documento: 900123456")).toBeInTheDocument();
+  expect(within(hoja).getByText("Total: 10.000 COP")).toBeInTheDocument();
+});
+
+it("la hoja toma los datos del cliente del recibo aunque el cliente ya no esté en la lista", async () => {
+  const user = userEvent.setup();
+
+  // Un cliente eliminado no sale de GET /third-parties: la lista llega vacía
+  await openDetail(user, RECIBO, []);
+  const hoja = await screen.findByRole("region", { name: "Recibo R-0001 para imprimir", hidden: true });
+
+  expect(within(hoja).getByText("Cliente: Cliente Uno")).toBeInTheDocument();
+  expect(within(hoja).getByText("Documento: 900123456")).toBeInTheDocument();
+  expect(within(hoja).getByText("Correo: uno@correo.com")).toBeInTheDocument();
+  expect(within(hoja).getByText("Teléfono: 3001234567")).toBeInTheDocument();
+  expect(within(hoja).getByText("Dirección: Calle 1 # 2-3")).toBeInTheDocument();
+});
+
+it("la hoja de un recibo cancelado dice «Cancelado»", async () => {
+  const user = userEvent.setup();
+
+  await openDetail(user, { ...RECIBO, estado: "anulado" });
+  const hoja = await screen.findByRole("region", { name: "Recibo R-0001 para imprimir", hidden: true });
+
+  expect(within(hoja).getByText("Cancelado")).toBeInTheDocument();
+});
+
+it("la hoja de un recibo activo no dice «Cancelado»", async () => {
+  const user = userEvent.setup();
+
+  await openDetail(user);
+  const hoja = await screen.findByRole("region", { name: "Recibo R-0001 para imprimir", hidden: true });
+
+  expect(within(hoja).queryByText(/Cancelado/i)).not.toBeInTheDocument();
 });

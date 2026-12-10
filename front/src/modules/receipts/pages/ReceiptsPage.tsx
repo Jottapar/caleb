@@ -335,7 +335,6 @@ export function ReceiptsPage() {
         <PrintReceiptDialog
           receipt={printingReceipt}
           company={company.data}
-          client={clientes.find((cliente) => cliente.id === printingReceipt.tercero_id)}
           onClose={() => setPrintingReceipt(null)}
         />
       )}
@@ -344,6 +343,7 @@ export function ReceiptsPage() {
         <ReceiptDetailDialog
           receipt={viewingReceipt}
           clienteNombre={viewingReceipt.cliente_nombre}
+          company={company.data}
           onClose={() => setViewingReceipt(null)}
           onCancelRequest={handleCancelRequest}
         />

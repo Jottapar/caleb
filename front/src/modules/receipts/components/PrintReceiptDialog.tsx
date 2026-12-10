@@ -1,19 +1,17 @@
 import { Button, Dialog } from "@chakra-ui/react";
 
 import type { Company } from "../../company";
-import type { ThirdParty } from "../../thirdParties";
 import type { Receipt } from "../types";
 import { ReceiptPrintSheet } from "./ReceiptPrintSheet";
 
 type Props = {
   receipt: Receipt;
   company: Company | undefined;
-  client: ThirdParty | undefined;
   onClose: () => void;
 };
 
 // La pregunta que aparece justo después de crear un recibo (historia 4f)
-export function PrintReceiptDialog({ receipt, company, client, onClose }: Props) {
+export function PrintReceiptDialog({ receipt, company, onClose }: Props) {
   // window.print() espera a que se cierre la ventana de impresión; después se vuelve a la lista
   function handlePrint() {
     window.print();
@@ -22,7 +20,7 @@ export function PrintReceiptDialog({ receipt, company, client, onClose }: Props)
 
   return (
     <>
-      <ReceiptPrintSheet receipt={receipt} company={company} client={client} />
+      <ReceiptPrintSheet receipt={receipt} company={company} />
       <Dialog.Root open>
         <Dialog.Backdrop />
         <Dialog.Positioner>

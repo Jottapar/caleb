@@ -30,6 +30,11 @@ export type Receipt = {
   id: number;
   tercero_id: number;
   cliente_nombre: string; // → "Carlos" (se conserva aunque el cliente se elimine)
+  // Los datos actuales del cliente, aunque se haya eliminado (historia 4k)
+  cliente_documento: string;
+  cliente_email: string;
+  cliente_telefono: string;
+  cliente_direccion: string;
   numero: string;
   fecha: string;
   condicion: string;
