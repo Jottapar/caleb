@@ -12,11 +12,13 @@ import { useState } from "react";
 
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
+import { useCompany } from "../../company";
 import { useItems } from "../../items/hooks/useItems";
 import { useTaxes } from "../../taxes";
 import { useTechnicalSheets } from "../../technicalSheets";
 import { useThirdParties } from "../../thirdParties/hooks/useThirdParties";
 import { CreateReceiptDialog } from "../components/CreateReceiptDialog";
+import { PrintReceiptDialog } from "../components/PrintReceiptDialog";
 import { ReceiptDetailDialog } from "../components/ReceiptDetailDialog";
 import {
   type ConditionFilter,
@@ -74,6 +76,8 @@ export function ReceiptsPage() {
   const sheets = useTechnicalSheets();
   // El porcentaje de cada impuesto, para los totales del carrito (historia 4j)
   const taxes = useTaxes();
+  // Los datos de la empresa van en el recibo impreso (historia 4f)
+  const company = useCompany();
   const createReceipt = useCreateReceipt();
   const cancelReceipt = useCancelReceipt();
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -93,6 +97,8 @@ export function ReceiptsPage() {
   const [cancelingReceipt, setCancelingReceipt] = useState<Receipt | null>(
     null,
   );
+  // El recibo recién creado, mientras se pregunta si imprimirlo (null: no hay pregunta abierta)
+  const [printingReceipt, setPrintingReceipt] = useState<Receipt | null>(null);
 
   // Solo clientes pueden ir en un recibo. Se vende lo que está activo: productos
   // marcados para venderse y fichas técnicas.
@@ -225,9 +231,10 @@ export function ReceiptsPage() {
         fechaVencimiento,
       },
       {
-        onSuccess: () => {
+        onSuccess: (creado) => {
           setCartLines([]);
           setIsCreateDialogOpen(false);
+          setPrintingReceipt(creado);
         },
       },
     );
@@ -321,6 +328,15 @@ export function ReceiptsPage() {
             createReceipt.isError,
             createReceipt.error,
           )}
+        />
+      )}
+
+      {printingReceipt && (
+        <PrintReceiptDialog
+          receipt={printingReceipt}
+          company={company.data}
+          client={clientes.find((cliente) => cliente.id === printingReceipt.tercero_id)}
+          onClose={() => setPrintingReceipt(null)}
         />
       )}
 

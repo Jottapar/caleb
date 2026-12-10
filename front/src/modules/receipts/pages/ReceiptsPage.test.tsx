@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { beforeEach } from "vitest";
+import { beforeEach, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -13,6 +13,7 @@ const ITEMS_URL = "/api/v1/items";
 const BANKS_URL = "/api/v1/banks";
 const SHEETS_URL = "/api/v1/technical-sheets";
 const TAXES_URL = "/api/v1/taxes";
+const COMPANY_URL = "/api/v1/company";
 
 const SIN_IMPUESTO = { id: 1, nombre: "Sin impuesto", porcentaje: "0.00", activo: true };
 const IVA_19 = { id: 2, nombre: "IVA 19%", porcentaje: "19.00", activo: true };
@@ -24,8 +25,18 @@ beforeEach(() => {
   server.use(
     http.get(SHEETS_URL, () => HttpResponse.json([])),
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO, IVA_19])),
+    // Los datos de la empresa van en el recibo impreso (historia 4f)
+    http.get(COMPANY_URL, () => HttpResponse.json(EMPRESA)),
   );
 });
+
+const EMPRESA = {
+  nombre: "Panadería La Espiga",
+  documento_fiscal: "9001234567",
+  direccion: "Carrera 10 # 20-30",
+  telefono: "6011234567",
+  email: "ventas@espiga.com",
+};
 
 const FICHA = {
   id: 1,
@@ -162,7 +173,7 @@ it("crea un recibo eligiendo un cliente y agregando un producto al carrito", asy
     within(dialog).getByRole("button", { name: "Crear Recibo" }),
   );
 
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Crear Recibo" })).not.toBeInTheDocument();
   expect(await screen.findByText("R-0001")).toBeInTheDocument();
 });
 
@@ -224,7 +235,7 @@ it("crea un recibo a crédito con su fecha de vencimiento", async () => {
     within(dialog).getByRole("button", { name: "Crear Recibo" }),
   );
 
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Crear Recibo" })).not.toBeInTheDocument();
   expect(body.condicion).toBe("credito");
   expect(body.fecha_vencimiento).toBe("2026-12-01");
 });
@@ -732,7 +743,7 @@ it("vende una ficha: la agrega al carrito y envía lineas_fichas", async () => {
   );
 
   await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    expect(screen.queryByRole("dialog", { name: "Crear Recibo" })).not.toBeInTheDocument(),
   );
   expect(body.lineas).toEqual([]);
   expect(body.lineas_fichas).toEqual([
@@ -865,7 +876,7 @@ it("escanear dos veces el mismo producto deja una sola línea con cantidad 2, y 
   await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
   await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
 
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Crear Recibo" })).not.toBeInTheDocument());
   expect(body.lineas).toEqual([
     { item_id: 1, cantidad: "2", precio_unitario: "5000.00" },
   ]);
@@ -1635,7 +1646,7 @@ it("al crear el recibo se envía el precio cambiado de cada línea", async () =>
   await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
   await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
 
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Crear Recibo" })).not.toBeInTheDocument());
   expect(body.lineas).toEqual([{ item_id: 1, cantidad: "2", precio_unitario: "4000" }]);
   expect(body.lineas_fichas).toEqual([
     { ficha_tecnica_id: 1, cantidad: "1", precio_unitario: "0" },
@@ -1840,7 +1851,7 @@ it("una línea con el precio por debajo del costo dice «Vendes a pérdida» y e
   expect(within(fila).getByText("Vendes a pérdida")).toBeInTheDocument();
 
   await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Crear Recibo" })).not.toBeInTheDocument());
   expect(creado).toBe(true);
 });
 
@@ -1912,4 +1923,178 @@ it("el detalle del recibo muestra la cantidad sin ceros de sobra", async () => {
   expect(within(pan).getByRole("cell", { name: "2" })).toBeInTheDocument();
   const harina = within(dialog).getByRole("cell", { name: "Harina" }).closest("tr") as HTMLElement;
   expect(within(harina).getByRole("cell", { name: "1,23" })).toBeInTheDocument();
+});
+
+// --- PDF del recibo al crearlo (historia 4f) ---
+
+// Crea un recibo de contado con 2 Pan para Cliente Uno; el servidor responde `creado`.
+async function createReceipt(
+  user: ReturnType<typeof userEvent.setup>,
+  creado: Record<string, unknown> = RECIBO,
+) {
+  // Después de crearlo, la lista lo trae, como haría el servidor
+  let recibos: unknown[] = [];
+  mockBase();
+  // Va aparte: dentro de mockBase ganaría su GET de lista vacía
+  server.use(
+    http.get(RECEIPTS_URL, () => HttpResponse.json(recibos)),
+    http.post(RECEIPTS_URL, () => {
+      recibos = [creado];
+      return HttpResponse.json(creado, { status: 201 });
+    }),
+  );
+  const dialog = await openCreateDialog(user);
+  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await addLine(user, dialog, "Pan", "2");
+  await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
+  await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
+}
+
+it("al crear un recibo pregunta si quiero imprimirlo, con «Imprimir» y «No imprimir»", async () => {
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+
+  const pregunta = await screen.findByRole("dialog", { name: "¿Imprimir el recibo R-0001?" });
+  expect(within(pregunta).getByRole("button", { name: "Imprimir" })).toBeInTheDocument();
+  expect(within(pregunta).getByRole("button", { name: "No imprimir" })).toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Crear Recibo" })).not.toBeInTheDocument();
+});
+
+it("«No imprimir» cierra la pregunta y el recibo queda en la lista", async () => {
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  const pregunta = await screen.findByRole("dialog", { name: "¿Imprimir el recibo R-0001?" });
+  await user.click(within(pregunta).getByRole("button", { name: "No imprimir" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("cell", { name: "R-0001" })).toBeInTheDocument();
+});
+
+it("«Imprimir» abre la ventana de impresión del navegador y cierra la pregunta", async () => {
+  // jsdom no imprime: se reemplaza window.print (API del navegador) solo para ver que se llama
+  const imprimir = vi.spyOn(window, "print").mockImplementation(() => {});
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  const pregunta = await screen.findByRole("dialog", { name: "¿Imprimir el recibo R-0001?" });
+  await user.click(within(pregunta).getByRole("button", { name: "Imprimir" }));
+
+  expect(imprimir).toHaveBeenCalledOnce();
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  imprimir.mockRestore();
+});
+
+// La hoja no se ve en pantalla y la pregunta deja oculto lo de afuera: se busca con hidden
+async function findPrintSheet() {
+  await screen.findByRole("dialog", { name: "¿Imprimir el recibo R-0001?" });
+  return screen.findByRole("region", { name: "Recibo R-0001 para imprimir", hidden: true });
+}
+
+it("la hoja para imprimir muestra los datos de la empresa y el número, la fecha y la condición del recibo", async () => {
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  const hoja = await findPrintSheet();
+
+  expect(within(hoja).getByText("Panadería La Espiga")).toBeInTheDocument();
+  expect(within(hoja).getByText("NIT: 9001234567")).toBeInTheDocument();
+  expect(within(hoja).getByText("Carrera 10 # 20-30")).toBeInTheDocument();
+  expect(within(hoja).getByText("Teléfono: 6011234567")).toBeInTheDocument();
+  expect(within(hoja).getByText("Correo: ventas@espiga.com")).toBeInTheDocument();
+  expect(within(hoja).getByText("Recibo R-0001")).toBeInTheDocument();
+  expect(within(hoja).getByText("Fecha: 2026-11-11")).toBeInTheDocument();
+  expect(within(hoja).getByText("Condición: Contado")).toBeInTheDocument();
+});
+
+it("la hoja de un recibo a crédito muestra su fecha de vencimiento", async () => {
+  const user = userEvent.setup();
+
+  await createReceipt(user, { ...RECIBO, condicion: "credito", fecha_vencimiento: "2026-12-01" });
+  const hoja = await findPrintSheet();
+
+  expect(within(hoja).getByText("Condición: Crédito")).toBeInTheDocument();
+  expect(within(hoja).getByText("Vence: 2026-12-01")).toBeInTheDocument();
+});
+
+it("la hoja de un recibo de contado no muestra vencimiento", async () => {
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  const hoja = await findPrintSheet();
+
+  expect(within(hoja).queryByText(/Vence/)).not.toBeInTheDocument();
+});
+
+it("la hoja muestra el nombre, documento, correo, teléfono y dirección del cliente", async () => {
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  const hoja = await findPrintSheet();
+
+  expect(within(hoja).getByText("Cliente: Cliente Uno")).toBeInTheDocument();
+  expect(within(hoja).getByText("Documento: 900123456")).toBeInTheDocument();
+  expect(within(hoja).getByText("Correo: uno@correo.com")).toBeInTheDocument();
+  expect(within(hoja).getByText("Teléfono: 3001234567")).toBeInTheDocument();
+  expect(within(hoja).getByText("Dirección: Calle 1 # 2-3")).toBeInTheDocument();
+});
+
+// Pan: 2 × 5.000 sin impuesto. Corte completo (ficha): 1 × 25.000 con IVA del 19 % (4.750).
+const RECIBO_COMPLETO = {
+  ...RECIBO,
+  subtotal: "35000.00",
+  impuestos_total: "4750.00",
+  total: "39750.00",
+  costo_total: "13000.00",
+  margen: "62.86",
+  notas: "Entregar el viernes",
+  lineas_fichas: [
+    {
+      id: 1,
+      ficha_tecnica_id: 1,
+      descripcion: "Corte completo",
+      cantidad: "1.0000",
+      precio_unitario: "25000.00",
+      costo_unitario: "9000.0000",
+      costo_total: "9000.00",
+      margen: "64.00",
+      impuesto_porcentaje: "19.00",
+      total_linea: "25000.00",
+    },
+  ],
+};
+
+it("la hoja muestra cada línea con descripción, cantidad, precio, impuesto y total, y el subtotal, los impuestos, el total y las notas", async () => {
+  const user = userEvent.setup();
+
+  await createReceipt(user, RECIBO_COMPLETO);
+  const hoja = await findPrintSheet();
+
+  const filas = within(hoja).getAllByRole("row", { hidden: true });
+  const celdas = (fila: HTMLElement) =>
+    within(fila).getAllByRole("cell", { hidden: true }).map((celda) => celda.textContent);
+  expect(within(filas[0]).getAllByRole("columnheader", { hidden: true }).map((c) => c.textContent)).toEqual(
+    ["Descripción", "Cantidad", "Precio", "Impuesto", "Total"],
+  );
+  expect(celdas(filas[1])).toEqual(["Pan", "2", "5.000 COP", "0 %", "10.000 COP"]);
+  expect(celdas(filas[2])).toEqual(["Corte completo", "1", "25.000 COP", "19 %", "25.000 COP"]);
+  expect(within(hoja).getByText("Subtotal: 35.000 COP")).toBeInTheDocument();
+  expect(within(hoja).getByText("Impuestos: 4.750 COP")).toBeInTheDocument();
+  expect(within(hoja).getByText("Total: 39.750 COP")).toBeInTheDocument();
+  expect(within(hoja).getByText("Notas: Entregar el viernes")).toBeInTheDocument();
+});
+
+it("la hoja no muestra el costo ni el margen, ni de las líneas ni del recibo", async () => {
+  const user = userEvent.setup();
+
+  await createReceipt(user, RECIBO_COMPLETO);
+  const hoja = await findPrintSheet();
+
+  expect(within(hoja).queryByText(/costo/i)).not.toBeInTheDocument();
+  expect(within(hoja).queryByText(/margen/i)).not.toBeInTheDocument();
+  // Ni los valores sueltos: costo total 13.000, costos de línea 4.000 y 9.000, márgenes 62,86 y 64
+  for (const valor of [/13\.000/, /4\.000/, /9\.000/, /62[.,]86/, /\b64\b/]) {
+    expect(within(hoja).queryByText(valor)).not.toBeInTheDocument();
+  }
 });
