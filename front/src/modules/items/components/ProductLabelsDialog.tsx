@@ -1,7 +1,7 @@
 import { Box, Button, Dialog, Field, HStack, Image, Input, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
-import { createPortal } from "react-dom";
 
+import { PrintSheet } from "../../../shared/components/ui/PrintSheet";
 import { code128ImageSrc } from "../barcode";
 
 // Lo que imprime una etiqueta, ya escrito: sirve igual para un producto y para una ficha tecnica.
@@ -12,31 +12,25 @@ export type LabelData = {
   precio: string;
 };
 
-// Al imprimir solo sale la hoja de etiquetas (.labels-print), que vive directo en <body>: la ventana
-// de Chakra es una capa fija con el scroll bloqueado y cortaria las hojas despues de la primera.
 // Medidas de la hoja de stickers comun de 30 por carta: 3 columnas x 10 filas de 66,7 x 25,4 mm.
-const PRINT_CSS = `
-.labels-print { display: none; }
-@media print {
-  @page { size: letter; margin: 12.7mm 4.8mm; }
-  body > *:not(.labels-print) { display: none !important; }
-  .labels-print {
-    display: grid;
-    grid-template-columns: repeat(3, 66.7mm);
-    grid-auto-rows: 25.4mm;
-    column-gap: 3.2mm;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  /* Borde punteado como guia de corte; va por dentro de la medida para no descuadrar la grilla */
-  .labels-print li {
-    box-sizing: border-box;
-    overflow: hidden;
-    break-inside: avoid;
-    padding: 1.5mm 3mm;
-    border: 0.2mm dashed #999;
-  }
+// No hace falta esconderla en pantalla: PrintSheet ya la muestra solo al imprimir.
+const LABELS_CSS = `
+.labels-print {
+  display: grid;
+  grid-template-columns: repeat(3, 66.7mm);
+  grid-auto-rows: 25.4mm;
+  column-gap: 3.2mm;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Borde punteado como guia de corte; va por dentro de la medida para no descuadrar la grilla */
+.labels-print li {
+  box-sizing: border-box;
+  overflow: hidden;
+  break-inside: avoid;
+  padding: 1.5mm 3mm;
+  border: 0.2mm dashed #999;
 }
 `;
 
@@ -84,8 +78,10 @@ export function ProductLabelsDialog({ label, onClose }: Props) {
 
   return (
     <>
-      <style>{PRINT_CSS}</style>
-      {createPortal(<ul className="labels-print">{etiquetas}</ul>, document.body)}
+      <style>{LABELS_CSS}</style>
+      <PrintSheet margin="12.7mm 4.8mm">
+        <ul className="labels-print">{etiquetas}</ul>
+      </PrintSheet>
 
       <Dialog.Root open size="xl" onOpenChange={(details) => !details.open && onClose()}>
         <Dialog.Backdrop />
