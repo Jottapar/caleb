@@ -260,6 +260,19 @@ def _own_cost(filas_insumos: list, filas_servicios: list) -> Decimal:
     return costo_insumos + costo_servicios
 
 
+def sheet_cost(session: Session, sheet_id: int) -> Decimal:
+    """El costo actual de una unidad de la ficha, sin redondear: sus insumos y servicios, mas el
+    costo de cada hija por su cantidad. Como es un solo nivel, una hija no lleva hijas y basta con
+    su costo propio. El precio de venta de la hija no cuenta."""
+    costo = _own_cost(*_own_lines(session, sheet_id))
+    hijas = session.exec(
+        select(TechnicalSheetChildLine).where(TechnicalSheetChildLine.ficha_tecnica_id == sheet_id)
+    ).all()
+    for hija in hijas:
+        costo += _own_cost(*_own_lines(session, hija.ficha_hija_id)) * hija.cantidad
+    return costo
+
+
 def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
     filas_insumos, filas_servicios = _own_lines(session, sheet.id)
     filas_fichas = session.exec(
@@ -292,13 +305,10 @@ def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
         for linea, service in filas_servicios
     ]
 
-    # El costo de una hija sale de sus propios insumos y servicios: como es un solo nivel, una
-    # hija no lleva hijas y no hace falta seguir bajando. Su precio de venta no cuenta.
-    costo = _own_cost(filas_insumos, filas_servicios)
+    # El costo de cada hija, para mostrarlo en su fila; el de la ficha entera lo da sheet_cost()
     fichas = []
     for linea, hija in filas_fichas:
         costo_hija = _own_cost(*_own_lines(session, hija.id))
-        costo += costo_hija * linea.cantidad
         fichas.append(
             SheetChildLineRead(
                 ficha_hija_id=hija.id,
@@ -311,7 +321,7 @@ def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
 
     return TechnicalSheetRead(
         **sheet.model_dump(),
-        costo=costo.quantize(Decimal("0.01")),
+        costo=sheet_cost(session, sheet.id).quantize(Decimal("0.01")),
         insumos=insumos,
         servicios=servicios,
         fichas=fichas,
