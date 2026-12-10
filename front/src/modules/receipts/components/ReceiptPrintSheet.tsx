@@ -1,7 +1,9 @@
-import { Box, Heading, Stack, Table, Text } from "@chakra-ui/react";
+import { Box, Flex, Heading, Stack, Table, Text } from "@chakra-ui/react";
 
+import { CompanyLogo } from "../../../shared/components/ui/CompanyLogo";
 import { PrintSheet } from "../../../shared/components/ui/PrintSheet";
 import { formatCop, formatQuantity } from "../../../shared/lib/formatters";
+import { useCurrentUser } from "../../auth";
 import type { Company } from "../../company";
 import type { ThirdParty } from "../../thirdParties";
 import { condicionLabel } from "../receiptLabels";
@@ -15,18 +17,26 @@ type Props = {
 
 // El comprobante para el cliente, en tamaño carta (historia 4f). Solo sale al imprimir.
 export function ReceiptPrintSheet({ receipt, company, client }: Props) {
+  // El logo sale de /auth/me, la misma consulta del encabezado (historia 4g)
+  const me = useCurrentUser();
+  const logoVersion = me.data?.logo_version ?? "";
+
   return (
     <PrintSheet margin="15mm">
       <Box as="section" aria-label={`Recibo ${receipt.numero} para imprimir`}>
         <Stack gap="4">
           {company && (
-            <Stack gap="0">
-              <Heading size="md">{company.nombre}</Heading>
-              <Text>NIT: {company.documento_fiscal}</Text>
-              <Text>{company.direccion}</Text>
-              <Text>Teléfono: {company.telefono}</Text>
-              <Text>Correo: {company.email}</Text>
-            </Stack>
+            <Flex gap="4" align="center">
+              {/* El logo ya es cuadrado (se recorta 1:1 al subirlo); con alto y ancho iguales no se deforma */}
+              {logoVersion && <CompanyLogo version={logoVersion} h="2cm" w="2cm" />}
+              <Stack gap="0">
+                <Heading size="md">{company.nombre}</Heading>
+                <Text>NIT: {company.documento_fiscal}</Text>
+                <Text>{company.direccion}</Text>
+                <Text>Teléfono: {company.telefono}</Text>
+                <Text>Correo: {company.email}</Text>
+              </Stack>
+            </Flex>
           )}
 
           <Stack gap="0">

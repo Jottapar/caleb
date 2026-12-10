@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -27,8 +27,13 @@ beforeEach(() => {
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO, IVA_19])),
     // Los datos de la empresa van en el recibo impreso (historia 4f)
     http.get(COMPANY_URL, () => HttpResponse.json(EMPRESA)),
+    // El logo de la hoja sale de /auth/me (historia 4g); por defecto la empresa no tiene logo
+    http.get(ME_URL, () => HttpResponse.json(SESION)),
   );
 });
+
+const ME_URL = "/api/v1/auth/me";
+const SESION = { user_name: "Johan", company_name: "Panadería La Espiga", logo_version: "" };
 
 const EMPRESA = {
   nombre: "Panadería La Espiga",
@@ -2097,4 +2102,43 @@ it("la hoja no muestra el costo ni el margen, ni de las líneas ni del recibo", 
   for (const valor of [/13\.000/, /4\.000/, /9\.000/, /62[.,]86/, /\b64\b/]) {
     expect(within(hoja).queryByText(valor)).not.toBeInTheDocument();
   }
+});
+
+it("la hoja para imprimir muestra el logo de la empresa cuando tiene logo", async () => {
+  server.use(
+    http.get(ME_URL, () => HttpResponse.json({ ...SESION, logo_version: "empresas/1/logo-abc.png" })),
+  );
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  const hoja = await findPrintSheet();
+
+  const logo = await within(hoja).findByRole("img", { name: "Logo de la empresa", hidden: true });
+  expect(logo).toHaveAttribute("src", "/api/v1/company/logo?v=empresas%2F1%2Flogo-abc.png");
+});
+
+it("la hoja para imprimir no muestra ninguna imagen cuando la empresa no tiene logo", async () => {
+  // El beforeEach ya responde /auth/me con logo_version: ""
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  const hoja = await findPrintSheet();
+
+  expect(within(hoja).getByText("Panadería La Espiga")).toBeInTheDocument();
+  expect(within(hoja).queryByRole("img", { hidden: true })).not.toBeInTheDocument();
+});
+
+it("si el logo no carga, la hoja sale sin logo y no con una imagen rota", async () => {
+  server.use(
+    http.get(ME_URL, () => HttpResponse.json({ ...SESION, logo_version: "empresas/1/logo-abc.png" })),
+  );
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  const hoja = await findPrintSheet();
+  // jsdom no descarga imagenes: el evento "error" es lo que el navegador dispara cuando falla.
+  fireEvent.error(await within(hoja).findByRole("img", { name: "Logo de la empresa", hidden: true }));
+
+  expect(within(hoja).queryByRole("img", { hidden: true })).not.toBeInTheDocument();
+  expect(within(hoja).getByText("Panadería La Espiga")).toBeInTheDocument();
 });
