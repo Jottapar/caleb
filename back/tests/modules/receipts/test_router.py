@@ -1862,3 +1862,46 @@ def test_receipt_is_created_when_a_line_is_sold_below_its_cost(logged_in_client,
     # (1.500 - 2.000) / 1.500 = -33,33 %: a perdida, pero se crea
     assert response.json()["lineas"][0]["margen"] == "-33.33"
     assert response.json()["margen"] == "-33.33"
+
+
+def _create_receipt_for(logged_in_client, session, cliente_id) -> dict:
+    item = _create_item(logged_in_client, session)
+    return logged_in_client.post(
+        URL,
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()
+
+
+def test_receipt_returns_the_client_document_email_phone_and_address(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    created = _create_receipt_for(logged_in_client, session, cliente_id)
+
+    body = logged_in_client.get(f"{URL}/{created['id']}").json()
+
+    # Los mismos valores con que se creó el cliente (THIRD_PARTY_DATA)
+    assert body["cliente_documento"] == "123"
+    assert body["cliente_email"] == "tercero@example.com"
+    assert body["cliente_telefono"] == "3001234567"
+    assert body["cliente_direccion"] == "Calle 1 # 2-3"
+
+
+def test_receipt_still_shows_client_data_after_deleting_the_client(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    created = _create_receipt_for(logged_in_client, session, cliente_id)
+    logged_in_client.delete(
+        f"{THIRD_PARTIES_URL}/{cliente_id}", headers=_csrf_headers(logged_in_client)
+    )
+
+    body = logged_in_client.get(f"{URL}/{created['id']}").json()
+
+    assert body["cliente_nombre"] == "Cliente de prueba"
+    assert body["cliente_documento"] == "123"
+    assert body["cliente_email"] == "tercero@example.com"
+    assert body["cliente_telefono"] == "3001234567"
+    assert body["cliente_direccion"] == "Calle 1 # 2-3"

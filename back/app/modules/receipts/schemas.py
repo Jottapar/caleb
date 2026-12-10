@@ -58,6 +58,11 @@ class ReceiptRead(SQLModel):
     id: int
     tercero_id: int
     cliente_nombre: str
+    # Los datos actuales del cliente, aunque este eliminado: van en el recibo impreso (historia 4k)
+    cliente_documento: str
+    cliente_email: str
+    cliente_telefono: str
+    cliente_direccion: str
     numero: str
     fecha: date
     condicion: str

@@ -333,11 +333,15 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
     costo_total = sum(
         (linea.costo_total for linea in [*lineas_read, *lineas_fichas_read]), Decimal(0)
     )
-    # `session.get` lee al cliente sin el filtro de eliminados: un recibo viejo conserva el nombre.
+    # `session.get` lee al cliente sin el filtro de eliminados: un recibo viejo conserva sus datos.
     cliente = session.get(ThirdParty, receipt.tercero_id)
     return ReceiptRead(
         **receipt.model_dump(),
         cliente_nombre=cliente.nombre,
+        cliente_documento=cliente.documento,
+        cliente_email=cliente.email,
+        cliente_telefono=cliente.telefono,
+        cliente_direccion=cliente.direccion,
         saldo=get_balance(session, receipt),
         costo_total=costo_total,
         margen=_margin(receipt.subtotal, costo_total),
