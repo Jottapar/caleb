@@ -45,4 +45,5 @@ export type ReceiptCartLine = {
   id: number;
   nombre: string;
   cantidad: string;
+  precio: string; // → "5000.00": antes de impuesto; empieza con el precio de venta y se puede cambiar
 };

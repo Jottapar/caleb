@@ -25,12 +25,17 @@ export function useCreateReceipt() {
           tercero_id: terceroId,
           lineas: lineas
             .filter((linea) => linea.kind === "item")
-            .map((linea) => ({ item_id: linea.id, cantidad: linea.cantidad })),
+            .map((linea) => ({
+              item_id: linea.id,
+              cantidad: linea.cantidad,
+              precio_unitario: linea.precio,
+            })),
           lineas_fichas: lineas
             .filter((linea) => linea.kind === "sheet")
             .map((linea) => ({
               ficha_tecnica_id: linea.id,
               cantidad: linea.cantidad,
+              precio_unitario: linea.precio,
             })),
           condicion,
           fecha_vencimiento:

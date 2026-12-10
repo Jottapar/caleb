@@ -60,6 +60,12 @@ def _validate_condicion(condicion: str, fecha_vencimiento: date | None) -> None:
         raise BusinessError("La fecha de vencimiento es obligatoria en un recibo a credito")
 
 
+def _validate_price(precio_unitario: Decimal) -> None:
+    # El 0 se permite (lo que se regala); negativo no (historia 4e)
+    if precio_unitario < 0:
+        raise BusinessError("El precio de cada linea no puede ser negativo")
+
+
 def _get_item_for_line(session: Session, item_id: int, empresa_id: int) -> Item:
     # active_items(): un producto eliminado se trata como inexistente en un recibo nuevo
     item = session.exec(
@@ -156,6 +162,7 @@ def create_receipt(
     for linea in lineas:
         if linea.cantidad <= 0:
             raise BusinessError("La cantidad de cada linea debe ser mayor a cero")
+        _validate_price(linea.precio_unitario)
         item = _get_item_for_line(session, linea.item_id, empresa_id)
         tax = session.get(Tax, item.impuesto_id)
         items_by_line.append((linea, item, tax))
@@ -165,6 +172,7 @@ def create_receipt(
     for linea in lineas_fichas:
         if linea.cantidad <= 0:
             raise BusinessError("La cantidad de cada linea debe ser mayor a cero")
+        _validate_price(linea.precio_unitario)
         sheet = _get_sheet_for_line(session, linea.ficha_tecnica_id, empresa_id)
         tax = session.get(Tax, sheet.impuesto_id)
         insumos = _sheet_supplies(session, sheet.id)
@@ -191,7 +199,7 @@ def create_receipt(
     subtotal = Decimal(0)
     impuestos_total = Decimal(0)
     for linea, item, tax in items_by_line:
-        total_linea = _round(linea.cantidad * item.precio_venta)
+        total_linea = _round(linea.cantidad * linea.precio_unitario)
         impuesto_linea = _round(total_linea * tax.porcentaje / 100)
         session.add(
             ReceiptItemLine(
@@ -199,7 +207,7 @@ def create_receipt(
                 item_id=item.id,
                 descripcion=item.nombre,
                 cantidad=linea.cantidad,
-                precio_unitario=item.precio_venta,
+                precio_unitario=linea.precio_unitario,
                 impuesto_porcentaje=tax.porcentaje,
                 total_linea=total_linea,
             )
@@ -219,7 +227,7 @@ def create_receipt(
         impuestos_total += impuesto_linea
 
     for linea, sheet, tax, insumos in sheets_by_line:
-        total_linea = _round(linea.cantidad * sheet.precio_venta)
+        total_linea = _round(linea.cantidad * linea.precio_unitario)
         impuesto_linea = _round(total_linea * tax.porcentaje / 100)
         session.add(
             ReceiptSheetLine(
@@ -227,7 +235,7 @@ def create_receipt(
                 ficha_tecnica_id=sheet.id,
                 descripcion=sheet.nombre,
                 cantidad=linea.cantidad,
-                precio_unitario=sheet.precio_venta,
+                precio_unitario=linea.precio_unitario,
                 impuesto_porcentaje=tax.porcentaje,
                 total_linea=total_linea,
             )

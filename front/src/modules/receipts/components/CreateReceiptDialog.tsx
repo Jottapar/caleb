@@ -5,6 +5,7 @@ import {
   Field,
   HStack,
   Input,
+  InputGroup,
   NativeSelect,
   Stack,
   Table,
@@ -29,6 +30,7 @@ type Props = {
   onFechaVencimientoChange: (fecha: string) => void;
   lineas: ReceiptCartLine[];
   onAddLine: (linea: ReceiptCartLine) => void;
+  onPriceChange: (linea: ReceiptCartLine, precio: string) => void;
   onRemoveLine: (linea: ReceiptCartLine) => void;
   onConfirm: () => void;
   onClose: () => void;
@@ -48,6 +50,7 @@ export function CreateReceiptDialog({
   onFechaVencimientoChange,
   lineas,
   onAddLine,
+  onPriceChange,
   onRemoveLine,
   onConfirm,
   onClose,
@@ -62,6 +65,7 @@ export function CreateReceiptDialog({
       kind: "item" as const,
       id: item.id,
       nombre: item.nombre,
+      precio: item.precio_venta,
       label: item.nombre,
     })),
     ...sheets.map((sheet) => ({
@@ -69,6 +73,7 @@ export function CreateReceiptDialog({
       kind: "sheet" as const,
       id: sheet.id,
       nombre: sheet.nombre,
+      precio: sheet.precio_venta,
       label: `${sheet.nombre} (ficha ${sheet.codigo})`,
     })),
   ];
@@ -127,16 +132,31 @@ export function CreateReceiptDialog({
     // Primero los productos: si un código escrito a mano coincidiera con el F- de una ficha,
     // gana el producto (pendiente en «08. Pendientes»).
     const encontrado = item
-      ? { kind: "item" as const, id: item.id, nombre: item.nombre }
-      : sheet && { kind: "sheet" as const, id: sheet.id, nombre: sheet.nombre };
+      ? {
+          kind: "item" as const,
+          id: item.id,
+          nombre: item.nombre,
+          precio: item.precio_venta,
+        }
+      : sheet && {
+          kind: "sheet" as const,
+          id: sheet.id,
+          nombre: sheet.nombre,
+          precio: sheet.precio_venta,
+        };
     if (encontrado) {
       // Si ya está en el carrito, su línea suma 1: onAddLine reemplaza la línea, así que se le
-      // pasa la cantidad que tenía más 1. Si no está, entra con 1.
+      // pasa la cantidad que tenía más 1 y el precio que tenía, por si se lo cambiaron. Si no
+      // está, entra con 1 y el precio de venta.
       const enCarrito = lineas.find(
         (linea) => linea.kind === encontrado.kind && linea.id === encontrado.id,
       );
       const cantidad = enCarrito ? Number(enCarrito.cantidad) + 1 : 1;
-      onAddLine({ ...encontrado, cantidad: String(cantidad) });
+      onAddLine({
+        ...encontrado,
+        cantidad: String(cantidad),
+        precio: enCarrito ? enCarrito.precio : encontrado.precio,
+      });
     }
     // Cada intento reemplaza el aviso del anterior: solo queda si este tampoco encontró nada
     setCodigoNoEncontrado(encontrado ? "" : buscado);
@@ -152,6 +172,7 @@ export function CreateReceiptDialog({
       id: selected.id,
       nombre: selected.nombre,
       cantidad,
+      precio: selected.precio,
     });
     setCantidad("");
   }
@@ -164,6 +185,10 @@ export function CreateReceiptDialog({
       !fechaVencimiento &&
       "indicar la fecha de vencimiento",
     lineas.length === 0 && "agregar al menos un producto o ficha técnica",
+    // El 0 vale (lo que se regala); vacío, negativo o algo que no es número, no
+    ...lineas
+      .filter((linea) => !(linea.precio.trim() !== "" && Number(linea.precio) >= 0))
+      .map((linea) => `poner un precio válido a ${linea.nombre}`),
   ].filter(Boolean);
 
   return (
@@ -347,6 +372,7 @@ export function CreateReceiptDialog({
                           Producto o ficha
                         </Table.ColumnHeader>
                         <Table.ColumnHeader>Cantidad</Table.ColumnHeader>
+                        <Table.ColumnHeader>Precio</Table.ColumnHeader>
                         <Table.ColumnHeader></Table.ColumnHeader>
                       </Table.Row>
                     </Table.Header>
@@ -355,6 +381,18 @@ export function CreateReceiptDialog({
                         <Table.Row key={`${linea.kind}-${linea.id}`}>
                           <Table.Cell>{linea.nombre}</Table.Cell>
                           <Table.Cell>{linea.cantidad}</Table.Cell>
+                          <Table.Cell>
+                            {/* Solo Colombia, solo COP: se dice al lado para que no quede duda */}
+                            <InputGroup endElement="COP">
+                              <Input
+                                aria-label={`Precio de ${linea.nombre}`}
+                                value={linea.precio}
+                                onChange={(event) =>
+                                  onPriceChange(linea, event.target.value)
+                                }
+                              />
+                            </InputGroup>
+                          </Table.Cell>
                           <Table.Cell>
                             <Button
                               size="sm"

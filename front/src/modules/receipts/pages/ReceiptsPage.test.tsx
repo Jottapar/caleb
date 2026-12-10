@@ -722,7 +722,9 @@ it("vende una ficha: la agrega al carrito y envía lineas_fichas", async () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
   expect(body.lineas).toEqual([]);
-  expect(body.lineas_fichas).toEqual([{ ficha_tecnica_id: 1, cantidad: "3" }]);
+  expect(body.lineas_fichas).toEqual([
+    { ficha_tecnica_id: 1, cantidad: "3", precio_unitario: "25000.00" },
+  ]);
 });
 
 it("un producto y una ficha con el mismo id no se confunden en el carrito", async () => {
@@ -851,7 +853,9 @@ it("escanear dos veces el mismo producto deja una sola línea con cantidad 2, y 
   await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(body.lineas).toEqual([{ item_id: 1, cantidad: "2" }]);
+  expect(body.lineas).toEqual([
+    { item_id: 1, cantidad: "2", precio_unitario: "5000.00" },
+  ]);
 });
 
 it("el código se busca exacto, sin los espacios de los extremos", async () => {
@@ -1556,4 +1560,131 @@ it("muestra el nombre del cliente de un recibo aunque ya no esté en la lista de
 
   const row = await screen.findByRole("row", { name: /R-0001/ });
   expect(row).toHaveTextContent("Cliente Eliminado");
+});
+
+// --- Precio de la línea (historia 4e) ---
+
+it("al agregar un producto o una ficha, su línea muestra el precio de venta en un campo que se puede cambiar", async () => {
+  mockBase([http.get(SHEETS_URL, () => HttpResponse.json([FICHA]))]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.selectOptions(await within(dialog).findByLabelText("Producto"), "Pan");
+  await user.type(within(dialog).getByLabelText("Cantidad"), "2");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+  await user.selectOptions(
+    within(dialog).getByLabelText("Producto"),
+    "Corte completo (ficha F-0001)",
+  );
+  await user.type(within(dialog).getByLabelText("Cantidad"), "1");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+
+  // Empiezan con el precio de venta de cada uno (PRODUCTO y FICHA)
+  const precioPan = within(dialog).getByLabelText("Precio de Pan");
+  expect(precioPan).toHaveValue("5000.00");
+  expect(within(dialog).getByLabelText("Precio de Corte completo")).toHaveValue("25000.00");
+
+  await user.clear(precioPan);
+  await user.type(precioPan, "4500");
+  expect(within(dialog).getByLabelText("Precio de Pan")).toHaveValue("4500");
+});
+
+it("al crear el recibo se envía el precio cambiado de cada línea", async () => {
+  let body: Record<string, unknown> = {};
+  mockBase([
+    http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
+    http.post(RECEIPTS_URL, async ({ request }) => {
+      body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(RECIBO, { status: 201 });
+    }),
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await user.selectOptions(await within(dialog).findByLabelText("Producto"), "Pan");
+  await user.type(within(dialog).getByLabelText("Cantidad"), "2");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+  await user.selectOptions(
+    within(dialog).getByLabelText("Producto"),
+    "Corte completo (ficha F-0001)",
+  );
+  await user.type(within(dialog).getByLabelText("Cantidad"), "1");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+  await user.clear(within(dialog).getByLabelText("Precio de Pan"));
+  await user.type(within(dialog).getByLabelText("Precio de Pan"), "4000");
+  await user.clear(within(dialog).getByLabelText("Precio de Corte completo"));
+  await user.type(within(dialog).getByLabelText("Precio de Corte completo"), "0");
+  await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
+  await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(body.lineas).toEqual([{ item_id: 1, cantidad: "2", precio_unitario: "4000" }]);
+  expect(body.lineas_fichas).toEqual([
+    { ficha_tecnica_id: 1, cantidad: "1", precio_unitario: "0" },
+  ]);
+});
+
+it("al escanear un producto que ya está en el carrito, suma 1 y conserva el precio cambiado", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText("Producto");
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+  await user.clear(within(dialog).getByLabelText("Precio de Pan"));
+  await user.type(within(dialog).getByLabelText("Precio de Pan"), "4500");
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+
+  const fila = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr");
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "2" })).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Precio de Pan")).toHaveValue("4500");
+});
+
+it("con un precio vacío o negativo no se puede crear el recibo y dice qué línea tiene el precio mal", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+  const crear = within(dialog).getByRole("button", { name: "Crear Recibo" });
+  const precio = within(dialog).getByLabelText("Precio de Pan");
+
+  await user.clear(precio);
+  expect(within(dialog).getByText("Falta: poner un precio válido a Pan.")).toBeInTheDocument();
+  expect(crear).toBeDisabled();
+
+  await user.type(precio, "-1");
+  expect(within(dialog).getByText("Falta: poner un precio válido a Pan.")).toBeInTheDocument();
+  expect(crear).toBeDisabled();
+
+  // El 0 sí vale: ya no falta nada
+  await user.clear(precio);
+  await user.type(precio, "0");
+  expect(within(dialog).queryByText(/^Falta:/)).not.toBeInTheDocument();
+  expect(crear).toBeEnabled();
+});
+
+it("el campo de precio de la línea indica que está en pesos colombianos (COP)", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText("Producto");
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+
+  const celda = within(dialog).getByLabelText("Precio de Pan").closest("td");
+  expect(within(celda as HTMLElement).getByText("COP")).toBeInTheDocument();
 });

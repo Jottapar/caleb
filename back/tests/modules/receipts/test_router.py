@@ -74,7 +74,12 @@ def test_create_receipt_returns_201_with_generated_number_and_totals(logged_in_c
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "2"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -92,7 +97,12 @@ def test_create_receipt_decreases_item_stock(logged_in_client, session):
 
     logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "3"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -109,7 +119,12 @@ def test_create_receipt_registers_automatic_payment_for_full_total(logged_in_cli
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "2"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -139,7 +154,12 @@ def test_create_receipt_rejects_item_not_marked_for_sale(logged_in_client, sessi
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -153,7 +173,12 @@ def test_create_receipt_rejects_quantity_greater_than_available_stock(logged_in_
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "5"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "5", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -186,14 +211,25 @@ def test_list_receipts_returns_only_current_company_with_number(logged_in_client
         session,
         empresa_id=otra_empresa.id,
         tercero_id=ajeno_tercero.id,
-        lineas=[ReceiptItemLineCreate(item_id=ajeno_item.id, cantidad=Decimal("1"))],
+        lineas=[
+            ReceiptItemLineCreate(
+                item_id=ajeno_item.id,
+                cantidad=Decimal("1"),
+                precio_unitario=ajeno_item.precio_venta,
+            )
+        ],
     )
 
     cliente_id = _create_cliente(logged_in_client)
     item = _create_item(logged_in_client, session)
     logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -210,7 +246,12 @@ def test_create_receipt_rejects_unknown_third_party(logged_in_client, session):
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": 99999, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": 99999,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -227,7 +268,12 @@ def test_create_receipt_rejects_third_party_of_type_proveedor(logged_in_client, 
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": proveedor["id"], "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": proveedor["id"],
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -253,7 +299,12 @@ def test_create_receipt_rejects_item_from_other_company(logged_in_client, sessio
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": ajeno_item.id, "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": ajeno_item.id, "cantidad": "1", "precio_unitario": str(ajeno_item.precio_venta)}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -265,7 +316,12 @@ def test_get_receipt_returns_detail_with_lines(logged_in_client, session):
     item = _create_item(logged_in_client, session)
     created = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "2"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -303,7 +359,13 @@ def test_get_receipt_from_other_company_returns_404(logged_in_client, session):
         session,
         empresa_id=otra_empresa.id,
         tercero_id=ajeno_tercero.id,
-        lineas=[ReceiptItemLineCreate(item_id=ajeno_item.id, cantidad=Decimal("1"))],
+        lineas=[
+            ReceiptItemLineCreate(
+                item_id=ajeno_item.id,
+                cantidad=Decimal("1"),
+                precio_unitario=ajeno_item.precio_venta,
+            )
+        ],
     )
 
     response = logged_in_client.get(f"{URL}/{ajeno_recibo.id}")
@@ -313,7 +375,13 @@ def test_get_receipt_from_other_company_returns_404(logged_in_client, session):
 
 def test_create_receipt_requires_authentication(client):
     response = client.post(
-        URL, json={"tercero_id": 1, "lineas": [{"item_id": 1, "cantidad": "1"}]}
+        URL,
+        json={
+            "tercero_id": 1,
+            "lineas": [
+                {"item_id": 1, "cantidad": "1", "precio_unitario": "1000"}
+            ],
+        },
     )
 
     assert response.status_code == 401
@@ -324,7 +392,12 @@ def test_cancel_receipt_reverts_stock_and_cancels_payment(logged_in_client, sess
     item = _create_item(logged_in_client, session, cantidad_inicial="10")
     created = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "3"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -350,7 +423,12 @@ def test_cancel_receipt_already_cancelled_rejects(logged_in_client, session):
     item = _create_item(logged_in_client, session)
     created = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     ).json()
     logged_in_client.post(f"{URL}/{created['id']}/cancel", headers=_csrf_headers(logged_in_client))
@@ -388,7 +466,13 @@ def test_cancel_receipt_from_other_company_returns_404(logged_in_client, session
         session,
         empresa_id=otra_empresa.id,
         tercero_id=ajeno_tercero.id,
-        lineas=[ReceiptItemLineCreate(item_id=ajeno_item.id, cantidad=Decimal("1"))],
+        lineas=[
+            ReceiptItemLineCreate(
+                item_id=ajeno_item.id,
+                cantidad=Decimal("1"),
+                precio_unitario=ajeno_item.precio_venta,
+            )
+        ],
     )
 
     response = logged_in_client.post(
@@ -414,7 +498,9 @@ def test_create_credit_receipt_does_not_register_payment(logged_in_client, sessi
             "tercero_id": cliente_id,
             "condicion": "credito",
             "fecha_vencimiento": "2026-12-01",
-            "lineas": [{"item_id": item["id"], "cantidad": "3"}],
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+            ],
         },
         headers=_csrf_headers(logged_in_client),
     )
@@ -441,7 +527,9 @@ def test_create_credit_receipt_requires_fecha_vencimiento(logged_in_client, sess
         json={
             "tercero_id": cliente_id,
             "condicion": "credito",
-            "lineas": [{"item_id": item["id"], "cantidad": "1"}],
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
         },
         headers=_csrf_headers(logged_in_client),
     )
@@ -456,7 +544,12 @@ def test_create_contado_receipt_has_zero_balance(logged_in_client, session):
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -468,7 +561,12 @@ def test_accounts_receivable_lists_only_pending_receipts_with_balance(logged_in_
     item = _create_item(logged_in_client, session, cantidad_inicial="20")
     logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
     credito = logged_in_client.post(
@@ -477,7 +575,9 @@ def test_accounts_receivable_lists_only_pending_receipts_with_balance(logged_in_
             "tercero_id": cliente_id,
             "condicion": "credito",
             "fecha_vencimiento": "2026-12-01",
-            "lineas": [{"item_id": item["id"], "cantidad": "2"}],
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+            ],
         },
         headers=_csrf_headers(logged_in_client),
     ).json()
@@ -519,7 +619,13 @@ def test_accounts_receivable_returns_only_current_company(logged_in_client, sess
         tercero_id=ajeno_tercero.id,
         condicion="credito",
         fecha_vencimiento=date(2026, 12, 1),
-        lineas=[ReceiptItemLineCreate(item_id=ajeno_item.id, cantidad=Decimal("1"))],
+        lineas=[
+            ReceiptItemLineCreate(
+                item_id=ajeno_item.id,
+                cantidad=Decimal("1"),
+                precio_unitario=ajeno_item.precio_venta,
+            )
+        ],
     )
 
     response = logged_in_client.get(f"{URL}/accounts-receivable")
@@ -599,7 +705,9 @@ def test_receipt_sells_a_sheet_with_its_price_and_discounts_its_supplies(logged_
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "3"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "3", "precio_unitario": ficha["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 201
@@ -624,8 +732,10 @@ def test_receipt_can_mix_items_and_sheets(logged_in_client, session):
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": pan["id"], "cantidad": "2"}],
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1"}],
+        lineas=[{"item_id": pan["id"], "cantidad": "2", "precio_unitario": pan["precio_venta"]}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": ficha["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 201
@@ -651,7 +761,9 @@ def test_receipt_rejects_sheet_when_a_supply_has_not_enough_stock_and_writes_not
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "3"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "3", "precio_unitario": ficha["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 422
@@ -673,8 +785,10 @@ def test_stock_is_validated_adding_up_the_whole_receipt(logged_in_client, sessio
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": gel["id"], "cantidad": "6"}],
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "6"}],
+        lineas=[{"item_id": gel["id"], "cantidad": "6", "precio_unitario": gel["precio_venta"]}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "6", "precio_unitario": ficha["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 422
@@ -692,7 +806,9 @@ def test_receipt_rejects_an_inactive_sheet(logged_in_client, session):
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": ficha["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 422
@@ -707,7 +823,11 @@ def test_receipt_rejects_an_inactive_item(logged_in_client, session):
     )
 
     response = _post_receipt(
-        logged_in_client, cliente_id, lineas=[{"item_id": pan["id"], "cantidad": "1"}]
+        logged_in_client,
+        cliente_id,
+        lineas=[
+            {"item_id": pan["id"], "cantidad": "1", "precio_unitario": pan["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 422
@@ -720,7 +840,7 @@ def test_receipt_rejects_a_sheet_from_another_company(logged_in_client, session)
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": 9999, "cantidad": "1"}],
+        lineas_fichas=[{"ficha_tecnica_id": 9999, "cantidad": "1", "precio_unitario": "1000"}],
     )
 
     assert response.status_code == 404
@@ -733,7 +853,9 @@ def test_cancel_receipt_gives_back_the_supplies_of_its_sheets(logged_in_client, 
     recibo = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "3"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "3", "precio_unitario": ficha["precio_venta"]}
+        ],
     ).json()
     assert _existencias(logged_in_client, gel["id"]) == Decimal("4")
 
@@ -754,7 +876,9 @@ def test_cancel_gives_back_what_was_discounted_even_if_the_sheet_changed_later(
     recibo = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": ficha["precio_venta"]}
+        ],
     ).json()
     # La ficha se edita despues de la venta: ahora gasta 5 de gel
     editada = logged_in_client.put(
@@ -785,7 +909,9 @@ def test_a_sheet_in_a_canceled_receipt_can_be_deleted_and_the_receipt_still_show
     recibo = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": ficha["precio_venta"]}
+        ],
     ).json()
     logged_in_client.post(f"{URL}/{recibo['id']}/cancel", headers=_csrf_headers(logged_in_client))
 
@@ -811,7 +937,9 @@ def _credit_receipt(logged_in_client, session, cantidad="3") -> dict:
             "tercero_id": cliente_id,
             "condicion": "credito",
             "fecha_vencimiento": "2026-12-01",
-            "lineas": [{"item_id": item["id"], "cantidad": cantidad}],
+            "lineas": [
+                {"item_id": item["id"], "cantidad": cantidad, "precio_unitario": item["precio_venta"]}
+            ],
         },
         headers=_csrf_headers(logged_in_client),
     ).json()
@@ -871,7 +999,12 @@ def test_a_receipt_and_its_cancellation_save_each_user_as_author_of_the_stock_mo
     maria = log_in_as_other_admin(logged_in_client)
     recibo = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "3"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     ).json()
 
@@ -914,8 +1047,10 @@ def _receipt_with_item_and_sheet(logged_in_client, session) -> dict:
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": pan["id"], "cantidad": "2"}],
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1"}],
+        lineas=[{"item_id": pan["id"], "cantidad": "2", "precio_unitario": pan["precio_venta"]}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": ficha["precio_venta"]}
+        ],
     )
     assert response.status_code == 201, response.json()
     return response.json()
@@ -990,7 +1125,11 @@ def _cash_receipt(logged_in_client, session) -> dict:
     cliente_id = _create_cliente(logged_in_client)
     item = _create_item(logged_in_client, session, cantidad_inicial="10")
     response = _post_receipt(
-        logged_in_client, cliente_id, lineas=[{"item_id": item["id"], "cantidad": "2"}]
+        logged_in_client,
+        cliente_id,
+        lineas=[
+            {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+        ],
     )
     assert response.status_code == 201, response.json()
     return response.json()
@@ -1066,7 +1205,12 @@ def test_delete_third_party_with_receipts_returns_204(logged_in_client, session)
     item = _create_item(logged_in_client, session)
     logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -1086,7 +1230,12 @@ def test_create_receipt_rejects_deleted_client(logged_in_client, session):
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -1098,7 +1247,12 @@ def test_receipt_still_shows_client_name_after_deleting_the_client(logged_in_cli
     item = _create_item(logged_in_client, session)
     logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
     logged_in_client.delete(
@@ -1122,7 +1276,12 @@ def test_create_receipt_accepts_a_restored_client(logged_in_client, session):
 
     response = logged_in_client.post(
         URL,
-        json={"tercero_id": cliente_id, "lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
         headers=_csrf_headers(logged_in_client),
     )
 
@@ -1166,7 +1325,9 @@ def test_receipt_discounts_sheet_supplies_converted_to_their_unit(logged_in_clie
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "21"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "21", "precio_unitario": ficha["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 201
@@ -1182,7 +1343,9 @@ def test_receipt_rejects_sheet_when_converted_supply_stock_is_not_enough(logged_
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "21"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "21", "precio_unitario": ficha["precio_venta"]}
+        ],
     )
 
     # 21 panes de 250 g piden 5,25 kg y solo hay 5 kg
@@ -1203,7 +1366,11 @@ def test_receipt_rejects_a_deleted_item(logged_in_client, session):
     _delete_item(logged_in_client, item["id"])
 
     response = _post_receipt(
-        logged_in_client, cliente_id, lineas=[{"item_id": item["id"], "cantidad": "1"}]
+        logged_in_client,
+        cliente_id,
+        lineas=[
+            {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 404
@@ -1214,7 +1381,11 @@ def test_receipt_of_a_deleted_item_still_shows_its_name_and_data(logged_in_clien
     cliente_id = _create_cliente(logged_in_client)
     item = _create_item(logged_in_client, session, cantidad_inicial="10")
     recibo = _post_receipt(
-        logged_in_client, cliente_id, lineas=[{"item_id": item["id"], "cantidad": "2"}]
+        logged_in_client,
+        cliente_id,
+        lineas=[
+            {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+        ],
     ).json()
     _delete_item(logged_in_client, item["id"])
 
@@ -1276,7 +1447,9 @@ def test_selling_a_parent_sheet_also_deducts_the_supplies_of_its_children(
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10", "precio_unitario": hamburguesa["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 201
@@ -1299,8 +1472,12 @@ def test_selling_a_parent_sheet_rejects_when_the_whole_receipt_needs_more_than_t
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": tomate["id"], "cantidad": "0.95"}],
-        lineas_fichas=[{"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10"}],
+        lineas=[
+            {"item_id": tomate["id"], "cantidad": "0.95", "precio_unitario": tomate["precio_venta"]}
+        ],
+        lineas_fichas=[
+            {"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10", "precio_unitario": hamburguesa["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 422
@@ -1344,7 +1521,9 @@ def test_selling_a_sheet_saves_the_supply_exit_with_the_cost_of_one_unit(logged_
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "2"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": ficha["id"], "cantidad": "2", "precio_unitario": ficha["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 201
@@ -1356,7 +1535,11 @@ def test_selling_a_product_saves_the_exit_with_the_cost_of_one_unit(logged_in_cl
     shampoo = _shampoo_de_300_ml(logged_in_client, session)
 
     response = _post_receipt(
-        logged_in_client, cliente_id, lineas=[{"item_id": shampoo["id"], "cantidad": "300"}]
+        logged_in_client,
+        cliente_id,
+        lineas=[
+            {"item_id": shampoo["id"], "cantidad": "300", "precio_unitario": shampoo["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 201
@@ -1387,7 +1570,9 @@ def test_receipt_rejects_a_sheet_that_is_not_sold(logged_in_client, session):
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": salsa["id"], "cantidad": "1"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": salsa["id"], "cantidad": "1", "precio_unitario": salsa["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 422
@@ -1413,9 +1598,133 @@ def test_selling_a_parent_deducts_the_supplies_of_a_child_that_is_not_sold(
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas_fichas=[{"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10"}],
+        lineas_fichas=[
+            {"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10", "precio_unitario": hamburguesa["precio_venta"]}
+        ],
     )
 
     assert response.status_code == 201
     # 10 hamburguesas x 0,05 de salsa x 200 g = 100 g: de 10 kg quedan 9,9 kg
     assert _existencias(logged_in_client, tomate["id"]) == Decimal("9.9")
+
+
+# --- Precio de la línea (historia 4e) ---
+
+
+def _iva_19_id(session) -> int:
+    empresa = session.exec(select(Company).where(Company.nombre == "Panadería Luna")).one()
+    return (
+        session.exec(select(Tax).where(Tax.nombre == "IVA 19%", Tax.empresa_id == empresa.id))
+        .one()
+        .id
+    )
+
+
+def test_create_receipt_uses_the_price_of_the_line_for_the_totals(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session, impuesto_id=_iva_19_id(session))
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas=[{"item_id": item["id"], "cantidad": "2", "precio_unitario": "4000"}],
+    )
+
+    assert response.status_code == 201
+    # 2 x $4.000 = $8.000, más el 19 % ($1.520) = $9.520; el precio del producto ($5.000) no cuenta
+    body = response.json()
+    assert body["subtotal"] == "8000.00"
+    assert body["impuestos_total"] == "1520.00"
+    assert body["total"] == "9520.00"
+    detalle = logged_in_client.get(f"{URL}/{body['id']}").json()
+    assert detalle["lineas"][0]["precio_unitario"] == "4000.00"
+    assert detalle["lineas"][0]["total_linea"] == "8000.00"
+
+
+def test_create_receipt_uses_the_price_of_the_line_for_a_sheet(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    ficha = _create_sheet(
+        logged_in_client, session, [(_gel(logged_in_client, session), 1)], impuesto_id=_iva_19_id(session)
+    )
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "2", "precio_unitario": "20000"}],
+    )
+
+    assert response.status_code == 201
+    # 2 x $20.000 = $40.000, más el 19 % ($7.600) = $47.600; el precio de la ficha ($25.000) no cuenta
+    body = response.json()
+    assert body["subtotal"] == "40000.00"
+    assert body["impuestos_total"] == "7600.00"
+    assert body["total"] == "47600.00"
+    detalle = logged_in_client.get(f"{URL}/{body['id']}").json()
+    assert detalle["lineas_fichas"][0]["precio_unitario"] == "20000.00"
+    assert detalle["lineas_fichas"][0]["total_linea"] == "40000.00"
+
+
+def test_selling_at_another_price_keeps_the_price_of_the_product_and_the_sheet(
+    logged_in_client, session
+):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session)
+    ficha = _create_sheet(logged_in_client, session, [(_gel(logged_in_client, session), 1)])
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas=[{"item_id": item["id"], "cantidad": "1", "precio_unitario": "4000"}],
+        lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": "20000"}],
+    )
+
+    assert response.status_code == 201
+    items = logged_in_client.get(ITEMS_URL).json()
+    assert next(i for i in items if i["id"] == item["id"])["precio_venta"] == "5000.00"
+    fichas = logged_in_client.get(SHEETS_URL).json()
+    assert next(f for f in fichas if f["id"] == ficha["id"])["precio_venta"] == "25000.00"
+
+
+def test_create_receipt_accepts_a_price_of_zero(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session)
+
+    response = _post_receipt(
+        logged_in_client,
+        cliente_id,
+        lineas=[{"item_id": item["id"], "cantidad": "1", "precio_unitario": "0"}],
+    )
+
+    assert response.status_code == 201
+    assert response.json()["total"] == "0.00"
+
+
+def test_create_receipt_rejects_a_negative_price_and_writes_nothing(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session)
+    ficha = _create_sheet(logged_in_client, session, [(_gel(logged_in_client, session), 1)])
+
+    for linea in [
+        {"lineas": [{"item_id": item["id"], "cantidad": "1", "precio_unitario": "-1"}]},
+        {"lineas_fichas": [{"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": "-1"}]},
+    ]:
+        response = _post_receipt(logged_in_client, cliente_id, **linea)
+
+        assert response.status_code == 422
+        assert response.json()["message"] == "El precio de cada linea no puede ser negativo"
+    assert logged_in_client.get(URL).json() == []
+    assert _existencias(logged_in_client, item["id"]) == Decimal("10")
+
+
+def test_create_receipt_rejects_a_line_without_price(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session)
+    ficha = _create_sheet(logged_in_client, session, [(_gel(logged_in_client, session), 1)])
+
+    for linea in [
+        {"lineas": [{"item_id": item["id"], "cantidad": "1"}]},
+        {"lineas_fichas": [{"ficha_tecnica_id": ficha["id"], "cantidad": "1"}]},
+    ]:
+        response = _post_receipt(logged_in_client, cliente_id, **linea)
+
+        assert response.status_code == 422

@@ -1499,7 +1499,9 @@ def test_a_deleted_sheet_cannot_be_sold_edited_or_added_as_a_child(logged_in_cli
         "/api/v1/receipts",
         json={
             "tercero_id": cliente["id"],
-            "lineas_fichas": [{"ficha_tecnica_id": salsa["id"], "cantidad": "1"}],
+            "lineas_fichas": [
+                {"ficha_tecnica_id": salsa["id"], "cantidad": "1", "precio_unitario": salsa["precio_venta"]}
+            ],
         },
         headers=headers,
     )

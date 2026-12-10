@@ -7,11 +7,15 @@ from sqlmodel import SQLModel
 class ReceiptItemLineCreate(SQLModel):
     item_id: int
     cantidad: Decimal
+    # El precio con que se vende, antes de impuesto (historia 4e)
+    precio_unitario: Decimal
 
 
 class ReceiptSheetLineCreate(SQLModel):
     ficha_tecnica_id: int
     cantidad: Decimal
+    # El precio con que se vende, antes de impuesto (historia 4e)
+    precio_unitario: Decimal
 
 
 class ReceiptCreate(SQLModel):

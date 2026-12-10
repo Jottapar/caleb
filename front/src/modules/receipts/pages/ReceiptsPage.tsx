@@ -183,6 +183,16 @@ export function ReceiptsPage() {
     ]);
   }
 
+  // Cambia el precio en su sitio, sin mover la línea: reemplazarla la mandaría al final
+  // mientras se escribe.
+  function handleCartPriceChange(cambiar: ReceiptCartLine, precio: string) {
+    setCartLines((lineas) =>
+      lineas.map((l) =>
+        l.kind === cambiar.kind && l.id === cambiar.id ? { ...l, precio } : l,
+      ),
+    );
+  }
+
   function handleRemoveCartLine(quitar: ReceiptCartLine) {
     setCartLines((lineas) =>
       lineas.filter((l) => !(l.kind === quitar.kind && l.id === quitar.id)),
@@ -298,6 +308,7 @@ export function ReceiptsPage() {
           onFechaVencimientoChange={setFechaVencimiento}
           lineas={cartLines}
           onAddLine={handleAddCartLine}
+          onPriceChange={handleCartPriceChange}
           onRemoveLine={handleRemoveCartLine}
           onConfirm={handleConfirmCreate}
           onClose={handleCloseCreateDialog}
