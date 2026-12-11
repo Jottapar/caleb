@@ -2,6 +2,7 @@ import { Center, Heading, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
 import { AccountsReceivableTable } from "../components/AccountsReceivableTable";
+import { DueDateDialog } from "../components/DueDateDialog";
 import { PaymentDialog } from "../components/PaymentDialog";
 import { PaymentSummaryDialog } from "../components/PaymentSummaryDialog";
 import { ReceiptDetailDialog } from "../components/ReceiptDetailDialog";
@@ -15,6 +16,8 @@ export function AccountsReceivablePage() {
   const [summaryReceipt, setSummaryReceipt] = useState<Receipt | null>(null);
   // El recibo al que se le está registrando un abono (historia 6); null si no hay ninguno
   const [paymentReceipt, setPaymentReceipt] = useState<Receipt | null>(null);
+  // El recibo al que se le está cambiando el vencimiento (historia 14); null si no hay ninguno
+  const [dueDateReceipt, setDueDateReceipt] = useState<Receipt | null>(null);
 
   return (
     <Stack gap="6">
@@ -40,6 +43,7 @@ export function AccountsReceivablePage() {
           onView={setViewingReceipt}
           onPaymentSummary={setSummaryReceipt}
           onPayment={setPaymentReceipt}
+          onDueDate={setDueDateReceipt}
         />
       )}
 
@@ -49,6 +53,10 @@ export function AccountsReceivablePage() {
 
       {paymentReceipt && (
         <PaymentDialog receipt={paymentReceipt} onClose={() => setPaymentReceipt(null)} />
+      )}
+
+      {dueDateReceipt && (
+        <DueDateDialog receipt={dueDateReceipt} onClose={() => setDueDateReceipt(null)} />
       )}
 
       {viewingReceipt && (

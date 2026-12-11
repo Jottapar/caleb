@@ -8,13 +8,20 @@ type Props = {
   onView: (receipt: Receipt) => void;
   onPaymentSummary: (receipt: Receipt) => void;
   onPayment: (receipt: Receipt) => void;
+  onDueDate: (receipt: Receipt) => void;
 };
 
 // Tabla propia de Cuentas por cobrar (historia 5c): las mismas columnas que la de Recibos, pero
-// con las acciones de una cuenta por cobrar (resumen de pago, abono; después cambiar vencimiento).
+// con las acciones de una cuenta por cobrar (resumen de pago, abono y cambiar vencimiento).
 // La columna «Pago» dice si ya se cobró todo (historia 6): no se guarda, se deduce de la deuda que
 // manda el backend.
-export function AccountsReceivableTable({ receipts, onView, onPaymentSummary, onPayment }: Props) {
+export function AccountsReceivableTable({
+  receipts,
+  onView,
+  onPaymentSummary,
+  onPayment,
+  onDueDate,
+}: Props) {
   return (
     <Table.Root>
       <Table.Header>
@@ -70,14 +77,16 @@ export function AccountsReceivableTable({ receipts, onView, onPaymentSummary, on
                   >
                     Resumen de pago
                   </Button>
+                  {/* Un recibo pagado ya no se abona ni se le mueve el vencimiento */}
                   {!pagado && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onPayment(receipt)}
-                    >
-                      Abono
-                    </Button>
+                    <>
+                      <Button size="sm" variant="ghost" onClick={() => onPayment(receipt)}>
+                        Abono
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => onDueDate(receipt)}>
+                        Cambiar vencimiento
+                      </Button>
+                    </>
                   )}
                 </HStack>
               </Table.Cell>

@@ -287,3 +287,96 @@ it("un recibo pagado no tiene botón Abono", async () => {
   expect(within(row).getByRole("button", { name: "Resumen de pago" })).toBeInTheDocument();
   expect(within(row).queryByRole("button", { name: "Abono" })).not.toBeInTheDocument();
 });
+
+// ---------- Cambiar el vencimiento (historia 14) ----------
+
+const DUE_DATE_URL = "/api/v1/receipts/:id/due-date";
+
+it("cada cuenta pendiente tiene un botón Cambiar vencimiento", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([RECIBO_CREDITO])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /R-0002/ });
+  expect(within(row).getByRole("button", { name: "Cambiar vencimiento" })).toBeInTheDocument();
+});
+
+it("un recibo pagado no tiene botón Cambiar vencimiento", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([{ ...RECIBO_CREDITO, pagado: "10000.00", saldo: "0.00" }]),
+    ),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /R-0002/ });
+  expect(
+    within(row).queryByRole("button", { name: "Cambiar vencimiento" }),
+  ).not.toBeInTheDocument();
+});
+
+it("Cambiar vencimiento empieza con la fecha actual, envía la nueva y la lista la muestra", async () => {
+  let enviado: unknown = null;
+  let recibo = RECIBO_CREDITO;
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([recibo])),
+    http.patch(DUE_DATE_URL, async ({ request, params }) => {
+      enviado = { id: params.id, body: await request.json() };
+      recibo = { ...RECIBO_CREDITO, fecha_vencimiento: "2026-12-24" };
+      return HttpResponse.json(recibo);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Cambiar vencimiento" }));
+  const ventana = await screen.findByRole("dialog", { name: "Cambiar vencimiento R-0002" });
+  const fecha = within(ventana).getByLabelText("Fecha de vencimiento");
+  expect(fecha).toHaveValue("2026-12-01");
+  await user.clear(fecha);
+  await user.type(fecha, "2026-12-24");
+  await user.click(within(ventana).getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Cambiar vencimiento R-0002" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(enviado).toEqual({ id: "1", body: { fecha_vencimiento: "2026-12-24" } });
+  expect(await screen.findByRole("row", { name: /2026-12-24/ })).toHaveTextContent("R-0002");
+});
+
+it("si el backend rechaza la fecha, la ventana muestra el motivo", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([RECIBO_CREDITO])),
+    http.patch(DUE_DATE_URL, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message: "La fecha de vencimiento no puede ser anterior a hoy",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Cambiar vencimiento" }));
+  const ventana = await screen.findByRole("dialog", { name: "Cambiar vencimiento R-0002" });
+  const fecha = within(ventana).getByLabelText("Fecha de vencimiento");
+  await user.clear(fecha);
+  await user.type(fecha, "2020-01-01");
+  await user.click(within(ventana).getByRole("button", { name: "Guardar" }));
+
+  expect(
+    await within(ventana).findByText("La fecha de vencimiento no puede ser anterior a hoy"),
+  ).toBeInTheDocument();
+});
