@@ -640,6 +640,116 @@ def test_accounts_receivable_requires_authentication(client):
     assert response.status_code == 401
 
 
+# ---------- Resumen de pago (historia 5c) ----------
+
+
+def test_credit_receipt_in_accounts_receivable_returns_zero_paid_and_full_balance(
+    logged_in_client, session
+):
+    cliente_id = _create_cliente(logged_in_client)
+    # 2 panes de $5.000: total $10.000
+    item = _create_item(logged_in_client, session, precio_venta="5000")
+    logged_in_client.post(
+        URL,
+        json={
+            "tercero_id": cliente_id,
+            "condicion": "credito",
+            "fecha_vencimiento": "2026-12-01",
+            "lineas": [{"item_id": item["id"], "cantidad": "2", "precio_unitario": "5000"}],
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    cuenta = logged_in_client.get(f"{URL}/accounts-receivable").json()[0]
+
+    # Sin abonos todavia: no se ha pagado nada y se debe todo
+    assert cuenta["total"] == "10000.00"
+    assert cuenta["pagado"] == "0.00"
+    assert cuenta["saldo"] == "10000.00"
+
+
+def test_cash_receipt_returns_paid_equal_to_total(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session, precio_venta="5000")
+
+    # De contado (la condicion por defecto de la API): 2 panes de $5.000, pagados al vender
+    response = logged_in_client.post(
+        URL,
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [{"item_id": item["id"], "cantidad": "2", "precio_unitario": "5000"}],
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.json()["pagado"] == "10000.00"
+    assert response.json()["saldo"] == "0.00"
+
+
+def test_cancelled_receipt_does_not_count_cancelled_payments_as_paid(logged_in_client, session):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session, precio_venta="5000")
+    created = logged_in_client.post(
+        URL,
+        json={
+            "tercero_id": cliente_id,
+            "lineas": [{"item_id": item["id"], "cantidad": "2", "precio_unitario": "5000"}],
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()
+
+    response = logged_in_client.post(
+        f"{URL}/{created['id']}/cancel", headers=_csrf_headers(logged_in_client)
+    )
+
+    # El pago de contado quedo anulado: ya no cuenta como pagado
+    assert response.json()["pagado"] == "0.00"
+
+
+def test_accounts_receivable_returns_active_payments_oldest_first_with_remaining_balance(
+    logged_in_client, session
+):
+    cliente_id = _create_cliente(logged_in_client)
+    item = _create_item(logged_in_client, session, precio_venta="5000")
+    credito = logged_in_client.post(
+        URL,
+        json={
+            "tercero_id": cliente_id,
+            "condicion": "credito",
+            "fecha_vencimiento": "2026-12-31",
+            "lineas": [{"item_id": item["id"], "cantidad": "2", "precio_unitario": "5000"}],
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()
+    empresa_id = session.get(Receipt, credito["id"]).empresa_id
+    # Todavia no hay forma de abonar por la API (historia 6): los pagos se crean en la base.
+    # Se crean desordenados para probar que el orden sale de la fecha.
+    for monto, fecha, estado in [
+        ("2000.00", date(2026, 12, 5), "activo"),
+        ("3000.00", date(2026, 12, 1), "activo"),
+        ("1000.00", date(2026, 12, 3), "anulado"),
+    ]:
+        session.add(
+            AccountReceivablePayment(
+                empresa_id=empresa_id,
+                recibo_id=credito["id"],
+                monto=Decimal(monto),
+                fecha=fecha,
+                estado=estado,
+            )
+        )
+    session.flush()
+
+    cuenta = logged_in_client.get(f"{URL}/accounts-receivable").json()[0]
+
+    # Total $10.000: tras el abono de $3.000 faltan $7.000, y tras el de $2.000, $5.000.
+    # El anulado no aparece ni cuenta.
+    assert cuenta["pagos"] == [
+        {"fecha": "2026-12-01", "monto": "3000.00", "falta": "7000.00"},
+        {"fecha": "2026-12-05", "monto": "2000.00", "falta": "5000.00"},
+    ]
+
+
 # ---------- Fichas tecnicas en el recibo ----------
 SHEETS_URL = "/api/v1/technical-sheets"
 SERVICES_URL = "/api/v1/services"

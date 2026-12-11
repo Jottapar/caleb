@@ -26,6 +26,13 @@ export type ReceiptSheetLine = {
   total_linea: string;
 };
 
+// Un pago activo del recibo, para su resumen de pago (historia 5c)
+export type ReceiptPayment = {
+  fecha: string;
+  monto: string;
+  falta: string; // lo que quedaba por pagar justo después de este pago, calculado por el backend
+};
+
 export type Receipt = {
   id: number;
   tercero_id: number;
@@ -46,7 +53,9 @@ export type Receipt = {
   costo_total: string; // suma del costo de las líneas (historia 4j)
   margen: string | null; // con el subtotal y el costo total; null si el subtotal es 0
   notas: string;
+  pagado: string; // suma de los pagos activos, calculada por el backend (historia 5c)
   saldo: string;
+  pagos: ReceiptPayment[]; // los activos, del más viejo al más nuevo (historia 5c)
   lineas: ReceiptItemLine[];
   lineas_fichas: ReceiptSheetLine[];
 };

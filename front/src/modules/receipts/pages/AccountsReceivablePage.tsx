@@ -1,14 +1,17 @@
 import { Center, Heading, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
+import { AccountsReceivableTable } from "../components/AccountsReceivableTable";
+import { PaymentSummaryDialog } from "../components/PaymentSummaryDialog";
 import { ReceiptDetailDialog } from "../components/ReceiptDetailDialog";
-import { ReceiptTable } from "../components/ReceiptTable";
 import { useAccountsReceivable } from "../hooks/useAccountsReceivable";
 import type { Receipt } from "../types";
 
 export function AccountsReceivablePage() {
   const accountsReceivable = useAccountsReceivable();
   const [viewingReceipt, setViewingReceipt] = useState<Receipt | null>(null);
+  // El recibo cuyo resumen de pago está abierto (historia 5c); null si no hay ninguno
+  const [summaryReceipt, setSummaryReceipt] = useState<Receipt | null>(null);
 
   return (
     <Stack gap="6">
@@ -29,10 +32,15 @@ export function AccountsReceivablePage() {
       )}
 
       {accountsReceivable.data && accountsReceivable.data.length > 0 && (
-        <ReceiptTable
+        <AccountsReceivableTable
           receipts={accountsReceivable.data}
           onView={setViewingReceipt}
+          onPaymentSummary={setSummaryReceipt}
         />
+      )}
+
+      {summaryReceipt && (
+        <PaymentSummaryDialog receipt={summaryReceipt} onClose={() => setSummaryReceipt(null)} />
       )}
 
       {viewingReceipt && (

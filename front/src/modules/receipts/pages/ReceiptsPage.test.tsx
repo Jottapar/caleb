@@ -2221,3 +2221,20 @@ it("la hoja de un recibo activo no dice «Cancelado»", async () => {
 
   expect(within(hoja).queryByText(/Cancelado/i)).not.toBeInTheDocument();
 });
+
+// ---------- Resumen de pago (historia 5c) ----------
+
+it("la tabla de Recibos no ofrece Resumen de pago", async () => {
+  // El resumen de pago es solo de Cuentas por cobrar
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /R-0001/ });
+  expect(within(row).getByRole("button", { name: "Ver" })).toBeInTheDocument();
+  expect(within(row).queryByRole("button", { name: "Resumen de pago" })).not.toBeInTheDocument();
+});

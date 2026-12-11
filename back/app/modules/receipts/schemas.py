@@ -54,6 +54,14 @@ class ReceiptSheetLineRead(SQLModel):
     total_linea: Decimal
 
 
+class ReceiptPaymentRead(SQLModel):
+    """Un pago activo del recibo, para su resumen de pago (historia 5c)."""
+
+    fecha: date
+    monto: Decimal
+    falta: Decimal  # lo que quedaba por pagar justo despues de este pago, calculado
+
+
 class ReceiptRead(SQLModel):
     id: int
     tercero_id: int
@@ -74,6 +82,8 @@ class ReceiptRead(SQLModel):
     costo_total: Decimal  # suma del costo de las lineas, calculado (historia 4j)
     margen: Decimal | None  # % con el subtotal y el costo total; None si el subtotal es 0
     notas: str
+    pagado: Decimal  # suma de los pagos activos, calculada (historia 5c)
     saldo: Decimal
+    pagos: list[ReceiptPaymentRead]  # los activos, del mas viejo al mas nuevo (historia 5c)
     lineas: list[ReceiptItemLineRead]
     lineas_fichas: list[ReceiptSheetLineRead]

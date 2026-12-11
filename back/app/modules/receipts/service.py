@@ -16,6 +16,7 @@ from app.modules.receipts.models import (
 from app.modules.receipts.schemas import (
     ReceiptItemLineCreate,
     ReceiptItemLineRead,
+    ReceiptPaymentRead,
     ReceiptRead,
     ReceiptSheetLineCreate,
     ReceiptSheetLineRead,
@@ -295,14 +296,40 @@ def create_receipt(
     return get_by_id(session, receipt.id, empresa_id)
 
 
-def get_balance(session: Session, receipt: Receipt) -> Decimal:
-    pagos_activos = session.exec(
-        select(AccountReceivablePayment).where(
+def _active_payments(session: Session, receipt: Receipt) -> list[AccountReceivablePayment]:
+    """Los pagos activos de un recibo, del mas viejo al mas nuevo. Un pago anulado no cuenta.
+
+    Con la misma fecha, van en el orden en que se registraron (por id).
+    """
+    return session.exec(
+        select(AccountReceivablePayment)
+        .where(
             AccountReceivablePayment.recibo_id == receipt.id,
             AccountReceivablePayment.estado == "activo",
         )
+        .order_by(AccountReceivablePayment.fecha, AccountReceivablePayment.id)
     ).all()
-    return receipt.total - sum((pago.monto for pago in pagos_activos), Decimal(0))
+
+
+def get_paid(session: Session, receipt: Receipt) -> Decimal:
+    """Lo pagado de un recibo: la suma de sus pagos activos."""
+    # Empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00" como cualquier monto
+    return sum((pago.monto for pago in _active_payments(session, receipt)), Decimal("0.00"))
+
+
+def _payments_with_remaining(session: Session, receipt: Receipt) -> list[ReceiptPaymentRead]:
+    """Cada pago activo con lo que faltaba por pagar justo despues de el (historia 5c)."""
+    falta = receipt.total
+    pagos = []
+    for pago in _active_payments(session, receipt):
+        falta -= pago.monto
+        pagos.append(ReceiptPaymentRead(fecha=pago.fecha, monto=pago.monto, falta=falta))
+    return pagos
+
+
+def get_balance(session: Session, receipt: Receipt) -> Decimal:
+    """La deuda de un recibo: su total menos lo pagado."""
+    return receipt.total - get_paid(session, receipt)
 
 
 def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
@@ -342,7 +369,9 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
         cliente_email=cliente.email,
         cliente_telefono=cliente.telefono,
         cliente_direccion=cliente.direccion,
+        pagado=get_paid(session, receipt),
         saldo=get_balance(session, receipt),
+        pagos=_payments_with_remaining(session, receipt),
         costo_total=costo_total,
         margen=_margin(receipt.subtotal, costo_total),
         lineas=lineas_read,

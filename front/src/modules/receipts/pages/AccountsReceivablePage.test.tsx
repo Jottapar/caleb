@@ -32,7 +32,9 @@ const RECIBO_CREDITO = {
   impuestos_total: "0.00",
   total: "10000.00",
   notas: "",
+  pagado: "0.00",
   saldo: "10000.00",
+  pagos: [],
   lineas: [],
 };
 
@@ -85,4 +87,88 @@ it("el detalle desde Cuentas por cobrar no ofrece Imprimir", async () => {
 
   expect(within(detalle).getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
   expect(within(detalle).queryByRole("button", { name: "Imprimir" })).not.toBeInTheDocument();
+});
+
+// ---------- Resumen de pago (historia 5c) ----------
+
+it("cada cuenta por cobrar tiene un botón Resumen de pago", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([RECIBO_CREDITO])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /R-0002/ });
+  expect(within(row).getByRole("button", { name: "Ver" })).toBeInTheDocument();
+  expect(within(row).getByRole("button", { name: "Resumen de pago" })).toBeInTheDocument();
+});
+
+it("Resumen de pago muestra el número, el cliente, el total, lo pagado y la deuda", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, total: "10000.00", pagado: "4000.00", saldo: "6000.00" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
+  const resumen = await screen.findByRole("dialog", { name: "Resumen de pago R-0002" });
+
+  expect(resumen).toHaveTextContent("Cliente: Cliente Uno");
+  expect(resumen).toHaveTextContent("Total: 10000.00");
+  expect(resumen).toHaveTextContent("Pagado: 4000.00");
+  expect(resumen).toHaveTextContent("Deuda: 6000.00");
+});
+
+it("Resumen de pago lista cada abono con su fecha, su monto y lo que falta", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        {
+          ...RECIBO_CREDITO,
+          total: "10000.00",
+          pagado: "5000.00",
+          saldo: "5000.00",
+          pagos: [
+            { fecha: "2026-12-01", monto: "3000.00", falta: "7000.00" },
+            { fecha: "2026-12-05", monto: "2000.00", falta: "5000.00" },
+          ],
+        },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
+  const resumen = await screen.findByRole("dialog", { name: "Resumen de pago R-0002" });
+
+  // La primera fila es el encabezado (Fecha, Abono, Falta); los abonos, en el orden de la API
+  const [, primero, segundo] = within(resumen).getAllByRole("row");
+  expect(primero).toHaveTextContent("2026-12-01");
+  expect(primero).toHaveTextContent("3000.00");
+  expect(primero).toHaveTextContent("7000.00");
+  expect(segundo).toHaveTextContent("2026-12-05");
+  expect(segundo).toHaveTextContent("2000.00");
+  expect(segundo).toHaveTextContent("5000.00");
+});
+
+it("Resumen de pago sin abonos dice Todavía no hay abonos", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([RECIBO_CREDITO])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
+  const resumen = await screen.findByRole("dialog", { name: "Resumen de pago R-0002" });
+
+  expect(resumen).toHaveTextContent("Todavía no hay abonos");
 });
