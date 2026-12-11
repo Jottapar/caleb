@@ -10,6 +10,8 @@ alembic
 # Configuracion y logs
 pydantic-settings
 loguru
+# Zonas horarias para zoneinfo ("America/Bogota"): la imagen slim puede no traerlas
+tzdata
 
 # Autenticacion
 authx

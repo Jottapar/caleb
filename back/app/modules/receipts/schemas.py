@@ -28,6 +28,13 @@ class ReceiptCreate(SQLModel):
     notas: str = ""
 
 
+class PaymentCreate(SQLModel):
+    """Un abono a un recibo a credito (historia 6). La fecha no llega: la pone el backend."""
+
+    monto: Decimal
+    nota: str = ""
+
+
 class ReceiptItemLineRead(SQLModel):
     id: int
     item_id: int

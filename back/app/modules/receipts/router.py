@@ -4,7 +4,7 @@ from app.core.database import SessionDep
 from app.core.security import auth
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.receipts import service
-from app.modules.receipts.schemas import ReceiptCreate, ReceiptRead
+from app.modules.receipts.schemas import PaymentCreate, ReceiptCreate, ReceiptRead
 
 router = APIRouter(
     prefix="/receipts",
@@ -45,3 +45,14 @@ def get_receipt(receipt_id: int, session: SessionDep, empresa_id: CurrentCompany
 @router.post("/{receipt_id}/cancel", response_model=ReceiptRead)
 def cancel_receipt(receipt_id: int, session: SessionDep, empresa_id: CurrentCompanyId):
     return service.cancel_receipt(session, receipt_id, empresa_id)
+
+
+@router.post(
+    "/{receipt_id}/payments", response_model=ReceiptRead, status_code=status.HTTP_201_CREATED
+)
+def register_payment(
+    receipt_id: int, data: PaymentCreate, session: SessionDep, empresa_id: CurrentCompanyId
+):
+    return service.register_payment(
+        session, receipt_id, empresa_id, monto=data.monto, nota=data.nota
+    )

@@ -1,6 +1,7 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
+import pytest
 from sqlmodel import select
 
 from app.modules.companies.models import Company
@@ -556,7 +557,7 @@ def test_create_contado_receipt_has_zero_balance(logged_in_client, session):
     assert response.json()["saldo"] == "0.00"
 
 
-def test_accounts_receivable_lists_only_pending_receipts_with_balance(logged_in_client, session):
+def test_accounts_receivable_lists_only_credit_receipts(logged_in_client, session):
     cliente_id = _create_cliente(logged_in_client)
     item = _create_item(logged_in_client, session, cantidad_inicial="20")
     logged_in_client.post(
@@ -2015,3 +2016,197 @@ def test_receipt_still_shows_client_data_after_deleting_the_client(logged_in_cli
     assert body["cliente_email"] == "tercero@example.com"
     assert body["cliente_telefono"] == "3001234567"
     assert body["cliente_direccion"] == "Calle 1 # 2-3"
+
+
+# ---------- Abonos de clientes (historia 6) ----------
+
+
+def _post_payment(logged_in_client, receipt_id: int, **body):
+    return logged_in_client.post(
+        f"{URL}/{receipt_id}/payments", json=body, headers=_csrf_headers(logged_in_client)
+    )
+
+
+class _RelojA11pmEnBogota(datetime):
+    """Un reloj quieto en el 10 de diciembre de 2026 a las 11 p. m. en Bogotá.
+
+    En UTC ya es el 11 de diciembre a las 4 a. m.: si el abono tomara la fecha en UTC, quedaría
+    con el día siguiente.
+    """
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 12, 11, 4, 0, tzinfo=UTC).astimezone(tz)
+
+
+def test_register_payment_saves_it_with_today_date_and_lowers_balance(
+    logged_in_client, session, monkeypatch
+):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    # 3 panes de $5.000 a crédito: debe $15.000
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="5000")
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["pagado"] == "5000.00"
+    assert body["saldo"] == "10000.00"
+    assert body["pagos"] == [{"fecha": "2026-12-10", "monto": "5000.00", "falta": "10000.00"}]
+
+
+def test_register_payment_accepts_cents(logged_in_client, session):
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="1234.56")
+
+    assert response.status_code == 201
+    # $15.000 − $1.234,56
+    assert response.json()["saldo"] == "13765.44"
+
+
+def test_register_payment_saves_its_note_or_empty_when_missing(logged_in_client, session):
+    recibo = _credit_receipt(logged_in_client, session)
+
+    _post_payment(logged_in_client, recibo["id"], monto="1000", nota="Pagó por Nequi")
+    _post_payment(logged_in_client, recibo["id"], monto="2000")
+
+    pagos = _payment_rows(session, recibo["id"])
+    assert [pago.nota for pago in pagos] == ["Pagó por Nequi", ""]
+
+
+def test_register_payment_rejects_note_longer_than_255(logged_in_client, session):
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="1000", nota="a" * 256)
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
+def test_register_payment_rejects_amount_greater_than_balance(logged_in_client, session):
+    # Debe $15.000
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="15000.01")
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
+@pytest.mark.parametrize("monto", ["0", "-1000"])
+def test_register_payment_rejects_zero_or_negative_amount(logged_in_client, session, monto):
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto=monto)
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
+def test_register_payment_rejects_more_than_two_decimals(logged_in_client, session):
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="1000.005")
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
+def test_paid_credit_receipt_stays_in_accounts_receivable_with_zero_balance(
+    logged_in_client, session
+):
+    recibo = _credit_receipt(logged_in_client, session)
+    _post_payment(logged_in_client, recibo["id"], monto="5000")
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="10000")
+
+    assert response.json()["pagos"][-1]["falta"] == "0.00"
+    # Pagado del todo, sigue en la lista: el front lo muestra como «Pagado»
+    cuentas = logged_in_client.get(f"{URL}/accounts-receivable").json()
+    assert [(cuenta["id"], cuenta["saldo"]) for cuenta in cuentas] == [(recibo["id"], "0.00")]
+
+
+def test_register_payment_rejects_cancelled_receipt(logged_in_client, session):
+    recibo = _credit_receipt(logged_in_client, session)
+    logged_in_client.post(f"{URL}/{recibo['id']}/cancel", headers=_csrf_headers(logged_in_client))
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="1000")
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
+def test_register_payment_rejects_cash_receipt(logged_in_client, session):
+    recibo = _cash_receipt(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="1000")
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    # Solo queda el pago de contado que se creó al vender
+    assert len(_payment_rows(session, recibo["id"])) == 1
+
+
+def test_register_payment_returns_404_for_other_company_receipt(logged_in_client, session):
+    otra_empresa = Company(nombre="Otra Empresa")
+    session.add(otra_empresa)
+    session.flush()
+    otro_impuesto = Tax(empresa_id=otra_empresa.id, nombre="Sin impuesto", porcentaje=0)
+    session.add(otro_impuesto)
+    session.flush()
+    ajeno_item = items_service.create_item(
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=otro_impuesto.id,
+        precio_venta=Decimal("1000"),
+        cantidad_inicial=Decimal("5"),
+        contenido=Decimal(1),
+    )
+    ajeno_tercero = third_parties_service.create_third_party(
+        session,
+        otra_empresa.id,
+        ThirdPartyCreate(tipo="cliente", nombre="Cliente Ajeno", **THIRD_PARTY_DATA),
+    )
+    ajeno = receipts_service.create_receipt(
+        session,
+        empresa_id=otra_empresa.id,
+        tercero_id=ajeno_tercero.id,
+        condicion="credito",
+        fecha_vencimiento=date(2026, 12, 1),
+        lineas=[
+            ReceiptItemLineCreate(
+                item_id=ajeno_item.id, cantidad=Decimal("1"), precio_unitario=Decimal("1000")
+            )
+        ],
+    )
+
+    response = _post_payment(logged_in_client, ajeno.id, monto="500")
+
+    assert response.status_code == 404
+    assert _payment_rows(session, ajeno.id) == []
+
+
+def test_register_payment_requires_authentication(client):
+    response = client.post(f"{URL}/1/payments", json={"monto": "1000"})
+
+    assert response.status_code == 401
+
+
+def test_registering_a_payment_saves_the_user_as_its_author(logged_in_client, session):
+    recibo = _credit_receipt(logged_in_client, session)
+
+    _post_payment(logged_in_client, recibo["id"], monto="1000")
+
+    johan = session.exec(select(User.id).where(User.email == EMAIL)).one()
+    pagos = _payment_rows(session, recibo["id"])
+    assert len(pagos) == 1
+    assert pagos[0].created_by_id == johan
+    assert pagos[0].updated_by_id == johan
+    assert pagos[0].created_at == pagos[0].updated_at

@@ -1,4 +1,5 @@
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlmodel import Session, select
@@ -32,8 +33,11 @@ from app.modules.technical_sheets.service import sheet_cost
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
+# Solo Colombia: "hoy" es el dia en Bogota, no el del servidor (que puede estar en UTC)
+ZONA_COLOMBIA = ZoneInfo("America/Bogota")
 TERCEROS_VALIDOS_EN_RECIBO = {"cliente"}
 CONDICIONES_VALIDAS = {"contado", "credito"}
+MAX_LARGO_NOTA_PAGO = 255
 
 
 def _round(monto: Decimal) -> Decimal:
@@ -385,11 +389,18 @@ def list_receipts(session: Session, empresa_id: int) -> list[ReceiptRead]:
 
 
 def list_accounts_receivable(session: Session, empresa_id: int) -> list[ReceiptRead]:
+    """Los recibos a credito emitidos, con deuda o ya pagados (historia 6). Los anulados no van.
+
+    Si esta pendiente o pagado no se guarda: el front lo deduce de la deuda (`saldo`).
+    """
     receipts = session.exec(
-        select(Receipt).where(Receipt.empresa_id == empresa_id, Receipt.estado == "emitido")
+        select(Receipt).where(
+            Receipt.empresa_id == empresa_id,
+            Receipt.estado == "emitido",
+            Receipt.condicion == "credito",
+        )
     ).all()
-    pendientes = [receipt for receipt in receipts if get_balance(session, receipt) > 0]
-    return [_with_lines(session, receipt) for receipt in pendientes]
+    return [_with_lines(session, receipt) for receipt in receipts]
 
 
 def _get_receipt(session: Session, receipt_id: int, empresa_id: int) -> Receipt:
@@ -446,3 +457,36 @@ def cancel_receipt(session: Session, receipt_id: int, empresa_id: int) -> Receip
     session.add(receipt)
     session.commit()
     return _with_lines(session, receipt)
+
+
+def _today_in_colombia() -> date:
+    return datetime.now(ZONA_COLOMBIA).date()
+
+
+def register_payment(
+    session: Session, receipt_id: int, empresa_id: int, monto: Decimal, nota: str
+) -> ReceiptRead:
+    """Registra un abono a un recibo a credito (historia 6), con la fecha de hoy en Colombia."""
+    receipt = _get_receipt(session, receipt_id, empresa_id)
+    if receipt.estado != "emitido" or receipt.condicion != "credito":
+        raise BusinessError("Solo se puede abonar a un recibo emitido a credito")
+    if monto <= 0:
+        raise BusinessError("El abono debe ser mayor que 0")
+    # El exponente de un Decimal dice cuantos decimales trae: 1000.005 tiene -3
+    if monto.as_tuple().exponent < -2:
+        raise BusinessError("El abono no puede tener mas de 2 decimales")
+    if monto > get_balance(session, receipt):
+        raise BusinessError("El abono no puede ser mayor que la deuda del recibo")
+    if len(nota) > MAX_LARGO_NOTA_PAGO:
+        raise BusinessError(f"La nota no puede tener mas de {MAX_LARGO_NOTA_PAGO} caracteres")
+    session.add(
+        AccountReceivablePayment(
+            empresa_id=empresa_id,
+            recibo_id=receipt.id,
+            monto=monto,
+            fecha=_today_in_colombia(),
+            nota=nota,
+        )
+    )
+    session.commit()
+    return get_by_id(session, receipt.id, empresa_id)
