@@ -2437,3 +2437,21 @@ def test_cancelled_receipt_is_never_overdue(logged_in_client, session, monkeypat
     response = logged_in_client.get(f"{URL}/{recibo['id']}")
 
     assert (response.json()["estado"], response.json()["vencido"]) == ("anulado", False)
+
+
+# ---------- Fecha del recibo: hoy en Colombia ----------
+
+
+def test_create_receipt_uses_today_in_colombia(logged_in_client, session, monkeypatch):
+    # En Bogotá todavía es el 2026-12-10 a las 11 p. m.; en UTC ya es el 11
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    cliente_id = _create_cliente(logged_in_client)
+
+    recibo = _create_receipt_for(logged_in_client, session, cliente_id)
+
+    # De contado: la fecha va también al vencimiento y al pago de contado
+    assert (recibo["fecha"], recibo["fecha_vencimiento"], recibo["pagos"][0]["fecha"]) == (
+        "2026-12-10",
+        "2026-12-10",
+        "2026-12-10",
+    )

@@ -198,7 +198,8 @@ def create_receipt(
 
     _validate_stock(session, demanda)
 
-    fecha = date.today()
+    # Hoy en Colombia, no el dia del servidor (que puede estar en UTC)
+    fecha = _today_in_colombia()
     receipt = Receipt(
         empresa_id=empresa_id,
         tercero_id=tercero_id,
