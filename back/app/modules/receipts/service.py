@@ -490,3 +490,25 @@ def register_payment(
     )
     session.commit()
     return get_by_id(session, receipt.id, empresa_id)
+
+
+def change_due_date(
+    session: Session, receipt_id: int, empresa_id: int, fecha_vencimiento: date
+) -> ReceiptRead:
+    """Cambia la fecha de vencimiento de un recibo pendiente (historia 14).
+
+    Se puede adelantar o aplazar, pero no poner una fecha que ya paso (hoy en Colombia).
+    """
+    receipt = _get_receipt(session, receipt_id, empresa_id)
+    if (
+        receipt.estado != "emitido"
+        or receipt.condicion != "credito"
+        or get_balance(session, receipt) <= 0
+    ):
+        raise BusinessError("Solo se puede cambiar el vencimiento de un recibo a credito pendiente")
+    if fecha_vencimiento < _today_in_colombia():
+        raise BusinessError("La fecha de vencimiento no puede ser anterior a hoy")
+    receipt.fecha_vencimiento = fecha_vencimiento
+    session.add(receipt)
+    session.commit()
+    return get_by_id(session, receipt.id, empresa_id)

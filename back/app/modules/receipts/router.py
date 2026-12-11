@@ -4,7 +4,7 @@ from app.core.database import SessionDep
 from app.core.security import auth
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.receipts import service
-from app.modules.receipts.schemas import PaymentCreate, ReceiptCreate, ReceiptRead
+from app.modules.receipts.schemas import DueDateUpdate, PaymentCreate, ReceiptCreate, ReceiptRead
 
 router = APIRouter(
     prefix="/receipts",
@@ -55,4 +55,13 @@ def register_payment(
 ):
     return service.register_payment(
         session, receipt_id, empresa_id, monto=data.monto, nota=data.nota
+    )
+
+
+@router.patch("/{receipt_id}/due-date", response_model=ReceiptRead)
+def change_due_date(
+    receipt_id: int, data: DueDateUpdate, session: SessionDep, empresa_id: CurrentCompanyId
+):
+    return service.change_due_date(
+        session, receipt_id, empresa_id, fecha_vencimiento=data.fecha_vencimiento
     )

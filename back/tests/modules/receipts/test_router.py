@@ -2190,3 +2190,178 @@ def test_registering_a_payment_saves_the_user_as_its_author(logged_in_client, se
     assert pagos[0].created_by_id == johan
     assert pagos[0].updated_by_id == johan
     assert pagos[0].created_at == pagos[0].updated_at
+
+
+# ---------- Cambiar el vencimiento (historia 14) ----------
+
+
+def _patch_due_date(logged_in_client, receipt_id: int, **body):
+    return logged_in_client.patch(
+        f"{URL}/{receipt_id}/due-date", json=body, headers=_csrf_headers(logged_in_client)
+    )
+
+
+def test_change_due_date_saves_it_and_accounts_receivable_shows_it(
+    logged_in_client, session, monkeypatch
+):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    # Vence el 2026-12-01; hoy en Bogotá es el 2026-12-10
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-24")
+
+    assert response.status_code == 200
+    assert response.json()["fecha_vencimiento"] == "2026-12-24"
+    cuentas = logged_in_client.get(f"{URL}/accounts-receivable").json()
+    assert [(c["id"], c["fecha_vencimiento"]) for c in cuentas] == [(recibo["id"], "2026-12-24")]
+
+
+def test_change_due_date_accepts_today_in_colombia(logged_in_client, session, monkeypatch):
+    # En Bogotá todavía es el 10; en UTC ya es el 11. El 10 tiene que valer.
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-10")
+
+    assert response.status_code == 200
+    assert response.json()["fecha_vencimiento"] == "2026-12-10"
+
+
+def test_change_due_date_accepts_a_date_earlier_than_the_current_one(
+    logged_in_client, session, monkeypatch
+):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    recibo = _credit_receipt(logged_in_client, session)
+    _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-31")
+
+    # Adelantar: del 31 al 15
+    response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-15")
+
+    assert response.status_code == 200
+    assert response.json()["fecha_vencimiento"] == "2026-12-15"
+
+
+def test_change_due_date_rejects_a_past_date(logged_in_client, session, monkeypatch):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-09")
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert logged_in_client.get(f"{URL}/{recibo['id']}").json()["fecha_vencimiento"] == "2026-12-01"
+
+
+def test_change_due_date_requires_the_date(logged_in_client, session):
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _patch_due_date(logged_in_client, recibo["id"])
+
+    assert response.status_code == 422
+    assert logged_in_client.get(f"{URL}/{recibo['id']}").json()["fecha_vencimiento"] == "2026-12-01"
+
+
+def test_change_due_date_rejects_paid_receipt(logged_in_client, session, monkeypatch):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    # Debe $15.000 y se le abona todo
+    recibo = _credit_receipt(logged_in_client, session)
+    _post_payment(logged_in_client, recibo["id"], monto="15000")
+
+    response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-24")
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert logged_in_client.get(f"{URL}/{recibo['id']}").json()["fecha_vencimiento"] == "2026-12-01"
+
+
+def test_change_due_date_rejects_cancelled_receipt(logged_in_client, session, monkeypatch):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    recibo = _credit_receipt(logged_in_client, session)
+    logged_in_client.post(f"{URL}/{recibo['id']}/cancel", headers=_csrf_headers(logged_in_client))
+
+    response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-24")
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    assert logged_in_client.get(f"{URL}/{recibo['id']}").json()["fecha_vencimiento"] == "2026-12-01"
+
+
+def test_change_due_date_rejects_cash_receipt(logged_in_client, session, monkeypatch):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    recibo = _cash_receipt(logged_in_client, session)
+
+    response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-24")
+
+    assert response.status_code == 422
+    assert response.json()["error"] == "business_error"
+    # Un recibo de contado vence el mismo día en que se hizo: no cambia
+    detalle = logged_in_client.get(f"{URL}/{recibo['id']}").json()
+    assert detalle["fecha_vencimiento"] == recibo["fecha_vencimiento"]
+
+
+def test_change_due_date_returns_404_for_other_company_receipt(
+    logged_in_client, session, monkeypatch
+):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    otra_empresa = Company(nombre="Otra Empresa")
+    session.add(otra_empresa)
+    session.flush()
+    otro_impuesto = Tax(empresa_id=otra_empresa.id, nombre="Sin impuesto", porcentaje=0)
+    session.add(otro_impuesto)
+    session.flush()
+    ajeno_item = items_service.create_item(
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=otro_impuesto.id,
+        precio_venta=Decimal("1000"),
+        cantidad_inicial=Decimal("5"),
+        contenido=Decimal(1),
+    )
+    ajeno_tercero = third_parties_service.create_third_party(
+        session,
+        otra_empresa.id,
+        ThirdPartyCreate(tipo="cliente", nombre="Cliente Ajeno", **THIRD_PARTY_DATA),
+    )
+    ajeno = receipts_service.create_receipt(
+        session,
+        empresa_id=otra_empresa.id,
+        tercero_id=ajeno_tercero.id,
+        condicion="credito",
+        fecha_vencimiento=date(2026, 12, 1),
+        lineas=[
+            ReceiptItemLineCreate(
+                item_id=ajeno_item.id, cantidad=Decimal("1"), precio_unitario=Decimal("1000")
+            )
+        ],
+    )
+
+    response = _patch_due_date(logged_in_client, ajeno.id, fecha_vencimiento="2026-12-24")
+
+    assert response.status_code == 404
+    fila = session.get(Receipt, ajeno.id)
+    session.refresh(fila)
+    assert fila.fecha_vencimiento == date(2026, 12, 1)
+
+
+def test_change_due_date_requires_authentication(client):
+    response = client.patch(f"{URL}/1/due-date", json={"fecha_vencimiento": "2026-12-24"})
+
+    assert response.status_code == 401
+
+
+def test_changing_due_date_saves_the_editor_as_updated_by(
+    logged_in_client, session, monkeypatch, log_in_as_other_admin
+):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    recibo = _credit_receipt(logged_in_client, session)
+    johan = session.exec(select(User.id).where(User.email == EMAIL)).one()
+    maria = log_in_as_other_admin(logged_in_client)
+
+    response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-24")
+
+    assert response.status_code == 200
+    fila, _, _ = _receipt_rows(session, recibo["id"])
+    assert fila.created_by_id == johan
+    assert fila.updated_by_id == maria
+    assert fila.updated_at > fila.created_at

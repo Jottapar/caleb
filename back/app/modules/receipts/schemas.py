@@ -28,6 +28,12 @@ class ReceiptCreate(SQLModel):
     notas: str = ""
 
 
+class DueDateUpdate(SQLModel):
+    """La fecha de vencimiento nueva de un recibo a credito (historia 14). Es obligatoria."""
+
+    fecha_vencimiento: date
+
+
 class PaymentCreate(SQLModel):
     """Un abono a un recibo a credito (historia 6). La fecha no llega: la pone el backend."""
 
