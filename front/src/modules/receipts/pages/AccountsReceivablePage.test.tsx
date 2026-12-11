@@ -496,10 +496,120 @@ it("sin coincidencias muestra un mensaje, y al vaciar la búsqueda vuelve la lis
   await user.type(buscarCliente, "nadie");
 
   expect(
-    screen.getByText("No hay cuentas por cobrar que coincidan con la búsqueda"),
+    screen.getByText("No hay cuentas por cobrar que coincidan con los filtros"),
   ).toBeInTheDocument();
 
   await user.clear(buscarCliente);
+
+  expect(screen.getByRole("row", { name: /R-0012/ })).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /R-0034/ })).toBeInTheDocument();
+});
+
+// Estado de pago (historia 5f): «Todos», «Pendientes» o «Pagados». Pagado es deuda 0.
+
+it("Estado de pago abre en Todos y muestra pendientes y pagados", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0012", saldo: "10000.00" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0034", saldo: "0.00" },
+      ]),
+    ),
+  );
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0012/ });
+
+  expect(screen.getByLabelText("Estado de pago")).toHaveDisplayValue("Todos");
+  expect(screen.getByRole("row", { name: /R-0034/ })).toBeInTheDocument();
+});
+
+it("Estado de pago en Pendientes muestra solo los recibos que deben", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0012", saldo: "10000.00" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0034", saldo: "0.00" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0012/ });
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pendientes");
+
+  expect(screen.getByRole("row", { name: /R-0012/ })).toBeInTheDocument();
+  expect(screen.queryByRole("row", { name: /R-0034/ })).not.toBeInTheDocument();
+});
+
+it("Estado de pago en Pagados muestra solo los recibos que ya no deben", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0012", saldo: "10000.00" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0034", saldo: "0.00" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0012/ });
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pagados");
+
+  expect(screen.getByRole("row", { name: /R-0034/ })).toBeInTheDocument();
+  expect(screen.queryByRole("row", { name: /R-0012/ })).not.toBeInTheDocument();
+});
+
+it("Estado de pago se combina con la búsqueda", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0012", cliente_nombre: "José Pérez", saldo: "10000.00" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0034", cliente_nombre: "José Pérez", saldo: "0.00" },
+        { ...RECIBO_CREDITO, id: 3, numero: "R-0120", cliente_nombre: "Ana Gómez", saldo: "10000.00" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0012/ });
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pendientes");
+  await user.type(screen.getByLabelText("Buscar cliente"), "jose");
+
+  expect(screen.getByRole("row", { name: /R-0012/ })).toBeInTheDocument();
+  expect(screen.queryByRole("row", { name: /R-0034/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("row", { name: /R-0120/ })).not.toBeInTheDocument();
+});
+
+it("sin coincidencias en el estado de pago muestra el mensaje, y al volver a Todos vuelve la lista", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0012", saldo: "10000.00" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0034", saldo: "5000.00" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0012/ });
+  const estadoDePago = screen.getByLabelText("Estado de pago");
+  await user.selectOptions(estadoDePago, "Pagados");
+
+  expect(
+    screen.getByText("No hay cuentas por cobrar que coincidan con los filtros"),
+  ).toBeInTheDocument();
+
+  await user.selectOptions(estadoDePago, "Todos");
 
   expect(screen.getByRole("row", { name: /R-0012/ })).toBeInTheDocument();
   expect(screen.getByRole("row", { name: /R-0034/ })).toBeInTheDocument();
