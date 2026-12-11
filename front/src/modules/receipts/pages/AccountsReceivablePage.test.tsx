@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -171,4 +171,119 @@ it("Resumen de pago sin abonos dice Todavía no hay abonos", async () => {
   const resumen = await screen.findByRole("dialog", { name: "Resumen de pago R-0002" });
 
   expect(resumen).toHaveTextContent("Todavía no hay abonos");
+});
+
+// ---------- Abonos de clientes (historia 6) ----------
+
+const PAYMENTS_URL = "/api/v1/receipts/:id/payments";
+
+it("cada cuenta por cobrar tiene un botón Abono", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([RECIBO_CREDITO])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /R-0002/ });
+  expect(within(row).getByRole("button", { name: "Abono" })).toBeInTheDocument();
+});
+
+it("registrar un abono envía el monto y la nota, y el resumen muestra el abono nuevo", async () => {
+  let enviado: unknown = null;
+  // Antes del abono el recibo no tiene pagos; después, el backend ya lo devuelve con el abono.
+  let recibo = RECIBO_CREDITO;
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([recibo])),
+    http.post(PAYMENTS_URL, async ({ request, params }) => {
+      enviado = { id: params.id, body: await request.json() };
+      recibo = {
+        ...RECIBO_CREDITO,
+        pagado: "2500.50",
+        saldo: "7499.50",
+        pagos: [{ fecha: "2026-12-11", monto: "2500.50", falta: "7499.50" }],
+      } as typeof RECIBO_CREDITO;
+      return HttpResponse.json(recibo, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Abono" }));
+  const ventana = await screen.findByRole("dialog", { name: "Abono al recibo R-0002" });
+  await user.type(within(ventana).getByLabelText("Monto"), "2500.50");
+  await user.type(within(ventana).getByLabelText("Nota"), "Pagó por Nequi");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Abono al recibo R-0002" })).not.toBeInTheDocument(),
+  );
+  expect(enviado).toEqual({ id: "1", body: { monto: "2500.50", nota: "Pagó por Nequi" } });
+
+  await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
+  const resumen = await screen.findByRole("dialog", { name: "Resumen de pago R-0002" });
+  const [, abono] = within(resumen).getAllByRole("row");
+  expect(abono).toHaveTextContent("2026-12-11");
+  expect(abono).toHaveTextContent("2500.50");
+  expect(abono).toHaveTextContent("7499.50");
+});
+
+it("si el backend rechaza el abono, la ventana muestra el motivo", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([RECIBO_CREDITO])),
+    http.post(PAYMENTS_URL, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message: "El abono no puede ser mayor que la deuda del recibo",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Abono" }));
+  const ventana = await screen.findByRole("dialog", { name: "Abono al recibo R-0002" });
+  await user.type(within(ventana).getByLabelText("Monto"), "99999");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  expect(
+    await within(ventana).findByText("El abono no puede ser mayor que la deuda del recibo"),
+  ).toBeInTheDocument();
+});
+
+it("cada cuenta por cobrar muestra su estado de pago: Pendiente o Pagado", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0002", saldo: "4000.00" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0003", pagado: "10000.00", saldo: "0.00" },
+      ]),
+    ),
+  );
+
+  renderPage();
+
+  expect(await screen.findByRole("row", { name: /R-0002/ })).toHaveTextContent("Pendiente");
+  expect(screen.getByRole("row", { name: /R-0003/ })).toHaveTextContent("Pagado");
+});
+
+it("un recibo pagado no tiene botón Abono", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([{ ...RECIBO_CREDITO, pagado: "10000.00", saldo: "0.00" }]),
+    ),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /R-0002/ });
+  expect(within(row).getByRole("button", { name: "Resumen de pago" })).toBeInTheDocument();
+  expect(within(row).queryByRole("button", { name: "Abono" })).not.toBeInTheDocument();
 });
