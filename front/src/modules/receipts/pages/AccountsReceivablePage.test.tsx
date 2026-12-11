@@ -34,6 +34,7 @@ const RECIBO_CREDITO = {
   notas: "",
   pagado: "0.00",
   saldo: "10000.00",
+  vencido: false,
   pagos: [],
   lineas: [],
 };
@@ -613,4 +614,36 @@ it("sin coincidencias en el estado de pago muestra el mensaje, y al volver a Tod
 
   expect(screen.getByRole("row", { name: /R-0012/ })).toBeInTheDocument();
   expect(screen.getByRole("row", { name: /R-0034/ })).toBeInTheDocument();
+});
+
+// Vencidos (historia 5g): el backend dice si un recibo está vencido; el front solo lo muestra.
+
+it("un recibo vencido dice Vencido en la columna Pago", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([{ ...RECIBO_CREDITO, vencido: true }]),
+    ),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /R-0002/ });
+  expect(row).toHaveTextContent("Vencido");
+  expect(row).not.toHaveTextContent("Pendiente");
+});
+
+it("un recibo no vencido que debe sigue diciendo Pendiente", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([{ ...RECIBO_CREDITO, vencido: false }]),
+    ),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /R-0002/ });
+  expect(row).toHaveTextContent("Pendiente");
+  expect(row).not.toHaveTextContent("Vencido");
 });

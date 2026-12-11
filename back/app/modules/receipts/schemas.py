@@ -97,6 +97,8 @@ class ReceiptRead(SQLModel):
     notas: str
     pagado: Decimal  # suma de los pagos activos, calculada (historia 5c)
     saldo: Decimal
+    # Calculado, no se guarda (historia 5g): vencido = debe y su vencimiento ya paso
+    vencido: bool
     pagos: list[ReceiptPaymentRead]  # los activos, del mas viejo al mas nuevo (historia 5c)
     lineas: list[ReceiptItemLineRead]
     lineas_fichas: list[ReceiptSheetLineRead]

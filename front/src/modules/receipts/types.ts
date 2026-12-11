@@ -55,6 +55,8 @@ export type Receipt = {
   notas: string;
   pagado: string; // suma de los pagos activos, calculada por el backend (historia 5c)
   saldo: string;
+  // Lo calcula el backend (historia 5g): emitido, debe y su vencimiento ya pasó
+  vencido: boolean;
   pagos: ReceiptPayment[]; // los activos, del más viejo al más nuevo (historia 5c)
   lineas: ReceiptItemLine[];
   lineas_fichas: ReceiptSheetLine[];

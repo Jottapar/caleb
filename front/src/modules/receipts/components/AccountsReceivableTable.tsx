@@ -15,6 +15,17 @@ type Props = {
 // con las acciones de una cuenta por cobrar (resumen de pago, abono y cambiar vencimiento).
 // La columna «Pago» dice si ya se cobró todo (historia 6): no se guarda, se deduce de la deuda que
 // manda el backend.
+// «Vencido» en rojo reemplaza a «Pendiente» en naranja (historia 5g). Un pagado nunca llega vencido.
+function pagoLabel(pagado: boolean, vencido: boolean) {
+  if (pagado) return "Pagado";
+  return vencido ? "Vencido" : "Pendiente";
+}
+
+function pagoColor(pagado: boolean, vencido: boolean) {
+  if (pagado) return "green";
+  return vencido ? "red" : "orange";
+}
+
 export function AccountsReceivableTable({
   receipts,
   onView,
@@ -46,7 +57,10 @@ export function AccountsReceivableTable({
               <Table.Cell>{receipt.numero}</Table.Cell>
               <Table.Cell>{receipt.cliente_nombre}</Table.Cell>
               <Table.Cell>{receipt.fecha}</Table.Cell>
-              <Table.Cell>{receipt.fecha_vencimiento}</Table.Cell>
+              {/* Un vencido muestra su fecha en rojo (historia 5g) */}
+              <Table.Cell color={receipt.vencido ? "fg.error" : undefined}>
+                {receipt.fecha_vencimiento}
+              </Table.Cell>
               <Table.Cell>{receipt.total}</Table.Cell>
               <Table.Cell>{receipt.saldo}</Table.Cell>
               <Table.Cell>{condicionLabel(receipt.condicion)}</Table.Cell>
@@ -56,8 +70,8 @@ export function AccountsReceivableTable({
                 </Badge>
               </Table.Cell>
               <Table.Cell>
-                <Badge colorPalette={pagado ? "green" : "orange"}>
-                  {pagado ? "Pagado" : "Pendiente"}
+                <Badge colorPalette={pagoColor(pagado, receipt.vencido)}>
+                  {pagoLabel(pagado, receipt.vencido)}
                 </Badge>
               </Table.Cell>
               <Table.Cell>

@@ -2365,3 +2365,75 @@ def test_changing_due_date_saves_the_editor_as_updated_by(
     assert fila.created_by_id == johan
     assert fila.updated_by_id == maria
     assert fila.updated_at > fila.created_at
+
+
+# ---------- Recibos vencidos (historia 5g) ----------
+# Con el reloj quieto, hoy en Bogotá es el 2026-12-10 (en UTC ya es el 11).
+
+
+def test_accounts_receivable_marks_overdue_receipt_with_debt(
+    logged_in_client, session, monkeypatch
+):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    # Vence el 2026-12-01 y no tiene abonos: debe y ya venció
+    recibo = _credit_receipt(logged_in_client, session)
+
+    cuentas = logged_in_client.get(f"{URL}/accounts-receivable").json()
+
+    assert [(c["id"], c["vencido"]) for c in cuentas] == [(recibo["id"], True)]
+
+
+def test_accounts_receivable_receipt_due_today_is_not_overdue(
+    logged_in_client, session, monkeypatch
+):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    recibo = _credit_receipt(logged_in_client, session)
+    # Vence hoy en Bogotá: todavía no está vencido (lo estará desde mañana)
+    _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-10")
+
+    cuentas = logged_in_client.get(f"{URL}/accounts-receivable").json()
+
+    assert [(c["id"], c["vencido"]) for c in cuentas] == [(recibo["id"], False)]
+
+
+def test_accounts_receivable_paid_receipt_with_past_due_date_is_not_overdue(
+    logged_in_client, session, monkeypatch
+):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    # Vence el 2026-12-01, pero un abono de $15.000 cubre los 3 panes de $5.000
+    recibo = _credit_receipt(logged_in_client, session)
+    _post_payment(logged_in_client, recibo["id"], monto="15000")
+
+    cuentas = logged_in_client.get(f"{URL}/accounts-receivable").json()
+
+    assert [(c["id"], c["saldo"], c["vencido"]) for c in cuentas] == [
+        (recibo["id"], "0.00", False)
+    ]
+
+
+def test_cash_receipt_is_never_overdue(logged_in_client, session, monkeypatch):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    cliente_id = _create_cliente(logged_in_client)
+    recibo = _create_receipt_for(logged_in_client, session, cliente_id)
+    # Una venta de contado vieja: su vencimiento es la fecha de la venta, que ya pasó. La API
+    # no deja crear un recibo con fecha pasada, así que se ajusta directo en la base.
+    fila = session.get(Receipt, recibo["id"])
+    fila.fecha = date(2026, 12, 1)
+    fila.fecha_vencimiento = date(2026, 12, 1)
+    session.add(fila)
+    session.commit()
+
+    response = logged_in_client.get(f"{URL}/{recibo['id']}")
+
+    assert response.json()["vencido"] is False
+
+
+def test_cancelled_receipt_is_never_overdue(logged_in_client, session, monkeypatch):
+    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    # Vence el 2026-12-01 y se anula: al anularlo vuelve a "deber" su total, pero no está vencido
+    recibo = _credit_receipt(logged_in_client, session)
+    logged_in_client.post(f"{URL}/{recibo['id']}/cancel", headers=_csrf_headers(logged_in_client))
+
+    response = logged_in_client.get(f"{URL}/{recibo['id']}")
+
+    assert (response.json()["estado"], response.json()["vencido"]) == ("anulado", False)

@@ -366,6 +366,15 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
     )
     # `session.get` lee al cliente sin el filtro de eliminados: un recibo viejo conserva sus datos.
     cliente = session.get(ThirdParty, receipt.tercero_id)
+    saldo = get_balance(session, receipt)
+    # Vencido (historia 5g): emitido, todavia debe y su vencimiento es anterior a hoy en Colombia.
+    # El que vence hoy no esta vencido. Uno anulado nunca: al anularlo sus pagos se anulan y
+    # vuelve a "deber" su total. Uno de contado tampoco: nace pagado. Se calcula, no se guarda.
+    vencido = (
+        receipt.estado == "emitido"
+        and saldo > 0
+        and receipt.fecha_vencimiento < _today_in_colombia()
+    )
     return ReceiptRead(
         **receipt.model_dump(),
         cliente_nombre=cliente.nombre,
@@ -374,7 +383,8 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
         cliente_telefono=cliente.telefono,
         cliente_direccion=cliente.direccion,
         pagado=get_paid(session, receipt),
-        saldo=get_balance(session, receipt),
+        saldo=saldo,
+        vencido=vencido,
         pagos=_payments_with_remaining(session, receipt),
         costo_total=costo_total,
         margen=_margin(receipt.subtotal, costo_total),
