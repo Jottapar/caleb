@@ -1,6 +1,8 @@
 import { Center, Heading, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
+import { normalizeText } from "../../../shared/lib/normalizeText";
+import { AccountsReceivableFilters } from "../components/AccountsReceivableFilters";
 import { AccountsReceivableTable } from "../components/AccountsReceivableTable";
 import { DueDateDialog } from "../components/DueDateDialog";
 import { PaymentDialog } from "../components/PaymentDialog";
@@ -8,6 +10,17 @@ import { PaymentSummaryDialog } from "../components/PaymentSummaryDialog";
 import { ReceiptDetailDialog } from "../components/ReceiptDetailDialog";
 import { useAccountsReceivable } from "../hooks/useAccountsReceivable";
 import type { Receipt } from "../types";
+
+// Deja solo los recibos cuyo cliente y cuyo número contienen lo buscado (historia 5e)
+function filterReceipts(receipts: Receipt[], cliente: string, numero: string) {
+  const clienteBuscado = normalizeText(cliente);
+  const numeroBuscado = normalizeText(numero);
+  return receipts.filter(
+    (receipt) =>
+      normalizeText(receipt.cliente_nombre).includes(clienteBuscado) &&
+      normalizeText(receipt.numero).includes(numeroBuscado),
+  );
+}
 
 export function AccountsReceivablePage() {
   const accountsReceivable = useAccountsReceivable();
@@ -18,6 +31,12 @@ export function AccountsReceivablePage() {
   const [paymentReceipt, setPaymentReceipt] = useState<Receipt | null>(null);
   // El recibo al que se le está cambiando el vencimiento (historia 14); null si no hay ninguno
   const [dueDateReceipt, setDueDateReceipt] = useState<Receipt | null>(null);
+  // Lo que se escribió en «Buscar cliente» (historia 5e)
+  const [clienteFilter, setClienteFilter] = useState("");
+  // Lo que se escribió en «Buscar número» (historia 5e)
+  const [numeroFilter, setNumeroFilter] = useState("");
+
+  const filtered = filterReceipts(accountsReceivable.data ?? [], clienteFilter, numeroFilter);
 
   return (
     <Stack gap="6">
@@ -38,8 +57,22 @@ export function AccountsReceivablePage() {
       )}
 
       {accountsReceivable.data && accountsReceivable.data.length > 0 && (
+        <AccountsReceivableFilters
+          cliente={clienteFilter}
+          onClienteChange={setClienteFilter}
+          numero={numeroFilter}
+          onNumeroChange={setNumeroFilter}
+        />
+      )}
+
+      {/* Hay cuentas, pero la búsqueda no encontró ninguna (historia 5e) */}
+      {accountsReceivable.data && accountsReceivable.data.length > 0 && filtered.length === 0 && (
+        <Text color="fg.muted">No hay cuentas por cobrar que coincidan con la búsqueda</Text>
+      )}
+
+      {accountsReceivable.data && accountsReceivable.data.length > 0 && (
         <AccountsReceivableTable
-          receipts={accountsReceivable.data}
+          receipts={filtered}
           onView={setViewingReceipt}
           onPaymentSummary={setSummaryReceipt}
           onPayment={setPaymentReceipt}

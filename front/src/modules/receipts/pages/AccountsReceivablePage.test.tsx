@@ -396,3 +396,111 @@ it("el detalle de un recibo a crédito muestra su vencimiento", async () => {
 
   expect(detalle).toHaveTextContent("Vence: 2026-12-01");
 });
+
+// Búsqueda (historia 5e): dos campos, «Buscar cliente» y «Buscar número», con coincidencia parcial.
+
+it("Buscar cliente filtra por parte del nombre, sin importar mayúsculas ni tildes", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0001", cliente_nombre: "José Pérez" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0002", cliente_nombre: "Ana Gómez" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0001/ });
+  await user.type(screen.getByLabelText("Buscar cliente"), "PEREZ");
+
+  expect(screen.getByRole("row", { name: /José Pérez/ })).toBeInTheDocument();
+  expect(screen.queryByRole("row", { name: /Ana Gómez/ })).not.toBeInTheDocument();
+});
+
+it("Buscar número filtra por parte del número del recibo", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0012" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0034" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0012/ });
+  await user.type(screen.getByLabelText("Buscar número"), "0012");
+
+  expect(screen.getByRole("row", { name: /R-0012/ })).toBeInTheDocument();
+  expect(screen.queryByRole("row", { name: /R-0034/ })).not.toBeInTheDocument();
+});
+
+it("Buscar número no distingue mayúsculas", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([{ ...RECIBO_CREDITO, id: 1, numero: "R-0012" }]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0012/ });
+  await user.type(screen.getByLabelText("Buscar número"), "r-0012");
+
+  expect(screen.getByRole("row", { name: /R-0012/ })).toBeInTheDocument();
+});
+
+it("Buscar cliente y Buscar número se combinan", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0012", cliente_nombre: "José Pérez" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0034", cliente_nombre: "José Pérez" },
+        { ...RECIBO_CREDITO, id: 3, numero: "R-0120", cliente_nombre: "Ana Gómez" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0012/ });
+  await user.type(screen.getByLabelText("Buscar cliente"), "jose");
+  await user.type(screen.getByLabelText("Buscar número"), "12");
+
+  expect(screen.getByRole("row", { name: /R-0012/ })).toBeInTheDocument();
+  expect(screen.queryByRole("row", { name: /R-0034/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("row", { name: /R-0120/ })).not.toBeInTheDocument();
+});
+
+it("sin coincidencias muestra un mensaje, y al vaciar la búsqueda vuelve la lista completa", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        { ...RECIBO_CREDITO, id: 1, numero: "R-0012" },
+        { ...RECIBO_CREDITO, id: 2, numero: "R-0034" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /R-0012/ });
+  const buscarCliente = screen.getByLabelText("Buscar cliente");
+  await user.type(buscarCliente, "nadie");
+
+  expect(
+    screen.getByText("No hay cuentas por cobrar que coincidan con la búsqueda"),
+  ).toBeInTheDocument();
+
+  await user.clear(buscarCliente);
+
+  expect(screen.getByRole("row", { name: /R-0012/ })).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /R-0034/ })).toBeInTheDocument();
+});
