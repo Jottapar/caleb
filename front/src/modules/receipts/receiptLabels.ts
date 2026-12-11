@@ -24,3 +24,9 @@ export function estadoLabel(estado: string) {
 export function estadoColor(estado: string) {
   return estado === "anulado" ? "red" : "green";
 }
+
+// Un recibo está pagado cuando ya no debe nada (historia 6). No se guarda: se deduce de la deuda
+// que manda el backend. `saldo` llega como texto ("0.00"): se pasa a número para compararlo con 0.
+export function isPaid(receipt: { saldo: string }) {
+  return Number(receipt.saldo) === 0;
+}

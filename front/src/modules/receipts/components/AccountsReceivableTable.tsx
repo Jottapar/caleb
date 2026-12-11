@@ -1,6 +1,6 @@
 import { Badge, Button, HStack, Table } from "@chakra-ui/react";
 
-import { condicionLabel, estadoColor, estadoLabel } from "../receiptLabels";
+import { condicionLabel, estadoColor, estadoLabel, isPaid } from "../receiptLabels";
 import type { Receipt } from "../types";
 
 type Props = {
@@ -40,8 +40,7 @@ export function AccountsReceivableTable({
       </Table.Header>
       <Table.Body>
         {receipts.map((receipt) => {
-          // `saldo` llega como texto ("0.00"): se pasa a número solo para compararlo con 0
-          const pagado = Number(receipt.saldo) === 0;
+          const pagado = isPaid(receipt);
           return (
             <Table.Row key={receipt.id}>
               <Table.Cell>{receipt.numero}</Table.Cell>
