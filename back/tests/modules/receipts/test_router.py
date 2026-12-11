@@ -1078,18 +1078,8 @@ def test_cancel_credit_receipt_reverts_stock_and_leaves_accounts_receivable(
 
 def test_cancel_credit_receipt_cancels_every_payment(logged_in_client, session):
     recibo = _credit_receipt(logged_in_client, session)
-    empresa_id = session.exec(select(Company)).first().id
-    # Todavia no hay abonos en la API (historia 6): se crean directo para probar la regla
     for monto in ("5000", "2000"):
-        session.add(
-            AccountReceivablePayment(
-                empresa_id=empresa_id,
-                recibo_id=recibo["id"],
-                monto=Decimal(monto),
-                fecha=date.today(),
-            )
-        )
-    session.flush()
+        _post_payment(logged_in_client, recibo["id"], monto=monto)
 
     logged_in_client.post(f"{URL}/{recibo['id']}/cancel", headers=_csrf_headers(logged_in_client))
 
@@ -1281,20 +1271,10 @@ def test_cancelling_a_credit_receipt_saves_the_canceller_as_updated_by_of_every_
     logged_in_client, session, log_in_as_other_admin
 ):
     recibo = _credit_receipt(logged_in_client, session)
-    empresa_id = session.exec(select(Company)).first().id
     johan = session.exec(select(User.id).where(User.email == EMAIL)).one()
-    # Todavía no hay abonos en la API (historia 6): se crean directo, con la sesión de Johan.
+    # Johan registra los dos abonos; después entra María y cancela el recibo.
     for monto in ("5000", "2000"):
-        session.add(
-            AccountReceivablePayment(
-                empresa_id=empresa_id,
-                recibo_id=recibo["id"],
-                monto=Decimal(monto),
-                fecha=date.today(),
-            )
-        )
-    # Con el commit termina su creación: lo que venga después ya es editar.
-    session.commit()
+        _post_payment(logged_in_client, recibo["id"], monto=monto)
     maria = log_in_as_other_admin(logged_in_client)
 
     response = logged_in_client.post(
