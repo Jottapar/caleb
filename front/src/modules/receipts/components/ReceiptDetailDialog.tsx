@@ -45,6 +45,10 @@ export function ReceiptDetailDialog({
                 <Stack gap="1">
                   <Text>Cliente: {clienteNombre}</Text>
                   <Text>Fecha: {receipt.fecha}</Text>
+                  {/* Como en el recibo impreso: solo a crédito tiene sentido (historia 14) */}
+                  {receipt.condicion === "credito" && (
+                    <Text>Vence: {receipt.fecha_vencimiento}</Text>
+                  )}
                   <Text>Estado: {estadoLabel(receipt.estado)}</Text>
                 </Stack>
 

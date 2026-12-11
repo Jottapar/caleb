@@ -380,3 +380,19 @@ it("si el backend rechaza la fecha, la ventana muestra el motivo", async () => {
     await within(ventana).findByText("La fecha de vencimiento no puede ser anterior a hoy"),
   ).toBeInTheDocument();
 });
+
+it("el detalle de un recibo a crédito muestra su vencimiento", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([{ ...RECIBO_CREDITO, lineas_fichas: [] }]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const detalle = await screen.findByRole("dialog", { name: "Recibo R-0002" });
+
+  expect(detalle).toHaveTextContent("Vence: 2026-12-01");
+});
