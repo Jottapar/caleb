@@ -2006,6 +2006,17 @@ it("Esc cierra la pregunta de imprimir, como «No imprimir»", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
+it("mientras cargan los datos de la empresa, «Imprimir» no se puede pulsar", async () => {
+  // La empresa nunca termina de cargar: la hoja saldría sin nombre, NIT ni logo
+  server.use(http.get(COMPANY_URL, () => new Promise<never>(() => {})));
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  const pregunta = await screen.findByRole("dialog", { name: "¿Imprimir el recibo R-0001?" });
+
+  expect(within(pregunta).getByRole("button", { name: "Imprimir" })).toBeDisabled();
+});
+
 // La hoja no se ve en pantalla y la pregunta deja oculto lo de afuera: se busca con hidden
 async function findPrintSheet() {
   await screen.findByRole("dialog", { name: "¿Imprimir el recibo R-0001?" });

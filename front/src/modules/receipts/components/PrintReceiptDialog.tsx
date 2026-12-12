@@ -33,7 +33,8 @@ export function PrintReceiptDialog({ receipt, company, onClose }: Props) {
               <Button variant="outline" onClick={onClose}>
                 No imprimir
               </Button>
-              <Button colorPalette="brand" onClick={handlePrint}>
+              {/* Sin los datos de la empresa la hoja saldría sin nombre, NIT ni logo */}
+              <Button colorPalette="brand" onClick={handlePrint} disabled={!company}>
                 Imprimir
               </Button>
             </Dialog.Footer>
