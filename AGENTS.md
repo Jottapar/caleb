@@ -140,7 +140,7 @@ Cada una tiene su motivo escrito en `06. Decisiones.md`; aquí va el resumen eje
 
 ### Nombres
 
-- **Identificadores en inglés:** módulos, clases, funciones, variables, tablas, columnas, ramas.
+- **Identificadores en inglés:** módulos, clases, funciones, variables, constantes, tablas, columnas, ramas.
 - **Textos para el usuario en español:** errores de la API, validaciones, etiquetas de la interfaz.
   Los comentarios y los logs, también en español.
 - **Las tablas del modelo ya están en español** (`recibos`, `items`, `terceros`). Es la convención
