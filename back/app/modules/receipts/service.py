@@ -550,9 +550,10 @@ def register_payment(
         raise BusinessError("Solo se puede abonar a un recibo emitido a credito")
     if monto <= 0:
         raise BusinessError("El abono debe ser mayor que 0")
-    # El exponente de un Decimal dice cuantos decimales trae: 1000.005 tiene -3
+    # El exponente de un Decimal dice cuantos decimales se escribieron: 1000.005 y 20.000 tienen -3.
+    # Se rechaza aunque sean ceros: "20.000" casi siempre quiso decir veinte mil, no veinte pesos.
     if monto.as_tuple().exponent < -2:
-        raise BusinessError("El abono no puede tener mas de 2 decimales")
+        raise BusinessError("Escribe el monto sin puntos de miles, por ejemplo 20000")
     if monto > get_balance(session, receipt):
         raise BusinessError("El abono no puede ser mayor que la deuda del recibo")
     if len(nota) > MAX_LARGO_NOTA_PAGO:

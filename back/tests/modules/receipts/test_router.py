@@ -2111,6 +2111,20 @@ def test_register_payment_rejects_more_than_two_decimals(logged_in_client, sessi
     assert _payment_rows(session, recibo["id"]) == []
 
 
+@pytest.mark.parametrize("monto", ["20.000", "10.100"])
+def test_register_payment_with_more_than_two_written_decimals_explains_thousands(
+    logged_in_client, session, monto
+):
+    # "20.000" casi siempre quiso decir veinte mil: se rechaza aunque los decimales sean ceros
+    recibo = _credit_receipt(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto=monto)
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Escribe el monto sin puntos de miles, por ejemplo 20000"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
 def test_paid_credit_receipt_stays_in_accounts_receivable_with_zero_balance(
     logged_in_client, session
 ):
