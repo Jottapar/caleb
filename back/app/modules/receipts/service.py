@@ -439,10 +439,15 @@ def list_accounts_receivable(session: Session, empresa_id: int) -> list[ReceiptR
     return [_with_lines(session, receipt) for receipt in receipts]
 
 
-def _get_receipt(session: Session, receipt_id: int, empresa_id: int) -> Receipt:
-    receipt = session.exec(
-        select(Receipt).where(Receipt.id == receipt_id, Receipt.empresa_id == empresa_id)
-    ).first()
+def _get_receipt(
+    session: Session, receipt_id: int, empresa_id: int, for_update: bool = False
+) -> Receipt:
+    """El recibo de la empresa, o 404. Con `for_update`, bloquea su fila hasta el commit: otra
+    peticion que quiera bloquear el mismo recibo espera a que esta termine."""
+    query = select(Receipt).where(Receipt.id == receipt_id, Receipt.empresa_id == empresa_id)
+    if for_update:
+        query = query.with_for_update()
+    receipt = session.exec(query).first()
     if not receipt:
         raise NotFoundError("Recibo", receipt_id)
     return receipt
@@ -529,7 +534,9 @@ def register_payment(
     referencia: str,
 ) -> ReceiptRead:
     """Registra un abono a un recibo a credito (historia 6), con la fecha de hoy en Colombia."""
-    receipt = _get_receipt(session, receipt_id, empresa_id)
+    # Se bloquea el recibo: si llegan dos abonos a la vez, el segundo espera y ve la deuda ya
+    # rebajada por el primero, en vez de pasar los dos la validacion y pagar de mas.
+    receipt = _get_receipt(session, receipt_id, empresa_id, for_update=True)
     if receipt.estado != "emitido" or receipt.condicion != "credito":
         raise BusinessError("Solo se puede abonar a un recibo emitido a credito")
     if monto <= 0:
