@@ -305,10 +305,14 @@ def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
         for linea, service in filas_servicios
     ]
 
-    # El costo de cada hija, para mostrarlo en su fila; el de la ficha entera lo da sheet_cost()
+    # El costo de cada hija, para mostrarlo en su fila. El de la ficha entera es el mismo calculo de
+    # sheet_cost() (lo propio mas cada hija por su cantidad), hecho con las filas ya leidas aqui
+    # para no volver a consultarlas.
+    costo = _own_cost(filas_insumos, filas_servicios)
     fichas = []
     for linea, hija in filas_fichas:
         costo_hija = _own_cost(*_own_lines(session, hija.id))
+        costo += costo_hija * linea.cantidad
         fichas.append(
             SheetChildLineRead(
                 ficha_hija_id=hija.id,
@@ -321,7 +325,7 @@ def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
 
     return TechnicalSheetRead(
         **sheet.model_dump(),
-        costo=sheet_cost(session, sheet.id).quantize(Decimal("0.01")),
+        costo=costo.quantize(Decimal("0.01")),
         insumos=insumos,
         servicios=servicios,
         fichas=fichas,
