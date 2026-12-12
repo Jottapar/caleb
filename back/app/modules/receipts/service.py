@@ -559,10 +559,12 @@ def register_payment(
         raise BusinessError(f"La nota no puede tener mas de {MAX_LARGO_NOTA_PAGO} caracteres")
     if not medio:
         raise BusinessError("El medio de pago es obligatorio")
-    if medio != EFECTIVO and not _is_active_bank(session, medio):
+    if numero_cuenta:
+        # La cuenta registrada del cliente vale aunque su banco ya este inactivo en el catalogo
+        if not _is_client_account(session, receipt, medio, numero_cuenta):
+            raise BusinessError("La cuenta no es la del cliente")
+    elif medio != EFECTIVO and not _is_active_bank(session, medio):
         raise BusinessError("Medio de pago invalido")
-    if numero_cuenta and not _is_client_account(session, receipt, medio, numero_cuenta):
-        raise BusinessError("La cuenta no es la del cliente")
     if len(referencia) > MAX_LARGO_REFERENCIA_PAGO:
         raise BusinessError(
             f"La referencia no puede tener mas de {MAX_LARGO_REFERENCIA_PAGO} caracteres"

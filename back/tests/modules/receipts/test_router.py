@@ -2639,3 +2639,26 @@ def test_receipt_returns_client_bank_account(logged_in_client, session):
         con_cuenta["id"]: {"banco": "Bancolombia", "numero_cuenta": "0123456789"},
         sin_cuenta["id"]: None,
     }
+
+
+def test_register_payment_accepts_client_account_whose_bank_was_deactivated(
+    logged_in_client, session
+):
+    # La cuenta del cliente es Bancolombia · 0123456789; después el catálogo desactiva Bancolombia
+    recibo = _credit_receipt_with_account(logged_in_client, session)
+    bancolombia = session.exec(select(Bank).where(Bank.nombre == "Bancolombia")).one()
+    bancolombia.activo = False
+    session.add(bancolombia)
+    session.commit()
+
+    response = _post_payment(
+        logged_in_client,
+        recibo["id"],
+        monto="5000",
+        medio="Bancolombia",
+        numero_cuenta="0123456789",
+    )
+
+    assert response.status_code == 201
+    pago = response.json()["pagos"][0]
+    assert (pago["medio"], pago["numero_cuenta"]) == ("Bancolombia", "0123456789")
