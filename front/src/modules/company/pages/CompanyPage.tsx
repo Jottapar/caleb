@@ -6,7 +6,7 @@ import { CompanyForm } from "../components/CompanyForm";
 import { useCompany } from "../hooks/useCompany";
 import { LogoSaveError, useUpdateCompany } from "../hooks/useUpdateCompany";
 
-const ERROR_GENERICO = "No se pudieron guardar los datos. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudieron guardar los datos. Intenta de nuevo.";
 
 export function CompanyPage() {
   const company = useCompany();
@@ -19,7 +19,7 @@ export function CompanyPage() {
     ? null
     : updateCompany.error instanceof LogoSaveError
       ? `Los datos se guardaron, pero el logo no: ${backendMessage(updateCompany.error.original) ?? "no se pudo guardar"}`
-      : (backendMessage(updateCompany.error) ?? ERROR_GENERICO);
+      : (backendMessage(updateCompany.error) ?? GENERIC_ERROR);
 
   return (
     <Stack gap="6">

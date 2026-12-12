@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { CompanyLogo } from "../../../shared/components/ui/CompanyLogo";
 import { ImageField, type PendingImage } from "../../../shared/components/ui/ImageField";
-import { FORMATO_CORREO, SOLO_DIGITOS } from "../../../shared/lib/validators";
+import { EMAIL_FORMAT, DIGITS_ONLY } from "../../../shared/lib/validators";
 import type { Company } from "../types";
 
 type FormErrors = {
@@ -16,13 +16,13 @@ type FormErrors = {
 // opcionales, asi que vacios no son un error. El nombre obligatorio lo dice el backend.
 function validate(nit: string, telefono: string, email: string) {
   const errors: FormErrors = {};
-  if (nit.trim() && !SOLO_DIGITOS.test(nit.trim())) {
+  if (nit.trim() && !DIGITS_ONLY.test(nit.trim())) {
     errors.nit = "El NIT solo puede tener números";
   }
-  if (telefono.trim() && !SOLO_DIGITOS.test(telefono.trim())) {
+  if (telefono.trim() && !DIGITS_ONLY.test(telefono.trim())) {
     errors.telefono = "El teléfono solo puede tener números";
   }
-  if (email.trim() && !FORMATO_CORREO.test(email.trim())) {
+  if (email.trim() && !EMAIL_FORMAT.test(email.trim())) {
     errors.email = "Escribe un correo válido, por ejemplo nombre@dominio.com";
   }
   return errors;

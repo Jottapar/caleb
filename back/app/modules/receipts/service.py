@@ -36,13 +36,13 @@ from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
 # Solo Colombia: "hoy" es el dia en Bogota, no el del servidor (que puede estar en UTC)
-ZONA_COLOMBIA = ZoneInfo("America/Bogota")
-TERCEROS_VALIDOS_EN_RECIBO = {"cliente"}
-CONDICIONES_VALIDAS = {"contado", "credito"}
-MAX_LARGO_NOTA_PAGO = 255
+COLOMBIA_TIMEZONE = ZoneInfo("America/Bogota")
+VALID_RECEIPT_THIRD_PARTY_TYPES = {"cliente"}
+VALID_CONDITIONS = {"contado", "credito"}
+MAX_PAYMENT_NOTE_LENGTH = 255
 # El medio de un abono que no fue por banco (historia 6b)
-EFECTIVO = "Efectivo"
-MAX_LARGO_REFERENCIA_PAGO = 100
+CASH = "Efectivo"
+MAX_PAYMENT_REFERENCE_LENGTH = 100
 
 
 def _round(monto: Decimal) -> Decimal:
@@ -65,7 +65,7 @@ def _validate_third_party(session: Session, tercero_id: int, empresa_id: int) ->
     ).first()
     if not tercero:
         raise NotFoundError("Tercero", tercero_id)
-    if tercero.tipo not in TERCEROS_VALIDOS_EN_RECIBO:
+    if tercero.tipo not in VALID_RECEIPT_THIRD_PARTY_TYPES:
         raise BusinessError("El tercero del recibo debe ser un cliente")
 
 
@@ -75,7 +75,7 @@ def _generate_numero(session: Session, empresa_id: int) -> str:
 
 
 def _validate_condicion(condicion: str, fecha_vencimiento: date | None) -> None:
-    if condicion not in CONDICIONES_VALIDAS:
+    if condicion not in VALID_CONDITIONS:
         raise BusinessError(f"Condicion invalida: {condicion}")
     if condicion == "credito" and fecha_vencimiento is None:
         raise BusinessError("La fecha de vencimiento es obligatoria en un recibo a credito")
@@ -510,7 +510,7 @@ def cancel_receipt(session: Session, receipt_id: int, empresa_id: int) -> Receip
 
 
 def _today_in_colombia() -> date:
-    return datetime.now(ZONA_COLOMBIA).date()
+    return datetime.now(COLOMBIA_TIMEZONE).date()
 
 
 def _is_active_bank(session: Session, nombre: str) -> bool:
@@ -556,19 +556,19 @@ def register_payment(
         raise BusinessError("Escribe el monto sin puntos de miles, por ejemplo 20000")
     if monto > get_balance(session, receipt):
         raise BusinessError("El abono no puede ser mayor que la deuda del recibo")
-    if len(nota) > MAX_LARGO_NOTA_PAGO:
-        raise BusinessError(f"La nota no puede tener mas de {MAX_LARGO_NOTA_PAGO} caracteres")
+    if len(nota) > MAX_PAYMENT_NOTE_LENGTH:
+        raise BusinessError(f"La nota no puede tener mas de {MAX_PAYMENT_NOTE_LENGTH} caracteres")
     if not medio:
         raise BusinessError("El medio de pago es obligatorio")
     if numero_cuenta:
         # La cuenta registrada del cliente vale aunque su banco ya este inactivo en el catalogo
         if not _is_client_account(session, receipt, medio, numero_cuenta):
             raise BusinessError("La cuenta no es la del cliente")
-    elif medio != EFECTIVO and not _is_active_bank(session, medio):
+    elif medio != CASH and not _is_active_bank(session, medio):
         raise BusinessError("Medio de pago invalido")
-    if len(referencia) > MAX_LARGO_REFERENCIA_PAGO:
+    if len(referencia) > MAX_PAYMENT_REFERENCE_LENGTH:
         raise BusinessError(
-            f"La referencia no puede tener mas de {MAX_LARGO_REFERENCIA_PAGO} caracteres"
+            f"La referencia no puede tener mas de {MAX_PAYMENT_REFERENCE_LENGTH} caracteres"
         )
     session.add(
         AccountReceivablePayment(

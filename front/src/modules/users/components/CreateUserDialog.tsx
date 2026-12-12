@@ -6,7 +6,7 @@ import { useCreateUser } from "../hooks/useCreateUser";
 import type { User } from "../types";
 import { UserForm } from "./UserForm";
 
-const ERROR_GENERICO = "No se pudo crear el usuario. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudo crear el usuario. Intenta de nuevo.";
 
 type Props = {
   // Recibe el usuario recién creado, para que la página avise que quedó listo.
@@ -24,7 +24,7 @@ export function CreateUserDialog({ onCreated, onClose }: Props) {
   const mensaje = backendMessage(error);
   const isEmailTaken = isAxiosError(error) && error.response?.status === 409;
   const emailError = isEmailTaken ? mensaje : null;
-  const errorMessage = !createUser.isError || isEmailTaken ? null : (mensaje ?? ERROR_GENERICO);
+  const errorMessage = !createUser.isError || isEmailTaken ? null : (mensaje ?? GENERIC_ERROR);
 
   return (
     <Dialog.Root open onOpenChange={(details) => !details.open && onClose()}>

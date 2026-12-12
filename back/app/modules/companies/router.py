@@ -30,7 +30,7 @@ def upload_logo(file: UploadFile, session: SessionDep, storage: StorageDep, empr
     # `def` y no `async def`: file.file es un archivo normal y se lee de forma sincrona.
     # Se lee con tope (el maximo + 1 byte): asi nunca se carga en memoria mas de eso, y si llegan
     # mas bytes, el servicio ve que se paso del maximo y rechaza.
-    contenido = file.file.read(service.PESO_MAXIMO_LOGO + 1)
+    contenido = file.file.read(service.MAX_LOGO_SIZE + 1)
     service.save_logo(session, storage, empresa_id, contenido, file.content_type)
 
 

@@ -5,7 +5,7 @@ import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useChangeDueDate } from "../hooks/useChangeDueDate";
 import type { Receipt } from "../types";
 
-const ERROR_GENERICO = "No se pudo cambiar el vencimiento. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudo cambiar el vencimiento. Intenta de nuevo.";
 
 type Props = {
   receipt: Receipt;
@@ -19,7 +19,7 @@ export function DueDateDialog({ receipt, onClose }: Props) {
   const [fecha, setFecha] = useState(receipt.fecha_vencimiento);
 
   const errorMessage = changeDueDate.isError
-    ? (backendMessage(changeDueDate.error) ?? ERROR_GENERICO)
+    ? (backendMessage(changeDueDate.error) ?? GENERIC_ERROR)
     : null;
 
   function handleSubmit(event: React.FormEvent) {

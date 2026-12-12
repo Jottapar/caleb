@@ -63,10 +63,10 @@ const TEXTOS: Record<ThirdPartyType, Textos> = {
   },
 };
 
-const ERROR_GENERICO_GUARDAR = "No se pudo guardar el tercero. Intenta de nuevo.";
-const ERROR_GENERICO_ELIMINAR = "No se pudo eliminar el tercero. Intenta de nuevo.";
+const GENERIC_SAVE_ERROR = "No se pudo guardar el tercero. Intenta de nuevo.";
+const GENERIC_DELETE_ERROR = "No se pudo eliminar el tercero. Intenta de nuevo.";
 
-function getErrorMessage(isError: boolean, error: unknown, errorGenerico = ERROR_GENERICO_GUARDAR) {
+function getErrorMessage(isError: boolean, error: unknown, errorGenerico = GENERIC_SAVE_ERROR) {
   if (!isError) {
     return null;
   }
@@ -285,13 +285,13 @@ export function ThirdPartiesPage({ tipo }: Props) {
                 {getErrorMessage(
                   deleteThirdParty.isError,
                   deleteThirdParty.error,
-                  ERROR_GENERICO_ELIMINAR,
+                  GENERIC_DELETE_ERROR,
                 ) && (
                   <Text color="fg.error" mt="2">
                     {getErrorMessage(
                       deleteThirdParty.isError,
                       deleteThirdParty.error,
-                      ERROR_GENERICO_ELIMINAR,
+                      GENERIC_DELETE_ERROR,
                     )}
                   </Text>
                 )}

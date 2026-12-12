@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useLogin } from "../hooks/useLogin";
 
-const ERROR_GENERICO = "No se pudo iniciar sesión. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudo iniciar sesión. Intenta de nuevo.";
 
 // Tarjeta centrada sobre fondo gris, con una insignia de marca arriba del
 // titulo: el mismo layout del boceto "Boceto Mini ERP" para esta pantalla.
@@ -23,7 +23,7 @@ export function LoginPage() {
     );
   }
 
-  const errorMessage = login.isError ? (backendMessage(login.error) ?? ERROR_GENERICO) : null;
+  const errorMessage = login.isError ? (backendMessage(login.error) ?? GENERIC_ERROR) : null;
 
   return (
     <Flex minH="100dvh" bg="bg.muted" align="center" justify="center" p="4">

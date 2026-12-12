@@ -7,7 +7,7 @@ from sqlmodel import Field, SQLModel
 from app.core.mixins import AuditMixin, utc_now
 
 
-CUATRO_DECIMALES = Decimal("0.0001")
+FOUR_DECIMALS = Decimal("0.0001")
 
 
 class Item(AuditMixin, table=True):
@@ -52,7 +52,7 @@ class Item(AuditMixin, table=True):
         """El costo de una unidad con 4 decimales, para mostrarlo y para copiarlo en un movimiento.
         Redondea la mitad hacia arriba, como Postgres, para que la pantalla y el movimiento
         digan lo mismo. Los calculos (el costo de una ficha) usan `costo_unidad`, sin redondear."""
-        return self.costo_unidad.quantize(CUATRO_DECIMALES, rounding=ROUND_HALF_UP)
+        return self.costo_unidad.quantize(FOUR_DECIMALS, rounding=ROUND_HALF_UP)
 
 
 class InventoryMovement(AuditMixin, table=True):

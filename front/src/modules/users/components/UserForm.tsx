@@ -9,12 +9,12 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 
-import { FORMATO_CORREO } from "../../../shared/lib/validators";
-import { MIN_LARGO_PASSWORD, passwordLengthError } from "../passwordRules";
+import { EMAIL_FORMAT } from "../../../shared/lib/validators";
+import { MIN_PASSWORD_LENGTH, passwordLengthError } from "../passwordRules";
 import type { User, UserCreate, UserRole } from "../types";
 
 // Las mismas reglas del backend (es quien manda), para avisar antes de enviar.
-const MAX_LARGO = 150; // nombre y correo
+const MAX_LENGTH = 150; // nombre y correo
 
 const ROLES: { value: UserRole; label: string }[] = [
   { value: "admin", label: "Admin" },
@@ -41,7 +41,7 @@ function validate(
   }
   if (!email.trim()) {
     errors.email = "El correo es obligatorio";
-  } else if (!FORMATO_CORREO.test(email.trim())) {
+  } else if (!EMAIL_FORMAT.test(email.trim())) {
     errors.email = "Escribe un correo válido, por ejemplo nombre@dominio.com";
   }
   const passwordError = requirePassword ? passwordLengthError(password) : undefined;
@@ -105,7 +105,7 @@ export function UserForm({
         <Field.Root invalid={Boolean(errors.nombre)} required>
           <Field.Label>Nombre</Field.Label>
           <Input
-            maxLength={MAX_LARGO}
+            maxLength={MAX_LENGTH}
             value={nombre}
             onChange={(event) => setNombre(event.target.value)}
           />
@@ -116,7 +116,7 @@ export function UserForm({
           <Field.Label>Correo</Field.Label>
           <Input
             inputMode="email"
-            maxLength={MAX_LARGO}
+            maxLength={MAX_LENGTH}
             value={email}
             onChange={(event) => {
               setEmail(event.target.value);
@@ -158,7 +158,7 @@ export function UserForm({
               onChange={(event) => setPassword(event.target.value)}
             />
             <Field.HelperText>
-              Mínimo {MIN_LARGO_PASSWORD} caracteres. Se la entregas tú a la
+              Mínimo {MIN_PASSWORD_LENGTH} caracteres. Se la entregas tú a la
               persona; luego ella la puede cambiar.
             </Field.HelperText>
             <Field.ErrorText>{errors.password}</Field.ErrorText>

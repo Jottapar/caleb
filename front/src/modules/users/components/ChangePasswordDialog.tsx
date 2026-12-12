@@ -5,7 +5,7 @@ import { backendMessage } from "../../../shared/lib/backendMessage";
 import { type NewPasswordErrors, validateNewPassword } from "../passwordRules";
 import { useChangePassword } from "../hooks/useChangePassword";
 
-const ERROR_GENERICO = "No se pudo cambiar la contraseña. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudo cambiar la contraseña. Intenta de nuevo.";
 
 type Props = {
   // Avisa que la contraseña se cambió (la página muestra el aviso).
@@ -26,7 +26,7 @@ export function ChangePasswordDialog({ onChanged, onClose }: Props) {
   const error = changePassword.error;
   const errorMessage = !changePassword.isError
     ? null
-    : (backendMessage(error) ?? ERROR_GENERICO);
+    : (backendMessage(error) ?? GENERIC_ERROR);
 
   // El error del backend se quita apenas se vuelve a escribir: ya no habla de lo que hay en pantalla.
   // Solo si hay un error que quitar: reiniciar siempre cortaría una petición en curso.

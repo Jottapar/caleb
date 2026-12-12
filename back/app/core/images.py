@@ -22,20 +22,20 @@ from app.core.storage import Storage
 # Formato real de la imagen (como lo llama Pillow al leer el contenido) -> (extension con la que se
 # guarda en el bucket, tipo de contenido con el que se entrega). Es la unica tabla: el formato
 # real manda, no el nombre del archivo ni el tipo que declara el navegador.
-FORMATOS = {
+IMAGE_FORMATS = {
     "PNG": ("png", "image/png"),
     "JPEG": ("jpg", "image/jpeg"),
     "WEBP": ("webp", "image/webp"),
 }
-TIPOS = {tipo for _, tipo in FORMATOS.values()}  # lo que el navegador puede declarar
-TIPO_POR_EXTENSION = {extension: tipo for extension, tipo in FORMATOS.values()}
+IMAGE_CONTENT_TYPES = {tipo for _, tipo in IMAGE_FORMATS.values()}  # lo que el navegador puede declarar
+CONTENT_TYPE_BY_EXTENSION = {extension: tipo for extension, tipo in IMAGE_FORMATS.values()}
 
-LADO_MAXIMO = 512  # pixeles del lado mas largo
-PIXELES_MAXIMOS = 25_000_000  # ancho x alto: frena las "imagenes bomba"
-MENSAJE_PIXELES = (
+MAX_SIDE = 512  # pixeles del lado mas largo
+MAX_PIXELS = 25_000_000  # ancho x alto: frena las "imagenes bomba"
+PIXELS_MESSAGE = (
     "La imagen es demasiado grande en píxeles (máximo 25 megapíxeles, por ejemplo 5000 × 5000)"
 )
-PESO_MAXIMO = 5 * 1024 * 1024  # bytes que puede pesar el archivo que sube el usuario
+MAX_FILE_SIZE = 5 * 1024 * 1024  # bytes que puede pesar el archivo que sube el usuario
 
 
 def _resize(contenido: bytes, mensaje_tipo: str) -> tuple[bytes, str]:
@@ -49,13 +49,13 @@ def _resize(contenido: bytes, mensaje_tipo: str) -> tuple[bytes, str]:
         imagen = Image.open(BytesIO(contenido))
         formato = imagen.format  # se lee antes: despues de transformar, Pillow lo pierde
         # El tipo que declara el navegador se puede mentir (un GIF renombrado a .png): manda el real.
-        if formato not in FORMATOS:
+        if formato not in IMAGE_FORMATS:
             raise BusinessError(mensaje_tipo)
         # `open` solo lee el encabezado: aqui todavia no se gasto memoria en decodificar. Una imagen
         # pequena en bytes puede declarar dimensiones enormes; se frena antes de abrirla de verdad.
-        if imagen.width * imagen.height > PIXELES_MAXIMOS:
-            raise BusinessError(MENSAJE_PIXELES)
-        imagen.thumbnail((LADO_MAXIMO, LADO_MAXIMO))
+        if imagen.width * imagen.height > MAX_PIXELS:
+            raise BusinessError(PIXELS_MESSAGE)
+        imagen.thumbnail((MAX_SIDE, MAX_SIDE))
         # Las fotos de celular guardan los pixeles acostados y una etiqueta EXIF que dice como
         # girarlos. Pillow no la aplica solo: sin esto la imagen saldria rotada. Al guardar sin EXIF,
         # tambien se pierden los metadatos (ubicacion GPS, modelo de camara).
@@ -65,7 +65,7 @@ def _resize(contenido: bytes, mensaje_tipo: str) -> tuple[bytes, str]:
     except Image.DecompressionBombError:
         # Pillow se niega a abrir imagenes de mas de ~179 megapixeles y lanza este error al abrir,
         # antes de que llegue nuestra revision. Es el mismo motivo: demasiados pixeles.
-        raise BusinessError(MENSAJE_PIXELES) from None
+        raise BusinessError(PIXELS_MESSAGE) from None
     except OSError:
         # Pillow lanza una subclase de OSError cuando los bytes no son una imagen o estan truncados.
         raise BusinessError("La imagen está dañada y no se puede abrir") from None
@@ -83,12 +83,12 @@ def prepare_image(
     achicados, la extension con la que se guarda (`"png"`) y el tipo con el que se entrega
     (`"image/png"`). Lanza `BusinessError` con el motivo si no cumple.
     """
-    if content_type not in TIPOS:
+    if content_type not in IMAGE_CONTENT_TYPES:
         raise BusinessError(mensaje_tipo)
-    if len(contenido) > PESO_MAXIMO:
+    if len(contenido) > MAX_FILE_SIZE:
         raise BusinessError(f"{sujeto} no puede pesar más de 5 MB")
     imagen, formato = _resize(contenido, mensaje_tipo)
-    extension, tipo = FORMATOS[formato]
+    extension, tipo = IMAGE_FORMATS[formato]
     return imagen, extension, tipo
 
 
@@ -169,7 +169,7 @@ def read_record_image(storage: Storage, ruta: str) -> tuple[bytes, str]:
     contenido = storage.read(ruta) if ruta else None
     if contenido is None:
         raise NotFoundError("Imagen")
-    return contenido, TIPO_POR_EXTENSION[ruta.rsplit(".", 1)[1]]
+    return contenido, CONTENT_TYPE_BY_EXTENSION[ruta.rsplit(".", 1)[1]]
 
 
 def remove_record_image(session: Session, storage: Storage, registro: ConImagen) -> None:

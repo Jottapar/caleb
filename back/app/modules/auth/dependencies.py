@@ -8,7 +8,7 @@ from app.core.audit import ACTOR_KEY
 from app.core.database import SessionDep
 from app.core.errors import UnauthorizedError
 from app.core.security import auth
-from app.modules.auth.service import CREDENCIALES_INVALIDAS
+from app.modules.auth.service import INVALID_CREDENTIALS
 from app.modules.users import service as users_service
 from app.modules.users.models import User
 
@@ -29,7 +29,7 @@ def get_current_user(
     # un usuario que ya no existe o se desactivo): sin este chequeo, el
     # endpoint recibiria None y explotaria con un 500 en vez de un 401.
     if user is None:
-        raise UnauthorizedError(CREDENCIALES_INVALIDAS)
+        raise UnauthorizedError(INVALID_CREDENTIALS)
     # El usuario de la peticion queda en la sesion de esta peticion: `core/audit.py` lo pone como
     # autor de todo lo que se guarde con ella.
     session.info[ACTOR_KEY] = user.id

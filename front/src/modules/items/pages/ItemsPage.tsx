@@ -48,14 +48,14 @@ import type {
   StockCartLine,
 } from "../types";
 
-const ERROR_GENERICO_DESACTIVAR =
+const GENERIC_DEACTIVATE_ERROR =
   "No se pudo desactivar. Intenta de nuevo.";
-const ERROR_GENERICO_ACTIVAR = "No se pudo activar. Intenta de nuevo.";
-const ERROR_GENERICO_AGREGAR =
+const GENERIC_ACTIVATE_ERROR = "No se pudo activar. Intenta de nuevo.";
+const GENERIC_ADD_ERROR =
   "No se pudo actualizar las existencias. Intenta de nuevo.";
-const ERROR_GENERICO_EDITAR_FICHA =
+const GENERIC_EDIT_SHEET_ERROR =
   "No se pudo editar la ficha técnica. Intenta de nuevo.";
-const ERROR_GENERICO_FICHA =
+const GENERIC_SHEET_ERROR =
   "No se pudo crear la ficha técnica. Intenta de nuevo.";
 
 function getErrorMessage(
@@ -206,19 +206,19 @@ export function ItemsPage({ kind = "products" }: Props) {
       ? getErrorMessage(
           setSheetActive.isError,
           setSheetActive.error,
-          ERROR_GENERICO_DESACTIVAR,
+          GENERIC_DEACTIVATE_ERROR,
         )
       : getErrorMessage(
           updateItem.isError,
           updateItem.error,
-          ERROR_GENERICO_DESACTIVAR,
+          GENERIC_DEACTIVATE_ERROR,
         );
   // Activar no tiene diálogo: si falla, el aviso va arriba de la tabla. Activar y desactivar usan
   // la misma petición, así que solo se muestra cuando lo que falló fue activar (activo: true);
   // el error de desactivar se ve en su diálogo. Al volver a intentar, el aviso se borra solo.
   const activateErrorMessage =
     setSheetActive.variables?.activo === true
-      ? getErrorMessage(setSheetActive.isError, setSheetActive.error, ERROR_GENERICO_ACTIVAR)
+      ? getErrorMessage(setSheetActive.isError, setSheetActive.error, GENERIC_ACTIVATE_ERROR)
       : null;
   const deletingName = deletingItem?.nombre ?? deletingSheet?.nombre ?? "";
   const activeDelete = deletingSheet ? deleteSheet : deleteItem;
@@ -684,7 +684,7 @@ export function ItemsPage({ kind = "products" }: Props) {
           errorMessage={getErrorMessage(
             createSheet.isError,
             createSheet.error,
-            ERROR_GENERICO_FICHA,
+            GENERIC_SHEET_ERROR,
           )}
         />
       )}
@@ -710,7 +710,7 @@ export function ItemsPage({ kind = "products" }: Props) {
             // Los datos ya se guardaron: el drawer queda abierto para reintentar la imagen.
             updateSheet.error instanceof SheetImageSaveError
               ? `La ficha se guardó, pero la imagen no: ${backendMessage(updateSheet.error.original) ?? "no se pudo guardar"}`
-              : getErrorMessage(updateSheet.isError, updateSheet.error, ERROR_GENERICO_EDITAR_FICHA)
+              : getErrorMessage(updateSheet.isError, updateSheet.error, GENERIC_EDIT_SHEET_ERROR)
           }
         />
       )}
@@ -734,7 +734,7 @@ export function ItemsPage({ kind = "products" }: Props) {
           errorMessage={getErrorMessage(
             addStockBulk.isError,
             addStockBulk.error,
-            ERROR_GENERICO_AGREGAR,
+            GENERIC_ADD_ERROR,
           )}
         />
       )}

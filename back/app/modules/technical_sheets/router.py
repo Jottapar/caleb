@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Response, UploadFile, status
 
 from app.core.database import SessionDep
-from app.core.images import PESO_MAXIMO
+from app.core.images import MAX_FILE_SIZE
 from app.core.security import auth
 from app.core.storage import StorageDep
 from app.modules.auth.dependencies import CurrentCompanyId
@@ -76,7 +76,7 @@ def upload_sheet_image(
     empresa_id: CurrentCompanyId,
 ):
     # Se lee con tope (el maximo + 1 byte), como el logo: nunca se carga en memoria mas que eso.
-    contenido = file.file.read(PESO_MAXIMO + 1)
+    contenido = file.file.read(MAX_FILE_SIZE + 1)
     service.save_image(session, storage, sheet_id, empresa_id, contenido, file.content_type)
 
 

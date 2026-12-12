@@ -7,7 +7,7 @@ from sqlmodel import Session, SQLModel, select
 
 from app.core.errors import AlreadyExistsError, BusinessError, ForbiddenError, NotFoundError
 from app.core.security import password_hash
-from app.core.validators import FORMATO_CORREO
+from app.core.validators import EMAIL_FORMAT
 from app.modules.companies.models import Company
 from app.modules.taxes import service as taxes_service
 from app.modules.users.models import User, UserCompany
@@ -49,9 +49,9 @@ def create_company_with_owner(
     session.commit()
 
 
-MIN_LARGO_PASSWORD = 8
+MIN_PASSWORD_LENGTH = 8
 # Largo de las columnas `usuarios.nombre` y `usuarios.email`: si uno cambia, el otro tambien.
-MAX_LARGO = 150
+MAX_LENGTH = 150
 # Valores validos de `usuarios_empresas.rol` (sin enum: los valida el backend).
 ROLES = ("admin", "usuario", "contador")
 
@@ -63,13 +63,13 @@ def _validate_user_fields(nombre: str, email: str, rol: str) -> None:
     """
     if not nombre:
         raise BusinessError("El nombre es obligatorio")
-    if len(nombre) > MAX_LARGO:
-        raise BusinessError(f"El nombre no puede tener más de {MAX_LARGO} caracteres")
+    if len(nombre) > MAX_LENGTH:
+        raise BusinessError(f"El nombre no puede tener más de {MAX_LENGTH} caracteres")
     if not email:
         raise BusinessError("El correo es obligatorio")
-    if len(email) > MAX_LARGO:
-        raise BusinessError(f"El correo no puede tener más de {MAX_LARGO} caracteres")
-    if not FORMATO_CORREO.fullmatch(email):
+    if len(email) > MAX_LENGTH:
+        raise BusinessError(f"El correo no puede tener más de {MAX_LENGTH} caracteres")
+    if not EMAIL_FORMAT.fullmatch(email):
         raise BusinessError("El correo no tiene un formato válido")
     if rol not in ROLES:
         raise BusinessError("El rol debe ser Admin, Usuario o Contador")
@@ -77,8 +77,8 @@ def _validate_user_fields(nombre: str, email: str, rol: str) -> None:
 
 def _validate_password_length(password: str) -> None:
     """Rechaza con BusinessError (422) una contraseña de menos de 8 caracteres. Lo comparten crear y cambiarla."""
-    if len(password) < MIN_LARGO_PASSWORD:
-        raise BusinessError(f"La contraseña debe tener al menos {MIN_LARGO_PASSWORD} caracteres")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise BusinessError(f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres")
 
 
 def _validate_new_user(nombre: str, email: str, rol: str, password: str) -> None:

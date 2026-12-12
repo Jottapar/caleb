@@ -31,13 +31,13 @@ import { useCreateReceipt } from "../hooks/useCreateReceipt";
 import { useReceipts } from "../hooks/useReceipts";
 import type { Receipt, ReceiptCartLine } from "../types";
 
-const ERROR_GENERICO_CREAR = "No se pudo emitir el recibo. Intenta de nuevo.";
+const GENERIC_CREATE_ERROR = "No se pudo emitir el recibo. Intenta de nuevo.";
 
 function getErrorMessage(isError: boolean, error: unknown) {
   if (!isError) {
     return null;
   }
-  return backendMessage(error) ?? ERROR_GENERICO_CREAR;
+  return backendMessage(error) ?? GENERIC_CREATE_ERROR;
 }
 
 type ReceiptFilterValues = {

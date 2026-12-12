@@ -4,14 +4,14 @@ from sqlmodel import Session
 
 from app.core.errors import BusinessError, NotFoundError
 from app.core.images import (
-    PESO_MAXIMO,
-    TIPO_POR_EXTENSION,
+    MAX_FILE_SIZE,
+    CONTENT_TYPE_BY_EXTENSION,
     delete_unused_file,
     prepare_image,
     slug,
 )
 from app.core.storage import Storage
-from app.core.validators import FORMATO_CORREO, SOLO_DIGITOS
+from app.core.validators import EMAIL_FORMAT, DIGITS_ONLY
 from app.modules.companies.models import Company
 from app.modules.companies.schemas import CompanyUpdate
 
@@ -26,7 +26,7 @@ def get_company(session: Session, empresa_id: int) -> Company:
 
 # Columna -> (como se nombra al usuario, largo maximo). El largo es el de la columna en
 # `Company`: si uno cambia, el otro tambien.
-LARGOS_MAXIMOS = {
+MAX_LENGTHS = {
     "nombre": ("El nombre", 150),
     "documento_fiscal": ("El NIT", 30),
     "direccion": ("La dirección", 200),
@@ -39,19 +39,19 @@ def _validate_changes(cambios: dict[str, str | None]) -> None:
     """Valida solo los campos que llegaron. Un `nombre` que llega vacio (o null) se rechaza."""
     if "nombre" in cambios and not cambios["nombre"]:
         raise BusinessError("El nombre de la empresa es obligatorio")
-    for columna, (etiqueta, maximo) in LARGOS_MAXIMOS.items():
+    for columna, (etiqueta, maximo) in MAX_LENGTHS.items():
         valor = cambios.get(columna)
         if valor and len(valor) > maximo:
             raise BusinessError(f"{etiqueta} no puede tener más de {maximo} caracteres")
     # El NIT es opcional: vacio se acepta; si trae algo, solo digitos (el ultimo es el de verificacion).
     nit = cambios.get("documento_fiscal")
-    if nit and not SOLO_DIGITOS.fullmatch(nit):
+    if nit and not DIGITS_ONLY.fullmatch(nit):
         raise BusinessError("El NIT solo puede tener números")
     telefono = cambios.get("telefono")
-    if telefono and not SOLO_DIGITOS.fullmatch(telefono):
+    if telefono and not DIGITS_ONLY.fullmatch(telefono):
         raise BusinessError("El teléfono solo puede tener números")
     email = cambios.get("email")
-    if email and not FORMATO_CORREO.fullmatch(email):
+    if email and not EMAIL_FORMAT.fullmatch(email):
         raise BusinessError("El correo no tiene un formato válido")
 
 
@@ -84,7 +84,7 @@ def update_company(session: Session, empresa_id: int, data: CompanyUpdate) -> Co
 
 
 # Lo que puede pesar el archivo del logo; el router lo usa para leer con tope.
-PESO_MAXIMO_LOGO = PESO_MAXIMO
+MAX_LOGO_SIZE = MAX_FILE_SIZE
 
 
 def save_logo(
@@ -118,7 +118,7 @@ def read_logo(session: Session, storage: Storage, empresa_id: int) -> tuple[byte
     contenido = storage.read(company.logo_ruta) if company.logo_ruta else None
     if contenido is None:
         raise NotFoundError("Logo")
-    return contenido, TIPO_POR_EXTENSION[company.logo_ruta.rsplit(".", 1)[1]]
+    return contenido, CONTENT_TYPE_BY_EXTENSION[company.logo_ruta.rsplit(".", 1)[1]]
 
 
 def remove_logo(session: Session, storage: Storage, empresa_id: int) -> None:

@@ -17,7 +17,7 @@ import { useCreateService } from "../hooks/useCreateService";
 import { useServices } from "../hooks/useServices";
 import type { Service } from "../types";
 
-const ERROR_GENERICO = "No se pudo crear el servicio. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudo crear el servicio. Intenta de nuevo.";
 
 type Props = {
   // Recibe el servicio elegido (existente o recién creado) y la cantidad que gasta la ficha
@@ -42,7 +42,7 @@ export function AddServiceDialog({ onAdd, onClose }: Props) {
 
   const errorMessage = !createService.isError
     ? null
-    : (backendMessage(createService.error) ?? ERROR_GENERICO);
+    : (backendMessage(createService.error) ?? GENERIC_ERROR);
 
   function handleAddExisting() {
     if (selected && cantidadValida) {

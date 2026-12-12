@@ -2,13 +2,13 @@ import type { Area } from "react-easy-crop";
 
 // Lado máximo del recorte, en píxeles. Es el mismo tamaño en que el backend deja el logo, y
 // a ese tamaño el archivo nunca se acerca al tope de 5 MB.
-const LADO_MAXIMO = 512;
+const MAX_SIDE = 512;
 
 // Recibe el área elegida en el recorte (en píxeles de la imagen original, siempre cuadrada
 // → { x: 120, y: 40, width: 800, height: 800 }) y devuelve el lado, en píxeles, que tendrá
 // el archivo recortado: el mismo del área, pero sin pasar de 512. Una imagen pequeña no se agranda.
 export function outputSide(area: Area): number {
-  return Math.min(area.width, LADO_MAXIMO);
+  return Math.min(area.width, MAX_SIDE);
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {

@@ -2,19 +2,19 @@ from sqlmodel import Session, select
 
 from app.core.errors import BusinessError, NotFoundError
 from app.core.mixins import utc_now
-from app.core.validators import FORMATO_CORREO, SOLO_DIGITOS
+from app.core.validators import EMAIL_FORMAT, DIGITS_ONLY
 from app.modules.banks import service as banks_service
 from app.modules.third_parties.models import ThirdParty, ThirdPartyBankAccount
 from app.modules.third_parties.schemas import BankAccountData, ThirdPartyCreate, ThirdPartyUpdate
 
 # Sin "ambos": quien es cliente y proveedor se registra dos veces, una con cada tipo.
-TIPOS_VALIDOS = {"cliente", "proveedor"}
-TIPOS_CUENTA_VALIDOS = {"ahorros", "corriente"}
-MAX_DIGITOS_CUENTA = 20
+VALID_TYPES = {"cliente", "proveedor"}
+VALID_ACCOUNT_TYPES = {"ahorros", "corriente"}
+MAX_ACCOUNT_DIGITS = 20
 
 # Columna -> como se le nombra al usuario en el mensaje de error.
 # Obligatorios para todo tercero, sea cliente o proveedor.
-CAMPOS_OBLIGATORIOS = {
+REQUIRED_FIELDS = {
     "nombre": "nombre",
     "documento": "documento",
     "email": "correo",
@@ -25,15 +25,15 @@ CAMPOS_OBLIGATORIOS = {
 
 def _validate_fields(tipo: str, campos: dict[str, str]) -> None:
     """Valida el tipo, que ningun campo obligatorio venga vacio y el formato del correo y el telefono."""
-    if tipo not in TIPOS_VALIDOS:
+    if tipo not in VALID_TYPES:
         raise BusinessError(f"Tipo de tercero invalido: {tipo}")
-    for columna, etiqueta in CAMPOS_OBLIGATORIOS.items():
+    for columna, etiqueta in REQUIRED_FIELDS.items():
         if not campos[columna].strip():
             raise BusinessError(f"El {etiqueta} del tercero es obligatorio")
     # fullmatch: el texto COMPLETO debe cumplir el patron, no solo una parte.
-    if not FORMATO_CORREO.fullmatch(campos["email"].strip()):
+    if not EMAIL_FORMAT.fullmatch(campos["email"].strip()):
         raise BusinessError("El correo no tiene un formato válido")
-    if not SOLO_DIGITOS.fullmatch(campos["telefono"].strip()):
+    if not DIGITS_ONLY.fullmatch(campos["telefono"].strip()):
         raise BusinessError("El teléfono solo puede tener números")
 
 
@@ -42,15 +42,15 @@ def _build_bank_account(
 ) -> ThirdPartyBankAccount:
     """Valida los datos bancarios y arma la fila, sin guardarla todavia."""
     banks_service.get_active_bank(session, data.banco_id)
-    if data.tipo_cuenta not in TIPOS_CUENTA_VALIDOS:
+    if data.tipo_cuenta not in VALID_ACCOUNT_TYPES:
         raise BusinessError(f"Tipo de cuenta invalido: {data.tipo_cuenta}")
     numero_cuenta = data.numero_cuenta.strip()
     if not numero_cuenta:
         raise BusinessError("El número de cuenta es obligatorio")
-    if not SOLO_DIGITOS.fullmatch(numero_cuenta):
+    if not DIGITS_ONLY.fullmatch(numero_cuenta):
         raise BusinessError("El número de cuenta solo puede tener números")
-    if len(numero_cuenta) > MAX_DIGITOS_CUENTA:
-        raise BusinessError(f"El número de cuenta no puede tener más de {MAX_DIGITOS_CUENTA} dígitos")
+    if len(numero_cuenta) > MAX_ACCOUNT_DIGITS:
+        raise BusinessError(f"El número de cuenta no puede tener más de {MAX_ACCOUNT_DIGITS} dígitos")
 
     return ThirdPartyBankAccount(
         empresa_id=empresa_id,
@@ -176,7 +176,7 @@ def update_third_party(
     # un tercero viejo con campos vacios tiene que completarlos al editarlo.
     estado_final = {
         columna: cambios.get(columna, getattr(third_party, columna))
-        for columna in CAMPOS_OBLIGATORIOS
+        for columna in REQUIRED_FIELDS
     }
     _validate_fields(cambios.get("tipo", third_party.tipo), estado_final)
     if "documento" in cambios:

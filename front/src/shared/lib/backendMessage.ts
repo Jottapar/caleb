@@ -5,7 +5,7 @@ import { isAxiosError } from "axios";
 //
 // Recibe cualquier error (unknown) y devuelve ese texto (string), o null si el error no vino del
 // backend (sin conexión, un fallo del propio front) o si vino sin mensaje. Quien lo usa decide qué
-// mostrar en ese caso, normalmente un mensaje genérico: backendMessage(error) ?? ERROR_GENERICO.
+// mostrar en ese caso, normalmente un mensaje genérico: backendMessage(error) ?? GENERIC_ERROR.
 export function backendMessage(error: unknown): string | null {
   return isAxiosError(error) ? error.response?.data?.message || null : null;
 }

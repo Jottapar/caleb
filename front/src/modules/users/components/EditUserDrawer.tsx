@@ -10,9 +10,9 @@ import type { User } from "../types";
 import { ResetPasswordDialog } from "./ResetPasswordDialog";
 import { UserForm } from "./UserForm";
 
-const ERROR_GENERICO = "No se pudo guardar el usuario. Intenta de nuevo.";
-const ERROR_GENERICO_ELIMINAR = "No se pudo eliminar el usuario. Intenta de nuevo.";
-const ERROR_GENERICO_ESTADO = "No se pudo cambiar el estado del usuario. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudo guardar el usuario. Intenta de nuevo.";
+const GENERIC_DELETE_ERROR = "No se pudo eliminar el usuario. Intenta de nuevo.";
+const GENERIC_STATUS_ERROR = "No se pudo cambiar el estado del usuario. Intenta de nuevo.";
 
 type Props = {
   // El usuario que se edita, tal como está hoy en la lista: al activar o desactivar, la lista se
@@ -49,20 +49,20 @@ export function EditUserDrawer({ user, onSaved, onDeleted, onPasswordReset, onCl
   const errorMessage =
     !updateUser.isError || isEmailTaken
       ? null
-      : (mensaje ?? ERROR_GENERICO);
+      : (mensaje ?? GENERIC_ERROR);
 
   // El error de activar o desactivar (por ejemplo, "la empresa debe tener al menos un Admin
   // activo") se muestra en la confirmación, que sigue abierta.
   const toggleError = toggleActive.error;
   const toggleMessage = !toggleActive.isError
     ? null
-    : (backendMessage(toggleError) ?? ERROR_GENERICO_ESTADO);
+    : (backendMessage(toggleError) ?? GENERIC_STATUS_ERROR);
 
   // El error de eliminar (por ejemplo, "tiene historial") se muestra en la confirmación.
   const deleteError = deleteUser.error;
   const deleteMessage = !deleteUser.isError
     ? null
-    : (backendMessage(deleteError) ?? ERROR_GENERICO_ELIMINAR);
+    : (backendMessage(deleteError) ?? GENERIC_DELETE_ERROR);
 
   return (
     <Drawer.Root

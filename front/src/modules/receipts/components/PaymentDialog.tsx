@@ -15,10 +15,10 @@ import { useBanks } from "../../thirdParties/hooks/useBanks";
 import { useRegisterPayment } from "../hooks/useRegisterPayment";
 import type { Receipt } from "../types";
 
-const ERROR_GENERICO = "No se pudo registrar el abono. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudo registrar el abono. Intenta de nuevo.";
 // El valor de la opción «cuenta del cliente» en el desplegable. Las demás opciones usan como
 // valor el propio medio: "Efectivo" o el nombre del banco.
-const CUENTA_CLIENTE = "cuenta";
+const CLIENT_ACCOUNT = "cuenta";
 
 type Props = {
   receipt: Receipt;
@@ -35,17 +35,17 @@ export function PaymentDialog({ receipt, onClose }: Props) {
   const banks = useBanks();
   const cuenta = receipt.cliente_cuenta;
   // Si el cliente tiene cuenta, la ventana abre con ella elegida; si no, sin elegir (historia 6b)
-  const [medioOption, setMedioOption] = useState(cuenta ? CUENTA_CLIENTE : "");
+  const [medioOption, setMedioOption] = useState(cuenta ? CLIENT_ACCOUNT : "");
   const [referencia, setReferencia] = useState("");
 
   const errorMessage = registerPayment.isError
-    ? (backendMessage(registerPayment.error) ?? ERROR_GENERICO)
+    ? (backendMessage(registerPayment.error) ?? GENERIC_ERROR)
     : null;
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     // La cuenta del cliente se manda como su banco y su número; lo demás, sin número de cuenta
-    const usaCuenta = medioOption === CUENTA_CLIENTE && cuenta;
+    const usaCuenta = medioOption === CLIENT_ACCOUNT && cuenta;
     registerPayment.mutate(
       {
         receiptId: receipt.id,
@@ -88,7 +88,7 @@ export function PaymentDialog({ receipt, onClose }: Props) {
                     >
                       <option value="">Elige un medio</option>
                       {cuenta && (
-                        <option value={CUENTA_CLIENTE}>
+                        <option value={CLIENT_ACCOUNT}>
                           {cuenta.banco} · {cuenta.numero_cuenta}
                         </option>
                       )}

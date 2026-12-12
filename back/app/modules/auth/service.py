@@ -7,13 +7,13 @@ from app.modules.users import service as users_service
 from app.modules.users.models import User, UserCompany
 
 # Mismo mensaje sin importar cual de los dos fallo: no revela que correos existen.
-CREDENCIALES_INVALIDAS = "Correo o contraseña incorrectos"
+INVALID_CREDENTIALS = "Correo o contraseña incorrectos"
 
 
 def authenticate(session: Session, email: str, password: str) -> User:
     user = users_service.get_user_by_email(session, email)
     if not user or not user.activo or not password_hash.verify(password, user.password_hash):
-        raise UnauthorizedError(CREDENCIALES_INVALIDAS)
+        raise UnauthorizedError(INVALID_CREDENTIALS)
     return user
 
 
@@ -21,7 +21,7 @@ def get_active_user(session: Session, user_id: int) -> User:
     """Lo usa el refresh: si el usuario se desactivo o se borro, no renueva el token."""
     user = users_service.get_active_user(session, user_id)
     if not user:
-        raise UnauthorizedError(CREDENCIALES_INVALIDAS)
+        raise UnauthorizedError(INVALID_CREDENTIALS)
     return user
 
 

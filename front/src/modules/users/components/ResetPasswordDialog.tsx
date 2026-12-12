@@ -6,7 +6,7 @@ import { useResetPassword } from "../hooks/useResetPassword";
 import { type NewPasswordErrors, validateNewPassword } from "../passwordRules";
 import type { User } from "../types";
 
-const ERROR_GENERICO = "No se pudo restablecer la contraseña. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudo restablecer la contraseña. Intenta de nuevo.";
 
 type Props = {
   // El usuario al que se le restablece la contraseña.
@@ -28,7 +28,7 @@ export function ResetPasswordDialog({ user, onReset, onClose }: Props) {
   const error = resetPassword.error;
   const errorMessage = !resetPassword.isError
     ? null
-    : (backendMessage(error) ?? ERROR_GENERICO);
+    : (backendMessage(error) ?? GENERIC_ERROR);
 
   // El error del backend se quita apenas se vuelve a escribir: ya no habla de lo que hay en pantalla.
   // Solo si hay un error que quitar: reiniciar siempre cortaría una petición en curso.

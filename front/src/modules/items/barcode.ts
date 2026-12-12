@@ -7,12 +7,12 @@ import { code128, drawingSVG } from "@bwip-js/browser";
 // Lo que un lector escribe tal cual: letras sin tilde, numeros, espacio y simbolos basicos
 // (ASCII imprimible). Con una tilde o una ñ bwip-js igual dibuja barras, pero el lector
 // escribiria otra cosa; por eso se revisa antes en vez de esperar un error.
-const LEGIBLE_POR_LECTOR = /^[\x20-\x7E]+$/;
+const SCANNER_READABLE = /^[\x20-\x7E]+$/;
 
 // "HAR-001"   → "data:image/svg+xml;charset=utf-8,%3Csvg..." (listo para el src de un <img>)
 // "AZÚCAR-01" → null (no cabe en un codigo de barras)
 export function code128ImageSrc(codigo: string): string | null {
-  if (!LEGIBLE_POR_LECTOR.test(codigo)) {
+  if (!SCANNER_READABLE.test(codigo)) {
     return null;
   }
   const svg = code128(

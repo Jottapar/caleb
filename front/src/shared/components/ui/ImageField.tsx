@@ -5,9 +5,9 @@ import { ImageCropDialog } from "./ImageCropDialog";
 
 // Las mismas reglas del backend (es quien manda), para avisar antes de enviar. Los pixeles solo
 // los revisa el backend: leerlos aqui exigiria decodificar la imagen.
-const TIPOS_IMAGEN = ["image/png", "image/jpeg", "image/webp"];
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
-const PESO_MAXIMO_IMAGEN = 5 * 1024 * 1024; // bytes
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // bytes
 
 // Los textos de cada uso: el logo de la empresa, la imagen de un producto.
 export type ImageFieldTexts = {
@@ -76,7 +76,7 @@ export function ImageField({ texts, current, onChange }: Props) {
   // Solo el formato del archivo original: el peso se revisa después, sobre la imagen ya recortada.
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const elegido = event.target.files?.[0] ?? null;
-    const nuevoError = elegido && !TIPOS_IMAGEN.includes(elegido.type) ? texts.typeError : null;
+    const nuevoError = elegido && !IMAGE_TYPES.includes(elegido.type) ? texts.typeError : null;
     setError(nuevoError);
     if (nuevoError) {
       // Un archivo rechazado no se queda elegido, y el campo se vacia para que no siga mostrando
@@ -107,7 +107,7 @@ export function ImageField({ texts, current, onChange }: Props) {
   // con su vista previa.
   function handleCropConfirm(cropped: File) {
     setCropTarget(null);
-    if (cropped.size > PESO_MAXIMO_IMAGEN) {
+    if (cropped.size > MAX_IMAGE_SIZE) {
       setError(texts.sizeError);
       clearInput();
       return;

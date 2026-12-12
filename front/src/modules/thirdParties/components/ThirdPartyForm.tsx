@@ -1,12 +1,12 @@
 import { Button, Field, Heading, HStack, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
-import { FORMATO_CORREO, SOLO_DIGITOS } from "../../../shared/lib/validators";
+import { EMAIL_FORMAT, DIGITS_ONLY } from "../../../shared/lib/validators";
 import type { AccountType, Bank, ThirdParty, ThirdPartyCreate, ThirdPartyType } from "../types";
 
 // Las reglas de formato vienen de shared/lib/validators. El backend es la regla;
 // esto es para avisar antes de enviar.
-const MAX_DIGITOS_CUENTA = 20;
+const MAX_ACCOUNT_DIGITS = 20;
 
 type FormErrors = {
   email?: string;
@@ -18,17 +18,17 @@ type FormErrors = {
 // llega vacio, lo dice el backend ("El correo del tercero es obligatorio").
 function validate(email: string, telefono: string, numeroCuenta: string, conCuenta: boolean) {
   const errors: FormErrors = {};
-  if (email.trim() && !FORMATO_CORREO.test(email.trim())) {
+  if (email.trim() && !EMAIL_FORMAT.test(email.trim())) {
     errors.email = "Escribe un correo válido, por ejemplo nombre@dominio.com";
   }
-  if (telefono.trim() && !SOLO_DIGITOS.test(telefono.trim())) {
+  if (telefono.trim() && !DIGITS_ONLY.test(telefono.trim())) {
     errors.telefono = "El teléfono solo puede tener números";
   }
   if (conCuenta && numeroCuenta.trim()) {
-    if (!SOLO_DIGITOS.test(numeroCuenta.trim())) {
+    if (!DIGITS_ONLY.test(numeroCuenta.trim())) {
       errors.numeroCuenta = "El número de cuenta solo puede tener números";
-    } else if (numeroCuenta.trim().length > MAX_DIGITOS_CUENTA) {
-      errors.numeroCuenta = `El número de cuenta no puede tener más de ${MAX_DIGITOS_CUENTA} dígitos`;
+    } else if (numeroCuenta.trim().length > MAX_ACCOUNT_DIGITS) {
+      errors.numeroCuenta = `El número de cuenta no puede tener más de ${MAX_ACCOUNT_DIGITS} dígitos`;
     }
   }
   return errors;
@@ -170,11 +170,11 @@ export function ThirdPartyForm({
             <Field.Label>Número de cuenta</Field.Label>
             <Input
               inputMode="numeric"
-              maxLength={MAX_DIGITOS_CUENTA}
+              maxLength={MAX_ACCOUNT_DIGITS}
               value={numeroCuenta}
               onChange={(event) => setNumeroCuenta(event.target.value)}
             />
-            <Field.HelperText>Solo números, máximo {MAX_DIGITOS_CUENTA}.</Field.HelperText>
+            <Field.HelperText>Solo números, máximo {MAX_ACCOUNT_DIGITS}.</Field.HelperText>
             <Field.ErrorText>{errors.numeroCuenta}</Field.ErrorText>
           </Field.Root>
         </>

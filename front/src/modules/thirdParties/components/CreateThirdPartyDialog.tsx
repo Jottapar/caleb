@@ -6,7 +6,7 @@ import { useCreateThirdParty } from "../hooks/useCreateThirdParty";
 import type { ThirdParty, ThirdPartyType } from "../types";
 import { ThirdPartyForm } from "./ThirdPartyForm";
 
-const ERROR_GENERICO = "No se pudo guardar el tercero. Intenta de nuevo.";
+const GENERIC_ERROR = "No se pudo guardar el tercero. Intenta de nuevo.";
 
 type Props = {
   title: string;
@@ -33,7 +33,7 @@ export function CreateThirdPartyDialog({
 
   const errorMessage = !createThirdParty.isError
     ? null
-    : (backendMessage(createThirdParty.error) ?? ERROR_GENERICO);
+    : (backendMessage(createThirdParty.error) ?? GENERIC_ERROR);
 
   return (
     <Dialog.Root open onOpenChange={(details) => !details.open && onClose()}>
