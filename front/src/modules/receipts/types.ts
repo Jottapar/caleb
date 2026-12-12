@@ -31,6 +31,16 @@ export type ReceiptPayment = {
   fecha: string;
   monto: string;
   falta: string; // lo que quedaba por pagar justo después de este pago, calculado por el backend
+  // Historia 6b: copias en texto. medio → "Efectivo", "Bancolombia" o "Sin registrar"
+  medio: string;
+  numero_cuenta: string; // "" si no se pagó desde la cuenta del cliente
+  referencia: string; // "" si no se escribió
+};
+
+// La cuenta bancaria del cliente del recibo, para ofrecerla al abonar (historia 6b)
+export type ClientAccount = {
+  banco: string; // → "Bancolombia"
+  numero_cuenta: string;
 };
 
 export type Receipt = {
@@ -42,6 +52,7 @@ export type Receipt = {
   cliente_email: string;
   cliente_telefono: string;
   cliente_direccion: string;
+  cliente_cuenta: ClientAccount | null; // null si el cliente no tiene cuenta
   numero: string;
   fecha: string;
   condicion: string;

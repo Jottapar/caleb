@@ -6,6 +6,7 @@ from sqlmodel import Session, select
 
 from app.core.errors import BusinessError, NotFoundError
 from app.core.units import convert
+from app.modules.banks.models import Bank
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item
 from app.modules.receipts.models import (
@@ -15,6 +16,7 @@ from app.modules.receipts.models import (
     ReceiptSheetLine,
 )
 from app.modules.receipts.schemas import (
+    ClientAccountRead,
     ReceiptItemLineCreate,
     ReceiptItemLineRead,
     ReceiptPaymentRead,
@@ -38,6 +40,9 @@ ZONA_COLOMBIA = ZoneInfo("America/Bogota")
 TERCEROS_VALIDOS_EN_RECIBO = {"cliente"}
 CONDICIONES_VALIDAS = {"contado", "credito"}
 MAX_LARGO_NOTA_PAGO = 255
+# El medio de un abono que no fue por banco (historia 6b)
+EFECTIVO = "Efectivo"
+MAX_LARGO_REFERENCIA_PAGO = 100
 
 
 def _round(monto: Decimal) -> Decimal:
@@ -294,6 +299,8 @@ def create_receipt(
                 monto=receipt.total,
                 fecha=fecha,
                 nota="Pago de contado",
+                # Al vender de contado no se pide el medio todavia (historia 6b)
+                medio="Sin registrar",
             )
         )
 
@@ -328,13 +335,30 @@ def _payments_with_remaining(session: Session, receipt: Receipt) -> list[Receipt
     pagos = []
     for pago in _active_payments(session, receipt):
         falta -= pago.monto
-        pagos.append(ReceiptPaymentRead(fecha=pago.fecha, monto=pago.monto, falta=falta))
+        pagos.append(
+            ReceiptPaymentRead(
+                fecha=pago.fecha,
+                monto=pago.monto,
+                falta=falta,
+                medio=pago.medio,
+                numero_cuenta=pago.numero_cuenta,
+                referencia=pago.referencia,
+            )
+        )
     return pagos
 
 
 def get_balance(session: Session, receipt: Receipt) -> Decimal:
     """La deuda de un recibo: su total menos lo pagado."""
     return receipt.total - get_paid(session, receipt)
+
+
+def _client_account(cliente: ThirdParty) -> ClientAccountRead | None:
+    """La cuenta del cliente con el nombre de su banco, o None si no tiene (historia 6b)."""
+    cuenta = cliente.cuenta_bancaria
+    if cuenta is None:
+        return None
+    return ClientAccountRead(banco=cuenta.banco.nombre, numero_cuenta=cuenta.numero_cuenta)
 
 
 def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
@@ -383,6 +407,7 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
         cliente_email=cliente.email,
         cliente_telefono=cliente.telefono,
         cliente_direccion=cliente.direccion,
+        cliente_cuenta=_client_account(cliente),
         pagado=get_paid(session, receipt),
         saldo=saldo,
         vencido=vencido,
@@ -474,8 +499,34 @@ def _today_in_colombia() -> date:
     return datetime.now(ZONA_COLOMBIA).date()
 
 
+def _is_active_bank(session: Session, nombre: str) -> bool:
+    """¿Hay un banco activo del catalogo con ese nombre? (historia 6b)"""
+    return session.exec(select(Bank).where(Bank.nombre == nombre, Bank.activo)).first() is not None
+
+
+def _is_client_account(session: Session, receipt: Receipt, medio: str, numero_cuenta: str) -> bool:
+    """¿El banco y el numero son la cuenta actual del cliente del recibo? (historia 6b)
+
+    El numero de cuenta solo se copia de la cuenta del cliente: no se escribe a mano.
+    """
+    # `session.get` lee al cliente sin el filtro de eliminados, como en el resto del recibo
+    cuenta = session.get(ThirdParty, receipt.tercero_id).cuenta_bancaria
+    return (
+        cuenta is not None
+        and cuenta.banco.nombre == medio
+        and cuenta.numero_cuenta == numero_cuenta
+    )
+
+
 def register_payment(
-    session: Session, receipt_id: int, empresa_id: int, monto: Decimal, nota: str
+    session: Session,
+    receipt_id: int,
+    empresa_id: int,
+    monto: Decimal,
+    nota: str,
+    medio: str,
+    numero_cuenta: str,
+    referencia: str,
 ) -> ReceiptRead:
     """Registra un abono a un recibo a credito (historia 6), con la fecha de hoy en Colombia."""
     receipt = _get_receipt(session, receipt_id, empresa_id)
@@ -490,6 +541,16 @@ def register_payment(
         raise BusinessError("El abono no puede ser mayor que la deuda del recibo")
     if len(nota) > MAX_LARGO_NOTA_PAGO:
         raise BusinessError(f"La nota no puede tener mas de {MAX_LARGO_NOTA_PAGO} caracteres")
+    if not medio:
+        raise BusinessError("El medio de pago es obligatorio")
+    if medio != EFECTIVO and not _is_active_bank(session, medio):
+        raise BusinessError("Medio de pago invalido")
+    if numero_cuenta and not _is_client_account(session, receipt, medio, numero_cuenta):
+        raise BusinessError("La cuenta no es la del cliente")
+    if len(referencia) > MAX_LARGO_REFERENCIA_PAGO:
+        raise BusinessError(
+            f"La referencia no puede tener mas de {MAX_LARGO_REFERENCIA_PAGO} caracteres"
+        )
     session.add(
         AccountReceivablePayment(
             empresa_id=empresa_id,
@@ -497,6 +558,9 @@ def register_payment(
             monto=monto,
             fecha=_today_in_colombia(),
             nota=nota,
+            medio=medio,
+            numero_cuenta=numero_cuenta,
+            referencia=referencia,
         )
     )
     session.commit()

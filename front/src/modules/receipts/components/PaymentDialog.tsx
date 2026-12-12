@@ -1,11 +1,24 @@
-import { Button, Dialog, Field, HStack, Input, Stack, Text } from "@chakra-ui/react";
+import {
+  Button,
+  Dialog,
+  Field,
+  HStack,
+  Input,
+  NativeSelect,
+  Stack,
+  Text,
+} from "@chakra-ui/react";
 import { useState } from "react";
 
 import { backendMessage } from "../../../shared/lib/backendMessage";
+import { useBanks } from "../../thirdParties/hooks/useBanks";
 import { useRegisterPayment } from "../hooks/useRegisterPayment";
 import type { Receipt } from "../types";
 
 const ERROR_GENERICO = "No se pudo registrar el abono. Intenta de nuevo.";
+// El valor de la opción «cuenta del cliente» en el desplegable. Las demás opciones usan como
+// valor el propio medio: "Efectivo" o el nombre del banco.
+const CUENTA_CLIENTE = "cuenta";
 
 type Props = {
   receipt: Receipt;
@@ -19,6 +32,11 @@ export function PaymentDialog({ receipt, onClose }: Props) {
   const registerPayment = useRegisterPayment();
   const [monto, setMonto] = useState("");
   const [nota, setNota] = useState("");
+  const banks = useBanks();
+  const cuenta = receipt.cliente_cuenta;
+  // Si el cliente tiene cuenta, la ventana abre con ella elegida; si no, sin elegir (historia 6b)
+  const [medioOption, setMedioOption] = useState(cuenta ? CUENTA_CLIENTE : "");
+  const [referencia, setReferencia] = useState("");
 
   const errorMessage = registerPayment.isError
     ? (backendMessage(registerPayment.error) ?? ERROR_GENERICO)
@@ -26,7 +44,19 @@ export function PaymentDialog({ receipt, onClose }: Props) {
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    registerPayment.mutate({ receiptId: receipt.id, monto, nota }, { onSuccess: onClose });
+    // La cuenta del cliente se manda como su banco y su número; lo demás, sin número de cuenta
+    const usaCuenta = medioOption === CUENTA_CLIENTE && cuenta;
+    registerPayment.mutate(
+      {
+        receiptId: receipt.id,
+        monto,
+        nota,
+        medio: usaCuenta ? cuenta.banco : medioOption,
+        numero_cuenta: usaCuenta ? cuenta.numero_cuenta : "",
+        referencia,
+      },
+      { onSuccess: onClose },
+    );
   }
 
   return (
@@ -48,6 +78,32 @@ export function PaymentDialog({ receipt, onClose }: Props) {
                     value={monto}
                     onChange={(event) => setMonto(event.target.value)}
                   />
+                </Field.Root>
+                <Field.Root required>
+                  <Field.Label>Medio de pago</Field.Label>
+                  <NativeSelect.Root>
+                    <NativeSelect.Field
+                      value={medioOption}
+                      onChange={(event) => setMedioOption(event.target.value)}
+                    >
+                      <option value="">Elige un medio</option>
+                      {cuenta && (
+                        <option value={CUENTA_CLIENTE}>
+                          {cuenta.banco} · {cuenta.numero_cuenta}
+                        </option>
+                      )}
+                      <option value="Efectivo">Efectivo</option>
+                      {(banks.data ?? []).map((bank) => (
+                        <option key={bank.id} value={bank.nombre}>
+                          {bank.nombre}
+                        </option>
+                      ))}
+                    </NativeSelect.Field>
+                  </NativeSelect.Root>
+                </Field.Root>
+                <Field.Root>
+                  <Field.Label>Referencia</Field.Label>
+                  <Input value={referencia} onChange={(event) => setReferencia(event.target.value)} />
                 </Field.Root>
                 <Field.Root>
                   <Field.Label>Nota</Field.Label>

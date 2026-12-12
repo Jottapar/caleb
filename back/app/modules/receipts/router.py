@@ -54,7 +54,14 @@ def register_payment(
     receipt_id: int, data: PaymentCreate, session: SessionDep, empresa_id: CurrentCompanyId
 ):
     return service.register_payment(
-        session, receipt_id, empresa_id, monto=data.monto, nota=data.nota
+        session,
+        receipt_id,
+        empresa_id,
+        monto=data.monto,
+        nota=data.nota,
+        medio=data.medio,
+        numero_cuenta=data.numero_cuenta,
+        referencia=data.referencia,
     )
 
 

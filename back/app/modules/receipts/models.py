@@ -78,3 +78,9 @@ class AccountReceivablePayment(AuditMixin, table=True):
     # Valores validos (los valida el backend): activo, anulado
     estado: str = Field(max_length=20, default="activo")
     nota: str = Field(max_length=255, default="")
+    # Medio de pago (historia 6b): copia en texto, no referencia al catalogo. Valores validos (los
+    # valida el backend): "Efectivo", el nombre de un banco activo, o "Sin registrar" (pagos de
+    # antes de la 6b y pago de contado; nadie lo elige).
+    medio: str = Field(max_length=100)
+    numero_cuenta: str = Field(max_length=30, default="")  # copia de la cuenta del cliente
+    referencia: str = Field(max_length=100, default="")

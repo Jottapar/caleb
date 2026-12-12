@@ -8,6 +8,13 @@ import { AccountsReceivablePage } from "./AccountsReceivablePage";
 
 const ACCOUNTS_RECEIVABLE_URL = "/api/v1/receipts/accounts-receivable";
 const THIRD_PARTIES_URL = "/api/v1/third-parties";
+const BANKS_URL = "/api/v1/banks";
+
+// El catálogo de bancos activos, para el desplegable «Medio de pago» (historia 6b)
+const BANKS = [
+  { id: 1, nombre: "Bancolombia" },
+  { id: 2, nombre: "Nequi" },
+];
 
 const CLIENTE = {
   id: 1,
@@ -35,6 +42,7 @@ const RECIBO_CREDITO = {
   pagado: "0.00",
   saldo: "10000.00",
   vencido: false,
+  cliente_cuenta: null,
   pagos: [],
   lineas: [],
 };
@@ -196,6 +204,7 @@ it("registrar un abono envía el monto y la nota, y el resumen muestra el abono 
   let recibo = RECIBO_CREDITO;
   server.use(
     http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
     http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([recibo])),
     http.post(PAYMENTS_URL, async ({ request, params }) => {
       enviado = { id: params.id, body: await request.json() };
@@ -215,12 +224,22 @@ it("registrar un abono envía el monto y la nota, y el resumen muestra el abono 
   const ventana = await screen.findByRole("dialog", { name: "Abono al recibo R-0002" });
   await user.type(within(ventana).getByLabelText("Monto"), "2500.50");
   await user.type(within(ventana).getByLabelText("Nota"), "Pagó por Nequi");
+  await user.selectOptions(within(ventana).getByLabelText("Medio de pago"), "Efectivo");
   await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
 
   await waitFor(() =>
     expect(screen.queryByRole("dialog", { name: "Abono al recibo R-0002" })).not.toBeInTheDocument(),
   );
-  expect(enviado).toEqual({ id: "1", body: { monto: "2500.50", nota: "Pagó por Nequi" } });
+  expect(enviado).toEqual({
+    id: "1",
+    body: {
+      monto: "2500.50",
+      nota: "Pagó por Nequi",
+      medio: "Efectivo",
+      numero_cuenta: "",
+      referencia: "",
+    },
+  });
 
   await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
   const resumen = await screen.findByRole("dialog", { name: "Resumen de pago R-0002" });
@@ -233,6 +252,7 @@ it("registrar un abono envía el monto y la nota, y el resumen muestra el abono 
 it("si el backend rechaza el abono, la ventana muestra el motivo", async () => {
   server.use(
     http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
     http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([RECIBO_CREDITO])),
     http.post(PAYMENTS_URL, () =>
       HttpResponse.json(
@@ -646,4 +666,157 @@ it("un recibo no vencido que debe sigue diciendo Pendiente", async () => {
   const row = await screen.findByRole("row", { name: /R-0002/ });
   expect(row).toHaveTextContent("Pendiente");
   expect(row).not.toHaveTextContent("Vencido");
+});
+
+// Medio de pago y referencia del abono (historia 6b)
+
+const RECIBO_CON_CUENTA = {
+  ...RECIBO_CREDITO,
+  cliente_cuenta: { banco: "Bancolombia", numero_cuenta: "0123456789" },
+};
+
+// Abre la ventana del abono con un handler que guarda lo que se envía
+async function openPaymentDialog(recibo: typeof RECIBO_CREDITO | typeof RECIBO_CON_CUENTA) {
+  const enviado: { body: unknown } = { body: null };
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([recibo])),
+    http.post(PAYMENTS_URL, async ({ request }) => {
+      enviado.body = await request.json();
+      return HttpResponse.json(recibo, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Abono" }));
+  const ventana = await screen.findByRole("dialog", { name: "Abono al recibo R-0002" });
+  return { user, ventana, enviado };
+}
+
+it("con cuenta del cliente, Abono abre con ella elegida y envía medio, cuenta y referencia", async () => {
+  const { user, ventana, enviado } = await openPaymentDialog(RECIBO_CON_CUENTA);
+
+  expect(within(ventana).getByLabelText("Medio de pago")).toHaveDisplayValue(
+    "Bancolombia · 0123456789",
+  );
+  await user.type(within(ventana).getByLabelText("Monto"), "5000");
+  await user.type(within(ventana).getByLabelText("Referencia"), "TRX-88213");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  await waitFor(() =>
+    expect(enviado.body).toEqual({
+      monto: "5000",
+      nota: "",
+      medio: "Bancolombia",
+      numero_cuenta: "0123456789",
+      referencia: "TRX-88213",
+    }),
+  );
+});
+
+it("elegir Efectivo envía el medio sin cuenta", async () => {
+  // El cliente tiene cuenta, pero esta vez pagó en efectivo
+  const { user, ventana, enviado } = await openPaymentDialog(RECIBO_CON_CUENTA);
+
+  await user.selectOptions(within(ventana).getByLabelText("Medio de pago"), "Efectivo");
+  await user.type(within(ventana).getByLabelText("Monto"), "5000");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  await waitFor(() =>
+    expect(enviado.body).toEqual({
+      monto: "5000",
+      nota: "",
+      medio: "Efectivo",
+      numero_cuenta: "",
+      referencia: "",
+    }),
+  );
+});
+
+it("elegir otro banco envía su nombre sin cuenta", async () => {
+  const { user, ventana, enviado } = await openPaymentDialog(RECIBO_CON_CUENTA);
+
+  await user.selectOptions(within(ventana).getByLabelText("Medio de pago"), "Nequi");
+  await user.type(within(ventana).getByLabelText("Monto"), "5000");
+  await user.type(within(ventana).getByLabelText("Referencia"), "M-55120");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  await waitFor(() =>
+    expect(enviado.body).toEqual({
+      monto: "5000",
+      nota: "",
+      medio: "Nequi",
+      numero_cuenta: "",
+      referencia: "M-55120",
+    }),
+  );
+});
+
+it("sin cuenta del cliente, Abono abre sin medio y muestra el error del backend al registrar", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () => HttpResponse.json([RECIBO_CREDITO])),
+    http.post(PAYMENTS_URL, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "El medio de pago es obligatorio" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Abono" }));
+  const ventana = await screen.findByRole("dialog", { name: "Abono al recibo R-0002" });
+
+  expect(within(ventana).getByLabelText("Medio de pago")).toHaveDisplayValue("Elige un medio");
+  expect(within(ventana).queryByRole("option", { name: /0123456789/ })).not.toBeInTheDocument();
+  await user.type(within(ventana).getByLabelText("Monto"), "5000");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  expect(await within(ventana).findByText("El medio de pago es obligatorio")).toBeInTheDocument();
+});
+
+it("el resumen de pago muestra el medio con la cuenta y la referencia de cada abono", async () => {
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    http.get(ACCOUNTS_RECEIVABLE_URL, () =>
+      HttpResponse.json([
+        {
+          ...RECIBO_CON_CUENTA,
+          pagos: [
+            {
+              fecha: "2026-12-11",
+              monto: "5000.00",
+              falta: "5000.00",
+              medio: "Bancolombia",
+              numero_cuenta: "0123456789",
+              referencia: "TRX-88213",
+            },
+            {
+              fecha: "2026-12-12",
+              monto: "2000.00",
+              falta: "3000.00",
+              medio: "Efectivo",
+              numero_cuenta: "",
+              referencia: "",
+            },
+          ],
+        },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
+  const resumen = await screen.findByRole("dialog", { name: "Resumen de pago R-0002" });
+  const [, porBanco, enEfectivo] = within(resumen).getAllByRole("row");
+
+  expect(porBanco).toHaveTextContent("Bancolombia · 0123456789");
+  expect(porBanco).toHaveTextContent("TRX-88213");
+  expect(enEfectivo).toHaveTextContent("Efectivo");
+  expect(enEfectivo).not.toHaveTextContent("·");
 });

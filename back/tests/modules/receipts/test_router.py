@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlmodel import select
 
+from app.modules.banks.models import Bank
 from app.modules.companies.models import Company
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement
@@ -737,6 +738,7 @@ def test_accounts_receivable_returns_active_payments_oldest_first_with_remaining
                 monto=Decimal(monto),
                 fecha=fecha,
                 estado=estado,
+                medio="Efectivo",
             )
         )
     session.flush()
@@ -745,9 +747,10 @@ def test_accounts_receivable_returns_active_payments_oldest_first_with_remaining
 
     # Total $10.000: tras el abono de $3.000 faltan $7.000, y tras el de $2.000, $5.000.
     # El anulado no aparece ni cuenta.
+    sin_banco = {"medio": "Efectivo", "numero_cuenta": "", "referencia": ""}
     assert cuenta["pagos"] == [
-        {"fecha": "2026-12-01", "monto": "3000.00", "falta": "7000.00"},
-        {"fecha": "2026-12-05", "monto": "2000.00", "falta": "5000.00"},
+        {"fecha": "2026-12-01", "monto": "3000.00", "falta": "7000.00", **sin_banco},
+        {"fecha": "2026-12-05", "monto": "2000.00", "falta": "5000.00", **sin_banco},
     ]
 
 
@@ -2002,6 +2005,8 @@ def test_receipt_still_shows_client_data_after_deleting_the_client(logged_in_cli
 
 
 def _post_payment(logged_in_client, receipt_id: int, **body):
+    # El medio es obligatorio desde la historia 6b; los tests que no lo prueban pagan en efectivo
+    body.setdefault("medio", "Efectivo")
     return logged_in_client.post(
         f"{URL}/{receipt_id}/payments", json=body, headers=_csrf_headers(logged_in_client)
     )
@@ -2032,7 +2037,16 @@ def test_register_payment_saves_it_with_today_date_and_lowers_balance(
     body = response.json()
     assert body["pagado"] == "5000.00"
     assert body["saldo"] == "10000.00"
-    assert body["pagos"] == [{"fecha": "2026-12-10", "monto": "5000.00", "falta": "10000.00"}]
+    assert body["pagos"] == [
+        {
+            "fecha": "2026-12-10",
+            "monto": "5000.00",
+            "falta": "10000.00",
+            "medio": "Efectivo",
+            "numero_cuenta": "",
+            "referencia": "",
+        }
+    ]
 
 
 def test_register_payment_accepts_cents(logged_in_client, session):
@@ -2455,3 +2469,173 @@ def test_create_receipt_uses_today_in_colombia(logged_in_client, session, monkey
         "2026-12-10",
         "2026-12-10",
     )
+
+
+# ---------- Medio de pago y referencia del abono (historia 6b) ----------
+
+
+def _credit_receipt_with_account(logged_in_client, session) -> dict:
+    """Un recibo a credito de $15.000 cuyo cliente tiene cuenta Bancolombia · 0123456789."""
+    bancolombia = Bank(nombre="Bancolombia")
+    session.add(bancolombia)
+    session.add(Bank(nombre="Nequi"))
+    session.commit()
+    cliente_id = logged_in_client.post(
+        THIRD_PARTIES_URL,
+        json={
+            "tipo": "cliente",
+            "nombre": "Cliente con cuenta",
+            **THIRD_PARTY_DATA,
+            "documento": "456",  # el documento no se repite: distinto al de _create_cliente
+            "cuenta_bancaria": {
+                "banco_id": bancolombia.id,
+                "tipo_cuenta": "ahorros",
+                "numero_cuenta": "0123456789",
+            },
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()["id"]
+    item = _create_item(logged_in_client, session, cantidad_inicial="10")
+    return logged_in_client.post(
+        URL,
+        json={
+            "tercero_id": cliente_id,
+            "condicion": "credito",
+            "fecha_vencimiento": "2026-12-01",
+            "lineas": [
+                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+            ],
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()
+
+
+def test_register_payment_with_client_account_saves_medio_cuenta_and_referencia(
+    logged_in_client, session
+):
+    recibo = _credit_receipt_with_account(logged_in_client, session)
+
+    response = _post_payment(
+        logged_in_client,
+        recibo["id"],
+        monto="5000",
+        medio="Bancolombia",
+        numero_cuenta="0123456789",
+        referencia="TRX-88213",
+    )
+
+    assert response.status_code == 201
+    pago = response.json()["pagos"][0]
+    assert (pago["medio"], pago["numero_cuenta"], pago["referencia"]) == (
+        "Bancolombia",
+        "0123456789",
+        "TRX-88213",
+    )
+
+
+def test_register_payment_in_cash_without_referencia(logged_in_client, session):
+    recibo = _credit_receipt_with_account(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="5000", medio="Efectivo")
+
+    assert response.status_code == 201
+    pago = response.json()["pagos"][0]
+    assert (pago["medio"], pago["numero_cuenta"], pago["referencia"]) == ("Efectivo", "", "")
+
+
+def test_register_payment_with_another_active_bank(logged_in_client, session):
+    # La cuenta del cliente es Bancolombia, pero pagó por Nequi: no se sabe el número
+    recibo = _credit_receipt_with_account(logged_in_client, session)
+
+    response = _post_payment(
+        logged_in_client, recibo["id"], monto="5000", medio="Nequi", referencia="M-55120"
+    )
+
+    assert response.status_code == 201
+    pago = response.json()["pagos"][0]
+    assert (pago["medio"], pago["numero_cuenta"], pago["referencia"]) == ("Nequi", "", "M-55120")
+
+
+def test_register_payment_rejects_empty_medio(logged_in_client, session):
+    # El front manda "" cuando no se eligió ningún medio
+    recibo = _credit_receipt_with_account(logged_in_client, session)
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="5000", medio="")
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "El medio de pago es obligatorio"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
+@pytest.mark.parametrize("medio", ["Banco Inventado", "Banco Cerrado", "Sin registrar"])
+def test_register_payment_rejects_invalid_medio(logged_in_client, session, medio):
+    # Solo valen "Efectivo" o un banco activo; "Sin registrar" no lo elige nadie
+    recibo = _credit_receipt_with_account(logged_in_client, session)
+    session.add(Bank(nombre="Banco Cerrado", activo=False))
+    session.commit()
+
+    response = _post_payment(logged_in_client, recibo["id"], monto="5000", medio=medio)
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Medio de pago invalido"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
+@pytest.mark.parametrize(
+    ("medio", "numero_cuenta"),
+    [
+        ("Bancolombia", "9999999999"),  # el banco del cliente, pero otro número
+        ("Nequi", "0123456789"),  # el número del cliente, pero otro banco
+        ("Efectivo", "0123456789"),  # en efectivo no hay cuenta
+    ],
+)
+def test_register_payment_rejects_account_that_is_not_the_clients(
+    logged_in_client, session, medio, numero_cuenta
+):
+    # La cuenta del cliente es Bancolombia · 0123456789
+    recibo = _credit_receipt_with_account(logged_in_client, session)
+
+    response = _post_payment(
+        logged_in_client, recibo["id"], monto="5000", medio=medio, numero_cuenta=numero_cuenta
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "La cuenta no es la del cliente"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
+def test_register_payment_rejects_referencia_longer_than_100(logged_in_client, session):
+    recibo = _credit_receipt_with_account(logged_in_client, session)
+
+    response = _post_payment(
+        logged_in_client, recibo["id"], monto="5000", medio="Nequi", referencia="x" * 101
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "La referencia no puede tener mas de 100 caracteres"
+    assert _payment_rows(session, recibo["id"]) == []
+
+
+def test_cash_receipt_payment_is_sin_registrar(logged_in_client, session):
+    # Al vender de contado todavía no se pide el medio
+    cliente_id = _create_cliente(logged_in_client)
+
+    recibo = _create_receipt_for(logged_in_client, session, cliente_id)
+
+    pago = recibo["pagos"][0]
+    assert (pago["medio"], pago["numero_cuenta"], pago["referencia"]) == ("Sin registrar", "", "")
+
+
+def test_receipt_returns_client_bank_account(logged_in_client, session):
+    con_cuenta = _credit_receipt_with_account(logged_in_client, session)
+    sin_cuenta = _credit_receipt(logged_in_client, session)
+
+    cuentas = {
+        c["id"]: c["cliente_cuenta"]
+        for c in logged_in_client.get(f"{URL}/accounts-receivable").json()
+    }
+
+    assert cuentas == {
+        con_cuenta["id"]: {"banco": "Bancolombia", "numero_cuenta": "0123456789"},
+        sin_cuenta["id"]: None,
+    }

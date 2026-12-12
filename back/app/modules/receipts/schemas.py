@@ -39,6 +39,10 @@ class PaymentCreate(SQLModel):
 
     monto: Decimal
     nota: str = ""
+    # Obligatorio (historia 6b): "Efectivo" o el nombre de un banco activo. Lo valida el servicio.
+    medio: str
+    numero_cuenta: str = ""
+    referencia: str = ""
 
 
 class ReceiptItemLineRead(SQLModel):
@@ -73,6 +77,16 @@ class ReceiptPaymentRead(SQLModel):
     fecha: date
     monto: Decimal
     falta: Decimal  # lo que quedaba por pagar justo despues de este pago, calculado
+    medio: str
+    numero_cuenta: str
+    referencia: str
+
+
+class ClientAccountRead(SQLModel):
+    """La cuenta bancaria del cliente del recibo, para ofrecerla al abonar (historia 6b)."""
+
+    banco: str  # el nombre del banco → "Bancolombia"
+    numero_cuenta: str
 
 
 class ReceiptRead(SQLModel):
@@ -84,6 +98,7 @@ class ReceiptRead(SQLModel):
     cliente_email: str
     cliente_telefono: str
     cliente_direccion: str
+    cliente_cuenta: ClientAccountRead | None  # None si el cliente no tiene cuenta
     numero: str
     fecha: date
     condicion: str
