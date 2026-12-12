@@ -21,7 +21,8 @@ export function PrintReceiptDialog({ receipt, company, onClose }: Props) {
   return (
     <>
       <ReceiptPrintSheet receipt={receipt} company={company} />
-      <Dialog.Root open>
+      {/* Esc y el clic afuera cierran como «No imprimir», igual que las demás ventanas */}
+      <Dialog.Root open onOpenChange={(details) => !details.open && onClose()}>
         <Dialog.Backdrop />
         <Dialog.Positioner>
           <Dialog.Content>

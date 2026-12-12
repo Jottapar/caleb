@@ -1996,6 +1996,16 @@ it("«Imprimir» abre la ventana de impresión del navegador y cierra la pregunt
   imprimir.mockRestore();
 });
 
+it("Esc cierra la pregunta de imprimir, como «No imprimir»", async () => {
+  const user = userEvent.setup();
+
+  await createReceipt(user);
+  await screen.findByRole("dialog", { name: "¿Imprimir el recibo R-0001?" });
+  await user.keyboard("{Escape}");
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
 // La hoja no se ve en pantalla y la pregunta deja oculto lo de afuera: se busca con hidden
 async function findPrintSheet() {
   await screen.findByRole("dialog", { name: "¿Imprimir el recibo R-0001?" });
