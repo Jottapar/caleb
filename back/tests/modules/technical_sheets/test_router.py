@@ -791,6 +791,22 @@ def test_sheet_cost_converts_each_supply_quantity_to_its_unit(logged_in_client, 
     assert response.json()["costo"] == "1000.00"
 
 
+def test_sheet_returns_its_cost_with_four_decimals_as_the_receipt_copies_it(
+    logged_in_client, session
+):
+    # 1 g de una harina de $7 el kg cuesta $0,007: el recibo copia 0.0070, no el 0.01 redondeado
+    harina = _insumo(session, "Harina", 7, unidad="kg")
+
+    response = _post(
+        logged_in_client,
+        session,
+        nombre="Pan",
+        insumos=[{"item_id": harina.id, "cantidad": "1", "unidad": "g"}],
+    )
+
+    assert (response.json()["costo"], response.json()["costo_unidad"]) == ("0.01", "0.0070")
+
+
 def test_sheet_returns_the_supply_unit_on_each_line(logged_in_client, session):
     harina = _insumo(session, "Harina", 4000, unidad="kg")
 

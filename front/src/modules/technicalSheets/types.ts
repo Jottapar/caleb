@@ -11,6 +11,7 @@ export type TechnicalSheet = {
   // La ruta de la imagen ('' si no tiene). Cambia con cada imagen nueva: es la version de la miniatura.
   imagen_ruta: string;
   costo: string; // calculado por el backend con los costos actuales, no se guarda
+  costo_unidad: string; // el mismo costo con 4 decimales, como lo copia el recibo al vender
   insumos: SheetItemLine[];
   servicios: SheetServiceLine[];
   fichas: SheetChildLine[]; // las fichas que lleva dentro (un solo nivel)

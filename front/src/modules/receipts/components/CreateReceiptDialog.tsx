@@ -191,8 +191,8 @@ export function CreateReceiptDialog({
       linea.kind === "sheet"
         ? sheets.find((s) => s.id === linea.id)
         : undefined;
-    // Un producto trae el costo de una unidad; una ficha, su costo calculado
-    const costoUnitario = item?.costo_unidad ?? sheet?.costo ?? "0";
+    // El costo de una unidad con 4 decimales, el mismo que copia el backend al crear el recibo
+    const costoUnitario = item?.costo_unidad ?? sheet?.costo_unidad ?? "0";
     const impuestoId = item?.impuesto_id ?? sheet?.impuesto_id;
     const porcentaje = Number(
       taxes.find((tax) => tax.id === impuestoId)?.porcentaje ?? 0,

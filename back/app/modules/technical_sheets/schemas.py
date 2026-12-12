@@ -83,6 +83,8 @@ class TechnicalSheetRead(SQLModel):
     # version en la URL de la miniatura.
     imagen_ruta: str
     costo: Decimal  # calculado: suma de (costo x cantidad) de insumos, servicios y fichas hijas
+    # El mismo costo con 4 decimales, como lo copia el recibo al vender (para el carrito)
+    costo_unidad: Decimal
     insumos: list[SheetItemLineRead]
     servicios: list[SheetServiceLineRead]
     fichas: list[SheetChildLineRead]

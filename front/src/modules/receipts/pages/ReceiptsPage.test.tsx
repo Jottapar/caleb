@@ -51,6 +51,7 @@ const FICHA = {
   impuesto_id: 1,
   activo: true,
   costo: "9000.00",
+  costo_unidad: "9000.0000", // el costo con 4 decimales, como lo copia el recibo
   se_vende: true,
   insumos: [],
   servicios: [],
@@ -1836,6 +1837,23 @@ it("con precio 0 el margen de la línea queda vacío", async () => {
   expect(within(dialog).getByText("Margen total:")).toBeInTheDocument();
   // El costo sí se ve: regalarlo también cuesta
   expect(within(dialog).getByLabelText("Costo total de Pan")).toHaveTextContent("2000.00");
+});
+
+it("el carrito usa el costo de la ficha con 4 decimales, como lo copia el recibo", async () => {
+  // Cuesta $10,0049: redondeado a $10,00 parecería que venderla en $10 no es pérdida
+  const ficha = { ...FICHA, costo: "10.00", costo_unidad: "10.0049" };
+  mockBase([http.get(SHEETS_URL, () => HttpResponse.json([ficha]))]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Corte completo (ficha F-0001)" });
+  await user.type(within(dialog).getByLabelText("Código"), "F-0001{Enter}");
+  await changePrice(user, dialog, "Corte completo", "10");
+
+  const fila = within(dialog).getByRole("cell", { name: "Corte completo" }).closest("tr") as HTMLElement;
+  expect(within(fila).getByText("Vendes a pérdida")).toBeInTheDocument();
 });
 
 it("una línea con el precio por debajo del costo dice «Vendes a pérdida» y el recibo se puede crear igual", async () => {

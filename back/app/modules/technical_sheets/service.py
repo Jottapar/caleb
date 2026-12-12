@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import union_all
 from sqlalchemy.orm.attributes import flag_modified
@@ -326,6 +326,7 @@ def _to_read(session: Session, sheet: TechnicalSheet) -> TechnicalSheetRead:
     return TechnicalSheetRead(
         **sheet.model_dump(),
         costo=costo.quantize(Decimal("0.01")),
+        costo_unidad=costo.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
         insumos=insumos,
         servicios=servicios,
         fichas=fichas,
