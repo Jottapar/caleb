@@ -323,17 +323,23 @@ def _active_payments(session: Session, receipt: Receipt) -> list[AccountReceivab
     ).all()
 
 
+def _sum_payments(pagos: list[AccountReceivablePayment]) -> Decimal:
+    # Empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00" como cualquier monto
+    return sum((pago.monto for pago in pagos), Decimal("0.00"))
+
+
 def get_paid(session: Session, receipt: Receipt) -> Decimal:
     """Lo pagado de un recibo: la suma de sus pagos activos."""
-    # Empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00" como cualquier monto
-    return sum((pago.monto for pago in _active_payments(session, receipt)), Decimal("0.00"))
+    return _sum_payments(_active_payments(session, receipt))
 
 
-def _payments_with_remaining(session: Session, receipt: Receipt) -> list[ReceiptPaymentRead]:
+def _payments_with_remaining(
+    receipt: Receipt, activos: list[AccountReceivablePayment]
+) -> list[ReceiptPaymentRead]:
     """Cada pago activo con lo que faltaba por pagar justo despues de el (historia 5c)."""
     falta = receipt.total
     pagos = []
-    for pago in _active_payments(session, receipt):
+    for pago in activos:
         falta -= pago.monto
         pagos.append(
             ReceiptPaymentRead(
@@ -391,7 +397,10 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
     )
     # `session.get` lee al cliente sin el filtro de eliminados: un recibo viejo conserva sus datos.
     cliente = session.get(ThirdParty, receipt.tercero_id)
-    saldo = get_balance(session, receipt)
+    # Los pagos activos se leen una sola vez: de ellos salen lo pagado, la deuda y el resumen
+    activos = _active_payments(session, receipt)
+    pagado = _sum_payments(activos)
+    saldo = receipt.total - pagado
     # Vencido (historia 5g): emitido, todavia debe y su vencimiento es anterior a hoy en Colombia.
     # El que vence hoy no esta vencido. Uno anulado nunca: al anularlo sus pagos se anulan y
     # vuelve a "deber" su total. Uno de contado tampoco: nace pagado. Se calcula, no se guarda.
@@ -408,10 +417,10 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
         cliente_telefono=cliente.telefono,
         cliente_direccion=cliente.direccion,
         cliente_cuenta=_client_account(cliente),
-        pagado=get_paid(session, receipt),
+        pagado=pagado,
         saldo=saldo,
         vencido=vencido,
-        pagos=_payments_with_remaining(session, receipt),
+        pagos=_payments_with_remaining(receipt, activos),
         costo_total=costo_total,
         margen=_margin(receipt.subtotal, costo_total),
         lineas=lineas_read,
