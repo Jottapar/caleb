@@ -1,17 +1,29 @@
-import { Button, Heading, HStack, Stack, Text } from "@chakra-ui/react";
+import {
+  Button,
+  Center,
+  Heading,
+  HStack,
+  Spinner,
+  Stack,
+  Text,
+} from "@chakra-ui/react";
 import { useState } from "react";
 
+import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useItems } from "../../items/hooks/useItems";
 import { useThirdParties } from "../../thirdParties";
 import { CreatePurchaseInvoiceDialog } from "../components/CreatePurchaseInvoiceDialog";
+import { PurchaseInvoiceTable } from "../components/PurchaseInvoiceTable";
 import { useCreatePurchaseInvoice } from "../hooks/useCreatePurchaseInvoice";
+import { usePurchaseInvoices } from "../hooks/usePurchaseInvoices";
 import type { PurchaseInvoiceCreate } from "../types";
 
 const GENERIC_CREATE_ERROR =
   "No se pudo registrar la compra. Intenta de nuevo.";
 
 export function PurchaseInvoicesPage() {
+  const purchaseInvoices = usePurchaseInvoices();
   const thirdParties = useThirdParties();
   const items = useItems();
   const createPurchaseInvoice = useCreatePurchaseInvoice();
@@ -19,6 +31,22 @@ export function PurchaseInvoicesPage() {
   // El número de la última compra registrada, para avisar que quedó guardada ("" = sin aviso).
   // Mientras no exista la lista de compras (historia 8b), este aviso es lo único que la confirma.
   const [registrada, setRegistrada] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const compras = purchaseInvoices.data ?? [];
+  const totalPages = Math.max(1, Math.ceil(compras.length / pageSize));
+  // Si la página quedó fuera de rango (por ejemplo, al ampliar a 50), se muestra la última
+  const currentPage = Math.min(page, totalPages);
+  const pageCompras = compras.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
+
+  function handlePageSizeChange(newPageSize: number) {
+    setPageSize(newPageSize);
+    setPage(1);
+  }
 
   const suppliers = (thirdParties.data ?? []).filter(
     (tercero) => tercero.tipo === "proveedor" && tercero.activo,
@@ -53,7 +81,32 @@ export function PurchaseInvoicesPage() {
       {registrada && (
         <Text color="green.600">Compra {registrada} registrada</Text>
       )}
-      <Text color="fg.muted">La lista de compras llega pronto.</Text>
+      {purchaseInvoices.isPending && (
+        <Center py="8">
+          <Spinner />
+        </Center>
+      )}
+      {purchaseInvoices.isError && (
+        <Text color="fg.error">
+          No pudimos cargar tus compras. Intenta de nuevo.
+        </Text>
+      )}
+      {purchaseInvoices.data && compras.length === 0 && (
+        <Text color="fg.muted">No tienes compras registradas</Text>
+      )}
+      {compras.length > 0 && (
+        <>
+          <PurchaseInvoiceTable purchaseInvoices={pageCompras} />
+          <TablePagination
+            itemsPerPageLabel="Compras por página"
+            count={compras.length}
+            page={currentPage}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={handlePageSizeChange}
+          />
+        </>
+      )}
       {creating && (
         <CreatePurchaseInvoiceDialog
           suppliers={suppliers}

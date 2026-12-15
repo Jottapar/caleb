@@ -26,6 +26,7 @@ export function useCreatePurchaseInvoice() {
         })
         .then((response) => response.data),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["purchase-invoices"] });
       // la compra sube las existencias: las de /items quedan obsoletas
       queryClient.invalidateQueries({ queryKey: ["items"] });
     },

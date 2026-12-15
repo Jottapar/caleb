@@ -1,0 +1,37 @@
+import { Table } from "@chakra-ui/react";
+
+import { formatCop } from "../../../shared/lib/formatters";
+import type { PurchaseInvoice } from "../types";
+
+type Props = {
+  purchaseInvoices: PurchaseInvoice[];
+};
+
+export function PurchaseInvoiceTable({ purchaseInvoices }: Props) {
+  return (
+    <Table.Root>
+      <Table.Header>
+        <Table.Row>
+          <Table.ColumnHeader>Número de factura</Table.ColumnHeader>
+          <Table.ColumnHeader>Fecha</Table.ColumnHeader>
+          <Table.ColumnHeader>Proveedor</Table.ColumnHeader>
+          <Table.ColumnHeader>Condición</Table.ColumnHeader>
+          <Table.ColumnHeader>Total</Table.ColumnHeader>
+        </Table.Row>
+      </Table.Header>
+      <Table.Body>
+        {purchaseInvoices.map((compra) => (
+          <Table.Row key={compra.id}>
+            <Table.Cell>{compra.numero_documento}</Table.Cell>
+            <Table.Cell>{compra.fecha}</Table.Cell>
+            <Table.Cell>{compra.proveedor_nombre}</Table.Cell>
+            <Table.Cell>
+              {compra.condicion === "credito" ? "Crédito" : "Contado"}
+            </Table.Cell>
+            <Table.Cell>{formatCop(compra.total)}</Table.Cell>
+          </Table.Row>
+        ))}
+      </Table.Body>
+    </Table.Root>
+  );
+}

@@ -2,6 +2,7 @@
 export type PurchaseInvoice = {
   id: number;
   tercero_id: number;
+  proveedor_nombre: string; // el nombre actual del proveedor, también si está eliminado
   numero_documento: string; // "FAC-100", o el consecutivo "FCC0001" si no se escribió
   fecha: string; // "2026-12-14": la pone el backend (hoy en Colombia)
   condicion: string; // contado, credito

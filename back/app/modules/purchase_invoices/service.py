@@ -223,8 +223,20 @@ def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRe
         .where(PurchaseInvoiceItem.factura_compra_id == invoice.id)
         .order_by(PurchaseInvoiceItem.id)
     ).all()
+    # `session.get` lee al proveedor sin el filtro de eliminados: una compra vieja conserva su nombre
+    proveedor = session.get(ThirdParty, invoice.tercero_id)
     return PurchaseInvoiceRead(
         **invoice.model_dump(),
+        proveedor_nombre=proveedor.nombre,
         lineas=[PurchaseInvoiceItemRead(**linea.model_dump()) for linea in lineas],
     )
 
+
+def list_purchase_invoices(session: Session, empresa_id: int) -> list[PurchaseInvoiceRead]:
+    # La mas reciente primero; con la misma fecha, la ultima registrada (historia 8b)
+    invoices = session.exec(
+        select(PurchaseInvoice)
+        .where(PurchaseInvoice.empresa_id == empresa_id)
+        .order_by(PurchaseInvoice.fecha.desc(), PurchaseInvoice.id.desc())
+    ).all()
+    return [_with_lines(session, invoice) for invoice in invoices]

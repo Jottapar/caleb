@@ -19,3 +19,7 @@ def create_purchase_invoice(
 ):
     return service.create_purchase_invoice(session, empresa_id, data)
 
+
+@router.get("", response_model=list[PurchaseInvoiceRead])
+def list_purchase_invoices(session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.list_purchase_invoices(session, empresa_id)

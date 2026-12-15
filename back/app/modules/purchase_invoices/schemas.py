@@ -37,6 +37,7 @@ class PurchaseInvoiceItemRead(SQLModel):
 class PurchaseInvoiceRead(SQLModel):
     id: int
     tercero_id: int
+    proveedor_nombre: str  # el nombre actual del proveedor, tambien si esta eliminado
     numero_documento: str
     fecha: date
     condicion: str

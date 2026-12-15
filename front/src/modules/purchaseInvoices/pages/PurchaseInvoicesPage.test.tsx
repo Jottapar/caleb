@@ -52,6 +52,7 @@ const COMPRA = {
   impuestos_total: "28500.00",
   total: "178500.00",
   notas: "",
+  proveedor_nombre: "Distribuidora Uno",
   lineas: [],
 };
 
@@ -60,6 +61,8 @@ function mockBase() {
     http.get(THIRD_PARTIES_URL, () => HttpResponse.json([PROVEEDOR])),
     http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
+    // La página pide la lista de compras (historia 8b); por defecto no hay ninguna
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([])),
   );
 }
 
@@ -385,4 +388,124 @@ it("muestra el error del backend si el servidor rechaza la compra", async () => 
       "Ya registraste la factura FAC-100 de este proveedor",
     ),
   ).toBeInTheDocument();
+});
+
+// ---------- Listar las compras (historia 8b) ----------
+
+it("muestra la lista con número de factura, fecha, proveedor, condición y total", async () => {
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () =>
+      HttpResponse.json([
+        {
+          ...COMPRA,
+          id: 2,
+          numero_documento: "FAC-200",
+          condicion: "credito",
+          total: "50000.00",
+        },
+        COMPRA,
+      ]),
+    ),
+  );
+
+  renderPage();
+
+  const filas = await screen.findAllByRole("row");
+  // La primera fila es el encabezado; las compras llegan ya ordenadas desde el backend
+  expect(
+    within(filas[1])
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent),
+  ).toEqual([
+    "FAC-200",
+    "2026-12-14",
+    "Distribuidora Uno",
+    "Crédito",
+    "50.000 COP",
+  ]);
+  expect(
+    within(filas[2])
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent),
+  ).toEqual([
+    "FAC-100",
+    "2026-12-14",
+    "Distribuidora Uno",
+    "Contado",
+    "178.500 COP",
+  ]);
+});
+
+it("pagina de a 10 y deja ampliar a 50", async () => {
+  mockBase();
+  const doce = Array.from({ length: 12 }, (_, index) => ({
+    ...COMPRA,
+    id: index + 1,
+    numero_documento: `FAC-${index + 1}`,
+  }));
+  server.use(http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json(doce)));
+  const user = userEvent.setup();
+
+  renderPage();
+
+  // 10 compras más la fila del encabezado
+  expect(await screen.findAllByRole("row")).toHaveLength(11);
+  await user.selectOptions(screen.getByLabelText("Compras por página"), "50");
+  expect(screen.getAllByRole("row")).toHaveLength(13);
+});
+
+it("dice «No tienes compras registradas» cuando no hay compras", async () => {
+  mockBase();
+
+  renderPage();
+
+  expect(
+    await screen.findByText("No tienes compras registradas"),
+  ).toBeInTheDocument();
+});
+
+it("al registrar una compra, aparece en la lista sin recargar la página", async () => {
+  let compras: unknown[] = [];
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json(compras)),
+    http.post(PURCHASE_INVOICES_URL, () => {
+      compras = [COMPRA];
+      return HttpResponse.json(COMPRA, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  expect(screen.getByText("No tienes compras registradas")).toBeInTheDocument();
+  await fillMinimalPurchase(dialog, user);
+  await user.click(
+    within(dialog).getByRole("button", { name: "Registrar compra" }),
+  );
+
+  expect(
+    await screen.findByRole("cell", { name: "FAC-100" }),
+  ).toBeInTheDocument();
+});
+
+it("si la lista no carga, lo dice en vez de mostrarse vacía", async () => {
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () =>
+      HttpResponse.json(
+        { error: "internal_error", message: "Error interno del servidor" },
+        { status: 500 },
+      ),
+    ),
+  );
+
+  renderPage();
+
+  expect(
+    await screen.findByText("No pudimos cargar tus compras. Intenta de nuevo."),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText("No tienes compras registradas"),
+  ).not.toBeInTheDocument();
 });

@@ -5,10 +5,13 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlmodel import select
 
+from app.core import dates
 from app.modules.companies.models import Company
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement
+from app.modules.purchase_invoices import service as purchase_invoices_service
 from app.modules.purchase_invoices.models import AccountPayablePayment, PurchaseInvoice
+from app.modules.purchase_invoices.schemas import PurchaseInvoiceCreate, PurchaseInvoiceItemCreate
 from app.modules.taxes.models import Tax
 from app.modules.third_parties import service as third_parties_service
 from app.modules.third_parties.schemas import ThirdPartyCreate
@@ -620,3 +623,127 @@ def test_rejects_texts_longer_than_their_column(logged_in_client, session, campo
 
     _assert_rejected(session, response, 422, message)
 
+
+# ---------- Listar las compras (historia 8b) ----------
+
+
+def test_list_purchase_invoices_returns_number_date_supplier_condition_and_total(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client, nombre="Distribuidora Uno")
+    pan = _create_item(logged_in_client, session)
+    logged_in_client.post(
+        URL,
+        json=_purchase(
+            proveedor_id,
+            [_line(pan, cantidad="2", costo_unitario="1000")],
+            numero_documento="FAC-7",
+            impuestos_total="380",
+        ),
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    response = logged_in_client.get(URL)
+
+    assert response.status_code == 200
+    [compra] = response.json()
+    assert compra["numero_documento"] == "FAC-7"
+    assert compra["fecha"] == _today_in_colombia().isoformat()
+    assert compra["proveedor_nombre"] == "Distribuidora Uno"
+    assert compra["condicion"] == "contado"
+    assert Decimal(compra["total"]) == Decimal("2380.00")
+
+
+def _clock_at(dia: str):
+    """Un reloj quieto al mediodia de ese dia en Bogota, para registrar compras en dias distintos."""
+
+    class _Reloj(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(f"{dia}T12:00:00-05:00").astimezone(tz)
+
+    return _Reloj
+
+
+def test_list_purchase_invoices_newest_first(logged_in_client, session, monkeypatch):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    for dia, numero in [("2026-12-01", "FAC-A"), ("2026-12-05", "FAC-B"), ("2026-12-05", "FAC-C")]:
+        monkeypatch.setattr(dates, "datetime", _clock_at(dia))
+        logged_in_client.post(
+            URL,
+            json=_purchase(proveedor_id, [_line(pan)], numero_documento=numero),
+            headers=_csrf_headers(logged_in_client),
+        )
+
+    response = logged_in_client.get(URL)
+
+    # La del 5 registrada de ultima, la otra del 5 y despues la del 1
+    assert [compra["numero_documento"] for compra in response.json()] == ["FAC-C", "FAC-B", "FAC-A"]
+
+
+def test_list_purchase_invoices_returns_only_current_company(logged_in_client, session):
+    otra_empresa = _other_company(session)
+    otro_impuesto = Tax(empresa_id=otra_empresa.id, nombre="Sin impuesto", porcentaje=0)
+    session.add(otro_impuesto)
+    session.flush()
+    ajeno_proveedor = third_parties_service.create_third_party(
+        session,
+        otra_empresa.id,
+        ThirdPartyCreate(tipo="proveedor", nombre="Proveedor Ajeno", **THIRD_PARTY_DATA),
+    )
+    ajeno_item = items_service.create_item(
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=otro_impuesto.id,
+        contenido=Decimal(1),
+    )
+    purchase_invoices_service.create_purchase_invoice(
+        session,
+        otra_empresa.id,
+        PurchaseInvoiceCreate(
+            tercero_id=ajeno_proveedor.id,
+            numero_documento="AJENA-1",
+            condicion="contado",
+            impuestos_total=Decimal(0),
+            lineas=[
+                PurchaseInvoiceItemCreate(
+                    item_id=ajeno_item.id, cantidad=Decimal(1), unidad="und", costo_unitario=Decimal(1000)
+                )
+            ],
+        ),
+    )
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    logged_in_client.post(
+        URL,
+        json=_purchase(proveedor_id, [_line(pan)], numero_documento="PROPIA-1"),
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    response = logged_in_client.get(URL)
+
+    assert [compra["numero_documento"] for compra in response.json()] == ["PROPIA-1"]
+
+
+def test_list_purchase_invoices_keeps_deleted_supplier_name(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client, nombre="Proveedor Viejo")
+    pan = _create_item(logged_in_client, session)
+    logged_in_client.post(
+        URL, json=_purchase(proveedor_id, [_line(pan)]), headers=_csrf_headers(logged_in_client)
+    )
+    eliminado = logged_in_client.delete(
+        f"{THIRD_PARTIES_URL}/{proveedor_id}", headers=_csrf_headers(logged_in_client)
+    )
+    assert eliminado.status_code == 204
+
+    response = logged_in_client.get(URL)
+
+    assert [compra["proveedor_nombre"] for compra in response.json()] == ["Proveedor Viejo"]
+
+
+def test_list_purchase_invoices_requires_authentication(client):
+    response = client.get(URL)
+
+    assert response.status_code == 401
