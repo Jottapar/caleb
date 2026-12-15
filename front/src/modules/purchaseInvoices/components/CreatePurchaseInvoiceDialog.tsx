@@ -22,13 +22,9 @@ import type { PurchaseInvoiceCartLine, PurchaseInvoiceCreate } from "../types";
 // La línea en presentaciones: «12 × Shampoo 250 ml» (decisión del 2026-12-12)
 const PRESENTATION = "presentacion";
 
+// Une una lista como en español, con el formateador del navegador:
 // ["2 ml", "12 presentaciones", "1 kg"] → "2 ml, 12 presentaciones y 1 kg"
-function joinWithY(partes: string[]) {
-  if (partes.length === 1) {
-    return partes[0];
-  }
-  return `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
-}
+const listFormat = new Intl.ListFormat("es", { type: "conjunction" });
 
 // Solo para mostrar mientras se arma la compra: el total que vale lo calcula el backend.
 // Redondea a centavos, como el backend redondea cada línea.
@@ -377,7 +373,7 @@ export function CreatePurchaseInvoiceDialog({
                   <HStack>
                     <Text>
                       {repetido.nombre} ya está en el carrito con{" "}
-                      {joinWithY(
+                      {listFormat.format(
                         lineas
                           .filter((linea) => linea.itemId === repetido.id)
                           .map((linea) =>
