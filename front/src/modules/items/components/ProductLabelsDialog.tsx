@@ -10,6 +10,9 @@ export type LabelData = {
   nombre: string;
   codigo: string;
   precio: string;
+  // El código de barras del fabricante (historia 3x). Solo productos e insumos que lo tienen;
+  // sin él, la etiqueta lleva un solo código de barras.
+  codigoFabricante?: string;
 };
 
 // Medidas de la hoja de stickers comun de 30 por carta: 3 columnas x 10 filas de 66,7 x 25,4 mm.
@@ -37,9 +40,37 @@ const LABELS_CSS = `
 type LabelProps = {
   label: LabelData;
   codigoDeBarras: string;
+  codigoFabricanteDeBarras: string | null;
 };
 
-function ProductLabel({ label, codigoDeBarras }: LabelProps) {
+function ProductLabel({ label, codigoDeBarras, codigoFabricanteDeBarras }: LabelProps) {
+  // Con código del fabricante van los dos lado a lado, cada uno con su código escrito debajo:
+  // el de Caleb a la izquierda (historia 3x). Las barras conservan su altura; al lector le
+  // importa más la altura que el ancho.
+  if (label.codigoFabricante && codigoFabricanteDeBarras) {
+    return (
+      <Box as="li" borderWidth="1px" borderRadius="sm" padding="2">
+        <Text fontSize="sm" fontWeight="medium" truncate>
+          {label.nombre}
+        </Text>
+        <HStack gap="1" align="start">
+          {[
+            { codigo: label.codigo, src: codigoDeBarras },
+            { codigo: label.codigoFabricante, src: codigoFabricanteDeBarras },
+          ].map(({ codigo, src }) => (
+            <Stack key={codigo} gap="0" flex="1" minW="0" align="center">
+              <Image src={src} alt={`Código de barras ${codigo}`} width="full" height="8" fit="contain" />
+              <Text fontSize="2xs">{codigo}</Text>
+            </Stack>
+          ))}
+        </HStack>
+        <Text fontSize="xs" textAlign="right">
+          {label.precio}
+        </Text>
+      </Box>
+    );
+  }
+
   return (
     <Box as="li" borderWidth="1px" borderRadius="sm" padding="2">
       <Text fontSize="sm" fontWeight="medium" truncate>
@@ -70,9 +101,18 @@ export function ProductLabelsDialog({ label, onClose }: Props) {
   const cantidad = Number(copias) || 0;
   // Se genera una vez y se repite en cada etiqueta: todas llevan el mismo codigo
   const codigoDeBarras = code128ImageSrc(label.codigo);
+  // El del fabricante es solo números: siempre cabe en un código de barras
+  const codigoFabricanteDeBarras = label.codigoFabricante
+    ? code128ImageSrc(label.codigoFabricante)
+    : null;
   const etiquetas = codigoDeBarras
     ? Array.from({ length: cantidad }, (_, indice) => (
-        <ProductLabel key={indice} label={label} codigoDeBarras={codigoDeBarras} />
+        <ProductLabel
+          key={indice}
+          label={label}
+          codigoDeBarras={codigoDeBarras}
+          codigoFabricanteDeBarras={codigoFabricanteDeBarras}
+        />
       ))
     : [];
 

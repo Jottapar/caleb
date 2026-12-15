@@ -399,3 +399,20 @@ it("si guardar o eliminar falla sin mensaje del servidor, el error genérico hab
     await within(dialog).findByText("No se pudo eliminar el insumo. Intenta de nuevo."),
   ).toBeInTheDocument();
 });
+
+it("un insumo con código del fabricante también lleva los dos códigos en su etiqueta (historia 3x)", async () => {
+  mockItems([{ ...HARINA, codigo_fabricante: "7702004003508" }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const fila = (await screen.findByText("Harina")).closest("tr") as HTMLElement;
+  await user.click(within(fila).getByRole("button", { name: "Etiquetas" }));
+  const dialog = await screen.findByRole("dialog", { name: "Etiquetas de Harina" });
+  const etiqueta = within(dialog).getByRole("listitem");
+
+  expect(within(etiqueta).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual([
+    "Código de barras P-2",
+    "Código de barras 7702004003508",
+  ]);
+  expect(within(etiqueta).getByText("7702004003508")).toBeInTheDocument();
+});

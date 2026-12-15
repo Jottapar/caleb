@@ -165,6 +165,7 @@ export function ItemTable({
                       nombre: row.item.nombre,
                       codigo: row.item.codigo,
                       precio: `${formatCop(row.item.precio_venta)} / ${unitSymbol(row.item.unidad)}`,
+                      codigoFabricante: row.item.codigo_fabricante,
                     })
                   }
                 >
