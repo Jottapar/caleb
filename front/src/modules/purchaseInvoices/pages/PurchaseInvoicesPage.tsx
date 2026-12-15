@@ -16,6 +16,11 @@ import { useItems } from "../../items/hooks/useItems";
 import { useThirdParties } from "../../thirdParties";
 import { CreatePurchaseInvoiceDialog } from "../components/CreatePurchaseInvoiceDialog";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
+import {
+  type ConditionFilter,
+  PurchaseInvoiceFilters,
+  type StatusFilter,
+} from "../components/PurchaseInvoiceFilters";
 import { PurchaseInvoiceTable } from "../components/PurchaseInvoiceTable";
 import { useCancelPurchaseInvoice } from "../hooks/useCancelPurchaseInvoice";
 import { useCreatePurchaseInvoice } from "../hooks/useCreatePurchaseInvoice";
@@ -25,6 +30,32 @@ import type { PurchaseInvoice, PurchaseInvoiceCreate } from "../types";
 const GENERIC_CREATE_ERROR =
   "No se pudo registrar la compra. Intenta de nuevo.";
 const GENERIC_CANCEL_ERROR = "No se pudo cancelar la compra. Intenta de nuevo.";
+
+type PurchaseInvoiceFilterValues = {
+  terceroId: string; // "" = todos los proveedores
+  desde: string; // "" = sin límite
+  hasta: string;
+  condicion: ConditionFilter;
+  estado: StatusFilter;
+};
+
+// Filtra por proveedor, condición, estado y fecha (desde y hasta, ambas inclusivas).
+// Las fechas son texto "AAAA-MM-DD", así que comparar el texto es comparar las fechas.
+// No reordena: las compras ya llegan del backend con la más reciente primero.
+function filterPurchaseInvoices(
+  compras: PurchaseInvoice[],
+  filters: PurchaseInvoiceFilterValues,
+) {
+  const { terceroId, desde, hasta, condicion, estado } = filters;
+  return compras.filter(
+    (compra) =>
+      (!terceroId || compra.tercero_id === Number(terceroId)) &&
+      (condicion === "todas" || compra.condicion === condicion) &&
+      (estado === "todas" || compra.estado === estado) &&
+      (!desde || compra.fecha >= desde) &&
+      (!hasta || compra.fecha <= hasta),
+  );
+}
 
 export function PurchaseInvoicesPage() {
   const purchaseInvoices = usePurchaseInvoices();
@@ -42,8 +73,22 @@ export function PurchaseInvoicesPage() {
   const [canceling, setCanceling] = useState<PurchaseInvoice | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [proveedorFilter, setProveedorFilter] = useState("");
+  const [desdeFilter, setDesdeFilter] = useState("");
+  const [hastaFilter, setHastaFilter] = useState("");
+  const [condicionFilter, setCondicionFilter] =
+    useState<ConditionFilter>("todas");
+  const [estadoFilter, setEstadoFilter] = useState<StatusFilter>("todas");
 
-  const compras = purchaseInvoices.data ?? [];
+  const todasLasCompras = purchaseInvoices.data ?? [];
+  // Primero se filtra y después se pagina: la página se corta del resultado filtrado.
+  const compras = filterPurchaseInvoices(todasLasCompras, {
+    terceroId: proveedorFilter,
+    desde: desdeFilter,
+    hasta: hastaFilter,
+    condicion: condicionFilter,
+    estado: estadoFilter,
+  });
   const totalPages = Math.max(1, Math.ceil(compras.length / pageSize));
   // Si la página quedó fuera de rango (por ejemplo, al ampliar a 50), se muestra la última
   const currentPage = Math.min(page, totalPages);
@@ -57,9 +102,46 @@ export function PurchaseInvoicesPage() {
     setPage(1);
   }
 
-  const suppliers = (thirdParties.data ?? []).filter(
-    (tercero) => tercero.tipo === "proveedor" && tercero.activo,
+  // Con otro filtro los resultados son otros: se empieza desde la primera página.
+  function handleProveedorFilterChange(terceroId: string) {
+    setProveedorFilter(terceroId);
+    setPage(1);
+  }
+
+  function handleDesdeFilterChange(fecha: string) {
+    setDesdeFilter(fecha);
+    setPage(1);
+  }
+
+  function handleHastaFilterChange(fecha: string) {
+    setHastaFilter(fecha);
+    setPage(1);
+  }
+
+  function handleCondicionFilterChange(condicion: ConditionFilter) {
+    setCondicionFilter(condicion);
+    setPage(1);
+  }
+
+  function handleEstadoFilterChange(estado: StatusFilter) {
+    setEstadoFilter(estado);
+    setPage(1);
+  }
+
+  function handleClearFilters() {
+    setProveedorFilter("");
+    setDesdeFilter("");
+    setHastaFilter("");
+    setCondicionFilter("todas");
+    setEstadoFilter("todas");
+    setPage(1);
+  }
+
+  const proveedores = (thirdParties.data ?? []).filter(
+    (tercero) => tercero.tipo === "proveedor",
   );
+  // Para registrar solo sirven los activos; para filtrar, también los inactivos
+  const suppliers = proveedores.filter((tercero) => tercero.activo);
   // Se compran productos e insumos por igual: solo cuenta que estén activos
   const activeItems = (items.data ?? []).filter((item) => item.activo);
 
@@ -120,23 +202,43 @@ export function PurchaseInvoicesPage() {
           No pudimos cargar tus compras. Intenta de nuevo.
         </Text>
       )}
-      {purchaseInvoices.data && compras.length === 0 && (
+      {purchaseInvoices.data && todasLasCompras.length === 0 && (
         <Text color="fg.muted">No tienes compras registradas</Text>
       )}
-      {compras.length > 0 && (
+      {todasLasCompras.length > 0 && (
         <>
-          <PurchaseInvoiceTable
-            purchaseInvoices={pageCompras}
-            onView={setViewing}
+          <PurchaseInvoiceFilters
+            proveedores={proveedores}
+            terceroId={proveedorFilter}
+            desde={desdeFilter}
+            hasta={hastaFilter}
+            condicion={condicionFilter}
+            estado={estadoFilter}
+            onTerceroChange={handleProveedorFilterChange}
+            onDesdeChange={handleDesdeFilterChange}
+            onHastaChange={handleHastaFilterChange}
+            onCondicionChange={handleCondicionFilterChange}
+            onEstadoChange={handleEstadoFilterChange}
+            onClear={handleClearFilters}
           />
-          <TablePagination
-            itemsPerPageLabel="Compras por página"
-            count={compras.length}
-            page={currentPage}
-            pageSize={pageSize}
-            onPageChange={setPage}
-            onPageSizeChange={handlePageSizeChange}
-          />
+          {compras.length === 0 ? (
+            <Text color="fg.muted">Ninguna compra coincide con el filtro</Text>
+          ) : (
+            <>
+              <PurchaseInvoiceTable
+                purchaseInvoices={pageCompras}
+                onView={setViewing}
+              />
+              <TablePagination
+                itemsPerPageLabel="Compras por página"
+                count={compras.length}
+                page={currentPage}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={handlePageSizeChange}
+              />
+            </>
+          )}
         </>
       )}
       {viewing && (

@@ -794,3 +794,276 @@ it("muestra el error del backend en la confirmación si no se puede cancelar", a
     ),
   ).toBeInTheDocument();
 });
+
+// ---------- Filtrar las compras (historia 8j) ----------
+
+const PROVEEDOR_INACTIVO = {
+  ...PROVEEDOR,
+  id: 2,
+  nombre: "Distribuidora Dos",
+  documento: "900654321",
+  activo: false,
+};
+
+const CLIENTE = {
+  ...PROVEEDOR,
+  id: 3,
+  tipo: "cliente",
+  nombre: "Cliente Tres",
+  documento: "1020304050",
+};
+
+type CompraOpciones = {
+  terceroId?: number;
+  fecha?: string;
+  condicion?: "contado" | "credito";
+  estado?: "emitido" | "anulado";
+};
+
+// Una compra de la lista; el número FAC-<id> es lo que se busca en la tabla
+function compra(id: number, opciones: CompraOpciones = {}) {
+  const {
+    terceroId = 1,
+    fecha = "2026-12-14",
+    condicion = "contado",
+    estado = "emitido",
+  } = opciones;
+  return {
+    ...COMPRA,
+    id,
+    numero_documento: `FAC-${id}`,
+    tercero_id: terceroId,
+    proveedor_nombre:
+      terceroId === 1 ? "Distribuidora Uno" : "Distribuidora Dos",
+    fecha,
+    condicion,
+    estado,
+  };
+}
+
+function mockLista(compras: unknown[]) {
+  mockBase();
+  server.use(
+    http.get(THIRD_PARTIES_URL, () =>
+      HttpResponse.json([PROVEEDOR, PROVEEDOR_INACTIVO, CLIENTE]),
+    ),
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json(compras)),
+  );
+}
+
+it("filtra las compras por proveedor, y el filtro ofrece proveedores activos e inactivos", async () => {
+  mockLista([compra(1), compra(2, { terceroId: 2 }), compra(3)]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("FAC-1");
+  const filtro = screen.getByLabelText("Filtrar por proveedor");
+  // Los clientes no salen: solo proveedores, también el inactivo
+  expect(
+    within(filtro)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["Todos", "Distribuidora Uno", "Distribuidora Dos"]);
+  await user.selectOptions(filtro, "Distribuidora Dos");
+
+  expect(screen.getByText("FAC-2")).toBeInTheDocument();
+  expect(screen.queryByText("FAC-1")).not.toBeInTheDocument();
+  expect(screen.queryByText("FAC-3")).not.toBeInTheDocument();
+});
+
+it("filtra por condición: solo contado o solo crédito", async () => {
+  mockLista([
+    compra(1, { condicion: "contado" }),
+    compra(2, { condicion: "credito" }),
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("FAC-1");
+  const filtro = screen.getByLabelText("Filtrar por condición");
+  await user.selectOptions(filtro, "Crédito");
+
+  expect(screen.getByText("FAC-2")).toBeInTheDocument();
+  expect(screen.queryByText("FAC-1")).not.toBeInTheDocument();
+
+  await user.selectOptions(filtro, "Contado");
+
+  expect(screen.getByText("FAC-1")).toBeInTheDocument();
+  expect(screen.queryByText("FAC-2")).not.toBeInTheDocument();
+});
+
+it("filtra por estado: solo activas o solo canceladas", async () => {
+  mockLista([
+    compra(1, { estado: "emitido" }),
+    compra(2, { estado: "anulado" }),
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("FAC-1");
+  const filtro = screen.getByLabelText("Filtrar por estado");
+  expect(
+    within(filtro)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["Todas", "Activas", "Canceladas"]);
+  await user.selectOptions(filtro, "Canceladas");
+
+  expect(screen.getByText("FAC-2")).toBeInTheDocument();
+  expect(screen.queryByText("FAC-1")).not.toBeInTheDocument();
+
+  await user.selectOptions(filtro, "Activas");
+
+  expect(screen.getByText("FAC-1")).toBeInTheDocument();
+  expect(screen.queryByText("FAC-2")).not.toBeInTheDocument();
+});
+
+it("combina proveedor, condición y estado", async () => {
+  mockLista([
+    compra(1, { terceroId: 1, condicion: "credito", estado: "emitido" }),
+    compra(2, { terceroId: 2, condicion: "credito", estado: "emitido" }),
+    compra(3, { terceroId: 1, condicion: "contado", estado: "emitido" }),
+    compra(4, { terceroId: 1, condicion: "credito", estado: "anulado" }),
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("FAC-1");
+  await user.selectOptions(
+    screen.getByLabelText("Filtrar por proveedor"),
+    "Distribuidora Uno",
+  );
+  await user.selectOptions(
+    screen.getByLabelText("Filtrar por condición"),
+    "Crédito",
+  );
+  await user.selectOptions(
+    screen.getByLabelText("Filtrar por estado"),
+    "Activas",
+  );
+
+  // Solo la 1 cumple las tres cosas: la 2 es de otro proveedor, la 3 de contado, la 4 cancelada
+  expect(screen.getByText("FAC-1")).toBeInTheDocument();
+  expect(screen.queryByText("FAC-2")).not.toBeInTheDocument();
+  expect(screen.queryByText("FAC-3")).not.toBeInTheDocument();
+  expect(screen.queryByText("FAC-4")).not.toBeInTheDocument();
+});
+
+it("filtra por fecha con desde y hasta inclusivos", async () => {
+  mockLista([
+    compra(1, { fecha: "2026-11-01" }),
+    compra(2, { fecha: "2026-11-05" }),
+    compra(3, { fecha: "2026-11-10" }),
+    compra(4, { fecha: "2026-11-15" }),
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("FAC-1");
+  await user.type(screen.getByLabelText("Fecha desde"), "2026-11-05");
+  await user.type(screen.getByLabelText("Fecha hasta"), "2026-11-10");
+
+  // Los extremos (05 y 10) entran; el 01 y el 15 no
+  expect(screen.getByText("FAC-2")).toBeInTheDocument();
+  expect(screen.getByText("FAC-3")).toBeInTheDocument();
+  expect(screen.queryByText("FAC-1")).not.toBeInTheDocument();
+  expect(screen.queryByText("FAC-4")).not.toBeInTheDocument();
+});
+
+it("con solo Fecha desde o solo Fecha hasta, el período queda abierto por el otro lado", async () => {
+  mockLista([
+    compra(1, { fecha: "2026-11-01" }),
+    compra(2, { fecha: "2026-11-10" }),
+    compra(3, { fecha: "2026-11-20" }),
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("FAC-1");
+  await user.type(screen.getByLabelText("Fecha desde"), "2026-11-10");
+
+  expect(screen.getByText("FAC-2")).toBeInTheDocument();
+  expect(screen.getByText("FAC-3")).toBeInTheDocument();
+  expect(screen.queryByText("FAC-1")).not.toBeInTheDocument();
+
+  await user.clear(screen.getByLabelText("Fecha desde"));
+  await user.type(screen.getByLabelText("Fecha hasta"), "2026-11-10");
+
+  expect(screen.getByText("FAC-1")).toBeInTheDocument();
+  expect(screen.getByText("FAC-2")).toBeInTheDocument();
+  expect(screen.queryByText("FAC-3")).not.toBeInTheDocument();
+});
+
+it("al cambiar un filtro vuelve a la primera página y pagina sobre el resultado filtrado", async () => {
+  // 23 compras: las impares de Distribuidora Uno (12) y las pares de Distribuidora Dos (11)
+  mockLista(
+    Array.from({ length: 23 }, (_, index) =>
+      compra(index + 1, { terceroId: index % 2 === 0 ? 1 : 2 }),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("FAC-1");
+  await user.click(screen.getByRole("button", { name: /página siguiente/i }));
+  await screen.findByText("Mostrando 11–20 de 23");
+  await user.selectOptions(
+    screen.getByLabelText("Filtrar por proveedor"),
+    "Distribuidora Dos",
+  );
+
+  // Son 11 compras de Distribuidora Dos: de nuevo la página 1, con 10 de esas 11
+  expect(await screen.findByText("Mostrando 1–10 de 11")).toBeInTheDocument();
+  expect(screen.getByText("FAC-2")).toBeInTheDocument();
+});
+
+it("avisa «Ninguna compra coincide con el filtro» y Limpiar filtros restablece todos los filtros", async () => {
+  mockLista([compra(1, { fecha: "2026-11-01", condicion: "credito" })]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("FAC-1");
+  await user.selectOptions(
+    screen.getByLabelText("Filtrar por proveedor"),
+    "Distribuidora Uno",
+  );
+  await user.selectOptions(
+    screen.getByLabelText("Filtrar por condición"),
+    "Crédito",
+  );
+  await user.selectOptions(
+    screen.getByLabelText("Filtrar por estado"),
+    "Canceladas",
+  );
+  await user.type(screen.getByLabelText("Fecha desde"), "2026-10-01");
+  await user.type(screen.getByLabelText("Fecha hasta"), "2026-10-31");
+
+  expect(
+    screen.getByText("Ninguna compra coincide con el filtro"),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+
+  expect(screen.getByText("FAC-1")).toBeInTheDocument();
+  expect(screen.getByLabelText("Filtrar por proveedor")).toHaveValue("");
+  expect(screen.getByLabelText("Filtrar por condición")).toHaveValue("todas");
+  expect(screen.getByLabelText("Filtrar por estado")).toHaveValue("todas");
+  expect(screen.getByLabelText("Fecha desde")).toHaveValue("");
+  expect(screen.getByLabelText("Fecha hasta")).toHaveValue("");
+  expect(
+    screen.queryByRole("button", { name: "Limpiar filtros" }),
+  ).not.toBeInTheDocument();
+});
+
+it("sin compras no se muestran los filtros, solo «No tienes compras registradas»", async () => {
+  mockLista([]);
+
+  renderPage();
+
+  expect(
+    await screen.findByText("No tienes compras registradas"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByLabelText("Filtrar por proveedor"),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Fecha desde")).not.toBeInTheDocument();
+});
