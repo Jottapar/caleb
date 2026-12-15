@@ -1,0 +1,230 @@
+from decimal import ROUND_HALF_UP, Decimal
+
+from sqlalchemy import func
+from sqlmodel import Session, select
+
+from app.core.dates import today_in_colombia
+from app.core.decimals import round_two_decimals
+from app.core.errors import BusinessError, NotFoundError
+from app.core.units import convert, same_family
+from app.modules.items import service as items_service
+from app.modules.items.models import InventoryMovement, Item
+from app.modules.purchase_invoices.models import (
+    AccountPayablePayment,
+    PurchaseInvoice,
+    PurchaseInvoiceItem,
+)
+from app.modules.purchase_invoices.schemas import (
+    PurchaseInvoiceCreate,
+    PurchaseInvoiceItemRead,
+    PurchaseInvoiceRead,
+)
+from app.modules.third_parties.models import ThirdParty
+from app.modules.third_parties.service import active_third_parties
+
+# La linea se puede escribir en presentaciones: "12 x Shampoo 250 ml" (decision del 2026-12-12)
+PRESENTATION = "presentacion"
+# Prefijo del consecutivo que pone Caleb cuando la factura no trae numero (decision del 2026-12-14)
+FCC_PREFIX = "FCC"
+VALID_CONDITIONS = {"contado", "credito"}
+# Lo que cabe en cada columna: mas largo, la base lo rechazaria con un error 500
+MAX_NUMBER_LENGTH = 30
+MAX_NOTES_LENGTH = 255
+
+
+
+def _round_cost(costo: Decimal) -> Decimal:
+    """El costo de una unidad del producto lleva 4 decimales, como en el movimiento (historia 3s)."""
+    return costo.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+
+def _in_item_unit(cantidad: Decimal, unidad: str, item: Item) -> Decimal:
+    """La cantidad de la linea en la unidad del producto. 12 presentaciones de un shampoo de
+    250 ml son 3.000 ml; 50 kg de una harina en g son 50.000 g."""
+    if unidad == PRESENTATION:
+        return cantidad * item.contenido
+    return convert(cantidad, unidad, item.unidad)
+
+
+def _next_fcc(session: Session, empresa_id: int) -> str:
+    """El consecutivo de la empresa para una factura sin numero: el FCC mas alto que ya existe
+    mas 1. Se toma el mas alto y no se cuentan las compras, para no repetir un FCC que alguien
+    escribio a mano (FCC0005 escrito a mano → el siguiente es FCC0006)."""
+    numeros = session.exec(
+        select(PurchaseInvoice.numero_documento).where(
+            PurchaseInvoice.empresa_id == empresa_id,
+            PurchaseInvoice.numero_documento.istartswith(FCC_PREFIX),
+        )
+    ).all()
+    # Solo cuentan los que despues de "FCC" tienen solo digitos: "FCC-A1" no es un consecutivo
+    consecutivos = [int(n[len(FCC_PREFIX) :]) for n in numeros if n[len(FCC_PREFIX) :].isdigit()]
+    return f"{FCC_PREFIX}{max(consecutivos, default=0) + 1:04d}"
+
+
+def _get_item_for_line(session: Session, item_id: int, empresa_id: int) -> Item:
+    # active_items(): un producto eliminado se trata como inexistente en una compra nueva.
+    # Se compran productos e insumos por igual: no se mira `se_vende` ni `es_insumo`.
+    item = session.exec(
+        items_service.active_items().where(Item.id == item_id, Item.empresa_id == empresa_id)
+    ).first()
+    if not item:
+        raise NotFoundError("Producto", item_id)
+    if not item.activo:
+        raise BusinessError(f"El producto {item.nombre} esta inactivo")
+    return item
+
+
+def _validate_supplier(session: Session, tercero_id: int, empresa_id: int) -> None:
+    # active_third_parties(): un proveedor eliminado se trata como inexistente en una compra nueva
+    tercero = session.exec(
+        active_third_parties().where(
+            ThirdParty.id == tercero_id, ThirdParty.empresa_id == empresa_id
+        )
+    ).first()
+    if not tercero:
+        raise NotFoundError("Proveedor", tercero_id)
+    if tercero.tipo != "proveedor":
+        raise BusinessError("El tercero de la compra debe ser un proveedor")
+    if not tercero.activo:
+        raise BusinessError(f"El proveedor {tercero.nombre} esta inactivo")
+
+
+def _validate_number_not_repeated(
+    session: Session, empresa_id: int, tercero_id: int, numero_documento: str
+) -> None:
+    """Un proveedor no repite numero de factura; dos proveedores distintos si pueden. Se compara
+    sin distinguir mayusculas: "FAC-12" y "fac-12" son la misma factura."""
+    repetida = session.exec(
+        select(PurchaseInvoice).where(
+            PurchaseInvoice.empresa_id == empresa_id,
+            PurchaseInvoice.tercero_id == tercero_id,
+            func.lower(PurchaseInvoice.numero_documento) == numero_documento.lower(),
+        )
+    ).first()
+    if repetida:
+        raise BusinessError(f"Ya registraste la factura {numero_documento} de este proveedor")
+
+
+def create_purchase_invoice(
+    session: Session, empresa_id: int, data: PurchaseInvoiceCreate
+) -> PurchaseInvoiceRead:
+    # Primero se valida todo, sin escribir nada: si algo falla, no queda nada a medias
+    fecha = today_in_colombia()
+    if not data.lineas:
+        raise BusinessError("La compra debe tener al menos una linea")
+    if data.condicion not in VALID_CONDITIONS:
+        raise BusinessError(f"Condicion invalida: {data.condicion}")
+    if data.condicion == "credito" and data.fecha_vencimiento is None:
+        raise BusinessError("La fecha de vencimiento es obligatoria en una compra a credito")
+    if data.condicion == "credito" and data.fecha_vencimiento < fecha:
+        raise BusinessError("La fecha de vencimiento no puede ser anterior a la fecha de la compra")
+    # El 0 se permite: una compra sin IVA
+    if data.impuestos_total < 0:
+        raise BusinessError("El impuesto de la compra no puede ser negativo")
+    if len(data.notas) > MAX_NOTES_LENGTH:
+        raise BusinessError(f"Las notas no pueden tener mas de {MAX_NOTES_LENGTH} caracteres")
+    _validate_supplier(session, data.tercero_id, empresa_id)
+
+    # Sin los espacios de los extremos; vacio, se le pondra el consecutivo FCC (que nunca se repite)
+    numero_escrito = data.numero_documento.strip()
+    if len(numero_escrito) > MAX_NUMBER_LENGTH:
+        raise BusinessError(
+            f"El numero de factura no puede tener mas de {MAX_NUMBER_LENGTH} caracteres"
+        )
+    if numero_escrito:
+        _validate_number_not_repeated(session, empresa_id, data.tercero_id, numero_escrito)
+
+    items_by_line = []
+    for linea in data.lineas:
+        if linea.cantidad <= 0:
+            raise BusinessError("La cantidad de cada linea debe ser mayor a cero")
+        # A diferencia del recibo (donde el 0 es un regalo), una compra a costo 0 no se acepta
+        if linea.costo_unitario <= 0:
+            raise BusinessError("El costo de cada linea debe ser mayor a cero")
+        item = _get_item_for_line(session, linea.item_id, empresa_id)
+        if linea.unidad != PRESENTATION and not same_family(linea.unidad, item.unidad):
+            raise BusinessError(
+                f"La unidad «{linea.unidad}» no sirve para {item.nombre}, que esta en {item.unidad}"
+            )
+        items_by_line.append((linea, item))
+
+    numero_documento = numero_escrito or _next_fcc(session, empresa_id)
+    invoice = PurchaseInvoice(
+        empresa_id=empresa_id,
+        tercero_id=data.tercero_id,
+        numero_documento=numero_documento,
+        fecha=fecha,
+        condicion=data.condicion,
+        # De contado vence el mismo dia de la compra; a credito, la fecha que se escribio
+        fecha_vencimiento=data.fecha_vencimiento if data.condicion == "credito" else fecha,
+        estado="emitido",
+        impuestos_total=data.impuestos_total,
+        notas=data.notas,
+    )
+    session.add(invoice)
+    session.flush()
+
+    subtotal = Decimal(0)
+    for linea, item in items_by_line:
+        total_linea = round_two_decimals(linea.cantidad * linea.costo_unitario)
+        session.add(
+            PurchaseInvoiceItem(
+                factura_compra_id=invoice.id,
+                item_id=item.id,
+                descripcion=item.nombre,
+                cantidad=linea.cantidad,
+                unidad=linea.unidad,
+                costo_unitario=linea.costo_unitario,
+                total_linea=total_linea,
+            )
+        )
+        # Las existencias van siempre en la unidad del producto
+        session.add(
+            InventoryMovement(
+                empresa_id=empresa_id,
+                item_id=item.id,
+                tipo="entrada",
+                cantidad=_in_item_unit(linea.cantidad, linea.unidad, item),
+                # Lo que costo 1 unidad del producto (1 g, 1 ml) en esta compra: $7.777 la lb
+                # son $15,554 el g. Se redondea solo al final.
+                costo_unitario=_round_cost(
+                    linea.costo_unitario / _in_item_unit(Decimal(1), linea.unidad, item)
+                ),
+                origen="compra",
+                origen_id=invoice.id,
+            )
+        )
+        subtotal += total_linea
+
+    invoice.subtotal = subtotal
+    invoice.total = subtotal + data.impuestos_total
+    session.add(invoice)
+
+    if data.condicion == "contado":
+        # Sin este pago, el flujo de caja veria como deuda una compra que ya se pago
+        session.add(
+            AccountPayablePayment(
+                empresa_id=empresa_id,
+                factura_compra_id=invoice.id,
+                monto=invoice.total,
+                fecha=fecha,
+                nota="Pago de contado",
+            )
+        )
+
+    session.commit()
+    return _with_lines(session, invoice)
+
+
+def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRead:
+    session.refresh(invoice)
+    lineas = session.exec(
+        select(PurchaseInvoiceItem)
+        .where(PurchaseInvoiceItem.factura_compra_id == invoice.id)
+        .order_by(PurchaseInvoiceItem.id)
+    ).all()
+    return PurchaseInvoiceRead(
+        **invoice.model_dump(),
+        lineas=[PurchaseInvoiceItemRead(**linea.model_dump()) for linea in lineas],
+    )
+

@@ -1,0 +1,34 @@
+// Tal como lo devuelve POST /purchase-invoices (PurchaseInvoiceRead en el backend)
+export type PurchaseInvoice = {
+  id: number;
+  tercero_id: number;
+  numero_documento: string; // "FAC-100", o el consecutivo "FCC0001" si no se escribió
+  fecha: string; // "2026-12-14": la pone el backend (hoy en Colombia)
+  condicion: string; // contado, credito
+  fecha_vencimiento: string;
+  estado: string; // emitido, anulado
+  subtotal: string;
+  impuestos_total: string;
+  total: string;
+  notas: string;
+};
+
+// Una línea del carrito de la compra, tal como se escribió (cantidad y costo en la unidad de la
+// línea). La conversión a la unidad del producto la hace el backend.
+export type PurchaseInvoiceCartLine = {
+  itemId: number;
+  nombre: string;
+  cantidad: string;
+  unidad: string; // "kg", "g"... o "presentacion"
+  costoUnitario: string;
+};
+
+export type PurchaseInvoiceCreate = {
+  terceroId: number;
+  numeroDocumento: string; // "" = el backend pone el consecutivo FCC
+  condicion: string;
+  fechaVencimiento: string; // solo se envía si es a crédito
+  notas: string;
+  impuestosTotal: string;
+  lineas: PurchaseInvoiceCartLine[];
+};

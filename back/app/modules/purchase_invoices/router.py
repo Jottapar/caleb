@@ -1,0 +1,21 @@
+from fastapi import APIRouter, Depends, status
+
+from app.core.database import SessionDep
+from app.core.security import auth
+from app.modules.auth.dependencies import CurrentCompanyId
+from app.modules.purchase_invoices import service
+from app.modules.purchase_invoices.schemas import PurchaseInvoiceCreate, PurchaseInvoiceRead
+
+router = APIRouter(
+    prefix="/purchase-invoices",
+    tags=["purchase-invoices"],
+    dependencies=[Depends(auth.access_token_required)],
+)
+
+
+@router.post("", response_model=PurchaseInvoiceRead, status_code=status.HTTP_201_CREATED)
+def create_purchase_invoice(
+    data: PurchaseInvoiceCreate, session: SessionDep, empresa_id: CurrentCompanyId
+):
+    return service.create_purchase_invoice(session, empresa_id, data)
+

@@ -1,0 +1,33 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
+import { api } from "../../../shared/lib/api";
+import type { PurchaseInvoice, PurchaseInvoiceCreate } from "../types";
+
+export function useCreatePurchaseInvoice() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: PurchaseInvoiceCreate) =>
+      api
+        .post<PurchaseInvoice>("/purchase-invoices", {
+          tercero_id: data.terceroId,
+          numero_documento: data.numeroDocumento,
+          condicion: data.condicion,
+          fecha_vencimiento:
+            data.condicion === "credito" ? data.fechaVencimiento : undefined,
+          notas: data.notas,
+          impuestos_total: data.impuestosTotal,
+          lineas: data.lineas.map((linea) => ({
+            item_id: linea.itemId,
+            cantidad: linea.cantidad,
+            unidad: linea.unidad,
+            costo_unitario: linea.costoUnitario,
+          })),
+        })
+        .then((response) => response.data),
+    onSuccess: () => {
+      // la compra sube las existencias: las de /items quedan obsoletas
+      queryClient.invalidateQueries({ queryKey: ["items"] });
+    },
+  });
+}

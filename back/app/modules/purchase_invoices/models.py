@@ -1,0 +1,62 @@
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import Numeric
+from sqlmodel import Field
+
+from app.core.mixins import AuditMixin
+
+
+class PurchaseInvoice(AuditMixin, table=True):
+    """Una factura de compra a un proveedor. `condicion` y `estado` los valida el servicio."""
+
+    __tablename__ = "facturas_compra"
+
+    id: int | None = Field(default=None, primary_key=True)
+    empresa_id: int = Field(foreign_key="empresas.id")
+    tercero_id: int = Field(foreign_key="terceros.id")  # el proveedor
+    # El numero de la factura del proveedor; si no lo trae, el consecutivo FCC0001...
+    # Unico por empresa + proveedor (lo valida el servicio)
+    numero_documento: str = Field(max_length=30)
+    fecha: date  # hoy en Colombia al registrar; no se escribe a mano
+    # Valores validos (los valida el backend): contado, credito
+    condicion: str = Field(max_length=20, default="contado")
+    fecha_vencimiento: date
+    # Valores validos: emitido, anulado (no hay borradores)
+    estado: str = Field(max_length=20, default="emitido")
+    subtotal: Decimal = Field(sa_type=Numeric(14, 2), default=0)
+    # Escrito a mano tal como viene en la factura: las lineas no llevan impuesto
+    impuestos_total: Decimal = Field(sa_type=Numeric(14, 2), default=0)
+    total: Decimal = Field(sa_type=Numeric(14, 2), default=0)
+    notas: str = Field(max_length=255, default="")
+
+
+class PurchaseInvoiceItem(AuditMixin, table=True):
+    """Un item de una factura de compra. Copia el nombre y el costo al momento de comprar."""
+
+    __tablename__ = "facturas_compra_items"
+
+    id: int | None = Field(default=None, primary_key=True)
+    factura_compra_id: int = Field(foreign_key="facturas_compra.id")
+    item_id: int = Field(foreign_key="items.id")
+    descripcion: str = Field(max_length=150)
+    cantidad: Decimal = Field(sa_type=Numeric(14, 4))
+    # En que se compro: una unidad de la familia del producto, o 'presentacion'
+    unidad: str = Field(max_length=20)
+    # Antes de impuesto, por la unidad de la linea
+    costo_unitario: Decimal = Field(sa_type=Numeric(14, 2))
+    total_linea: Decimal = Field(sa_type=Numeric(14, 2))  # cantidad x costo_unitario
+
+
+class AccountPayablePayment(AuditMixin, table=True):
+    """Un pago a una factura de compra. La deuda no se guarda: es `facturas_compra.total` menos
+    la suma de estos. En la historia 8 solo lo crea el pago automatico de una compra de contado."""
+
+    __tablename__ = "pagos_cuentas_por_pagar"
+
+    id: int | None = Field(default=None, primary_key=True)
+    empresa_id: int = Field(foreign_key="empresas.id")
+    factura_compra_id: int = Field(foreign_key="facturas_compra.id")
+    monto: Decimal = Field(sa_type=Numeric(14, 2))
+    fecha: date
+    nota: str = Field(max_length=255, default="")
