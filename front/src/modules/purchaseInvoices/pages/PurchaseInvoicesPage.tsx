@@ -10,17 +10,16 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 
+import {
+  type ConditionFilter,
+  DocumentFilters,
+} from "../../../shared/components/DocumentFilters";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useItems } from "../../items/hooks/useItems";
 import { useThirdParties } from "../../thirdParties";
 import { CreatePurchaseInvoiceDialog } from "../components/CreatePurchaseInvoiceDialog";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
-import {
-  type ConditionFilter,
-  PurchaseInvoiceFilters,
-  type StatusFilter,
-} from "../components/PurchaseInvoiceFilters";
 import { PurchaseInvoiceTable } from "../components/PurchaseInvoiceTable";
 import { useCancelPurchaseInvoice } from "../hooks/useCancelPurchaseInvoice";
 import { useCreatePurchaseInvoice } from "../hooks/useCreatePurchaseInvoice";
@@ -30,6 +29,15 @@ import type { PurchaseInvoice, PurchaseInvoiceCreate } from "../types";
 const GENERIC_CREATE_ERROR =
   "No se pudo registrar la compra. Intenta de nuevo.";
 const GENERIC_CANCEL_ERROR = "No se pudo cancelar la compra. Intenta de nuevo.";
+
+// "todas" no es un estado: es la ausencia de filtro.
+type StatusFilter = "todas" | "emitido" | "anulado";
+
+const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
+  { value: "todas", label: "Todas" },
+  { value: "emitido", label: "Activas" },
+  { value: "anulado", label: "Canceladas" },
+];
 
 type PurchaseInvoiceFilterValues = {
   terceroId: string; // "" = todos los proveedores
@@ -207,8 +215,12 @@ export function PurchaseInvoicesPage() {
       )}
       {todasLasCompras.length > 0 && (
         <>
-          <PurchaseInvoiceFilters
-            proveedores={proveedores}
+          <DocumentFilters
+            terceroLabel="Filtrar por proveedor"
+            terceros={proveedores}
+            estadoOptions={STATUS_OPTIONS}
+            desdeLabel="Fecha desde"
+            hastaLabel="Fecha hasta"
             terceroId={proveedorFilter}
             desde={desdeFilter}
             hasta={hastaFilter}

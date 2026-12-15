@@ -10,6 +10,10 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 
+import {
+  type ConditionFilter,
+  DocumentFilters,
+} from "../../../shared/components/DocumentFilters";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { useCompany } from "../../company";
@@ -20,11 +24,6 @@ import { useThirdParties } from "../../thirdParties/hooks/useThirdParties";
 import { CreateReceiptDialog } from "../components/CreateReceiptDialog";
 import { PrintReceiptDialog } from "../components/PrintReceiptDialog";
 import { ReceiptDetailDialog } from "../components/ReceiptDetailDialog";
-import {
-  type ConditionFilter,
-  ReceiptFilters,
-  type StatusFilter,
-} from "../components/ReceiptFilters";
 import { ReceiptTable } from "../components/ReceiptTable";
 import { useCancelReceipt } from "../hooks/useCancelReceipt";
 import { useCreateReceipt } from "../hooks/useCreateReceipt";
@@ -32,6 +31,15 @@ import { useReceipts } from "../hooks/useReceipts";
 import type { Receipt, ReceiptCartLine } from "../types";
 
 const GENERIC_CREATE_ERROR = "No se pudo emitir el recibo. Intenta de nuevo.";
+
+// "todos" no es un estado: es la ausencia de filtro.
+type StatusFilter = "todos" | "emitido" | "anulado";
+
+const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
+  { value: "todos", label: "Todos" },
+  { value: "emitido", label: "Activos" },
+  { value: "anulado", label: "Cancelados" },
+];
 
 function getErrorMessage(isError: boolean, error: unknown) {
   if (!isError) {
@@ -270,8 +278,12 @@ export function ReceiptsPage() {
 
       {receipts.data && receipts.data.length > 0 && (
         <>
-          <ReceiptFilters
-            clientes={clientes}
+          <DocumentFilters
+            terceroLabel="Filtrar por cliente"
+            terceros={clientes}
+            estadoOptions={STATUS_OPTIONS}
+            desdeLabel="Emitido desde"
+            hastaLabel="Emitido hasta"
             terceroId={clienteFilter}
             desde={desdeFilter}
             hasta={hastaFilter}

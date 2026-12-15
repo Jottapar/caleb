@@ -1,29 +1,39 @@
 import { Button, Field, HStack, Input, NativeSelect } from "@chakra-ui/react";
 
-import type { ThirdParty } from "../../thirdParties";
-
-// "todas" no es una condición ni un estado: es la ausencia de filtro.
+// "todas" no es una condición: es la ausencia de filtro.
 export type ConditionFilter = "todas" | "contado" | "credito";
-export type StatusFilter = "todas" | "emitido" | "anulado";
 
-type Props = {
-  proveedores: ThirdParty[];
-  terceroId: string; // "" significa todos los proveedores
+type Tercero = { id: number; nombre: string };
+type StatusOption<S extends string> = { value: S; label: string };
+
+type Props<S extends string> = {
+  terceroLabel: string; // "Filtrar por cliente" o "Filtrar por proveedor"
+  terceros: Tercero[];
+  // La primera opción es la de «sin filtro» ("Todos" en recibos, "Todas" en compras)
+  estadoOptions: StatusOption<S>[];
+  desdeLabel: string; // "Emitido desde" o "Fecha desde"
+  hastaLabel: string;
+  terceroId: string; // "" significa todos los terceros
   desde: string; // fecha "AAAA-MM-DD"; "" significa sin límite
   hasta: string;
   condicion: ConditionFilter;
-  estado: StatusFilter;
+  estado: S;
   onTerceroChange: (terceroId: string) => void;
   onDesdeChange: (fecha: string) => void;
   onHastaChange: (fecha: string) => void;
   onCondicionChange: (condicion: ConditionFilter) => void;
-  onEstadoChange: (estado: StatusFilter) => void;
+  onEstadoChange: (estado: S) => void;
   onClear: () => void;
 };
 
-// Los filtros de la lista de compras (historia 8j), los mismos de la lista de recibos
-export function PurchaseInvoiceFilters({
-  proveedores,
+// Los filtros de una lista de documentos: recibos (historia 4) y compras (historia 8j).
+// Cada página pone sus etiquetas; los filtros y su comportamiento son los mismos.
+export function DocumentFilters<S extends string>({
+  terceroLabel,
+  terceros,
+  estadoOptions,
+  desdeLabel,
+  hastaLabel,
   terceroId,
   desde,
   hasta,
@@ -35,24 +45,28 @@ export function PurchaseInvoiceFilters({
   onCondicionChange,
   onEstadoChange,
   onClear,
-}: Props) {
+}: Props<S>) {
   const hayFiltros = Boolean(
-    terceroId || desde || hasta || condicion !== "todas" || estado !== "todas",
+    terceroId ||
+    desde ||
+    hasta ||
+    condicion !== "todas" ||
+    estado !== estadoOptions[0].value,
   );
 
   return (
     <HStack gap="4" align="end" wrap="wrap">
       <Field.Root width="auto" minW="48">
-        <Field.Label>Filtrar por proveedor</Field.Label>
+        <Field.Label>{terceroLabel}</Field.Label>
         <NativeSelect.Root>
           <NativeSelect.Field
             value={terceroId}
             onChange={(event) => onTerceroChange(event.target.value)}
           >
             <option value="">Todos</option>
-            {proveedores.map((proveedor) => (
-              <option key={proveedor.id} value={proveedor.id}>
-                {proveedor.nombre}
+            {terceros.map((tercero) => (
+              <option key={tercero.id} value={tercero.id}>
+                {tercero.nombre}
               </option>
             ))}
           </NativeSelect.Field>
@@ -80,19 +94,19 @@ export function PurchaseInvoiceFilters({
         <NativeSelect.Root>
           <NativeSelect.Field
             value={estado}
-            onChange={(event) =>
-              onEstadoChange(event.target.value as StatusFilter)
-            }
+            onChange={(event) => onEstadoChange(event.target.value as S)}
           >
-            <option value="todas">Todas</option>
-            <option value="emitido">Activas</option>
-            <option value="anulado">Canceladas</option>
+            {estadoOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </NativeSelect.Field>
         </NativeSelect.Root>
       </Field.Root>
 
       <Field.Root width="auto">
-        <Field.Label>Fecha desde</Field.Label>
+        <Field.Label>{desdeLabel}</Field.Label>
         <Input
           type="date"
           value={desde}
@@ -101,7 +115,7 @@ export function PurchaseInvoiceFilters({
       </Field.Root>
 
       <Field.Root width="auto">
-        <Field.Label>Fecha hasta</Field.Label>
+        <Field.Label>{hastaLabel}</Field.Label>
         <Input
           type="date"
           value={hasta}
