@@ -2639,62 +2639,81 @@ const GASEOSA = {
   nombre: "Gaseosa",
 };
 
-it("un producto con código del fabricante lleva en cada etiqueta los dos códigos de barras, cada uno con su código escrito, además del nombre y el precio", async () => {
+// Los códigos de barras de las etiquetas, en el orden en que salen
+function codigosDeEtiquetas(dialog: HTMLElement) {
+  return within(dialog)
+    .getAllByRole("listitem")
+    .map((etiqueta) => within(etiqueta).getByRole("img").getAttribute("alt"));
+}
+
+it("un producto con código del fabricante pide las copias de cada etiqueta y salen separadas, con el mismo formato, primero las de Caleb", async () => {
   mockItems([GASEOSA]);
   const user = userEvent.setup();
 
   renderPage();
   const dialog = await openLabelsDialog(user, "Gaseosa");
-  const etiqueta = within(dialog).getByRole("listitem");
+  const caleb = within(dialog).getByLabelText("Copias con código de Caleb");
+  const fabricante = within(dialog).getByLabelText("Copias con código del fabricante");
+  expect(caleb).toHaveValue("1");
+  expect(fabricante).toHaveValue("1");
+  await user.clear(caleb);
+  await user.type(caleb, "2");
+  await user.clear(fabricante);
+  await user.type(fabricante, "3");
 
-  expect(within(etiqueta).getByText("Gaseosa")).toBeInTheDocument();
-  expect(within(etiqueta).getByText(/^3\.500\sCOP \/ und$/)).toBeInTheDocument();
-  for (const codigo of ["P0005", "7702004003508"]) {
-    expect(within(etiqueta).getByText(codigo)).toBeInTheDocument();
-    expect(
-      within(etiqueta).getByRole("img", { name: `Código de barras ${codigo}` }).getAttribute("src"),
-    ).toMatch(/^data:image\/svg\+xml/);
-  }
-});
-
-it("el código de Caleb va antes que el del fabricante", async () => {
-  mockItems([GASEOSA]);
-  const user = userEvent.setup();
-
-  renderPage();
-  const dialog = await openLabelsDialog(user, "Gaseosa");
-  const etiqueta = within(dialog).getByRole("listitem");
-
-  // En el orden de la página: el primero se ve a la izquierda
-  expect(within(etiqueta).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual([
+  expect(codigosDeEtiquetas(dialog)).toEqual([
+    "Código de barras P0005",
     "Código de barras P0005",
     "Código de barras 7702004003508",
+    "Código de barras 7702004003508",
+    "Código de barras 7702004003508",
   ]);
+  const etiquetas = within(dialog).getAllByRole("listitem");
+  // La del fabricante tiene el mismo formato: nombre, código escrito y precio
+  expect(within(etiquetas[0]).getByText("P0005")).toBeInTheDocument();
+  expect(within(etiquetas[4]).getByText("Gaseosa")).toBeInTheDocument();
+  expect(within(etiquetas[4]).getByText("7702004003508")).toBeInTheDocument();
+  expect(within(etiquetas[4]).getByText(/^3\.500\sCOP \/ und$/)).toBeInTheDocument();
 });
 
-it("un producto sin código del fabricante lleva un solo código de barras", async () => {
+it("se pueden pedir solo las etiquetas del fabricante, con 0 de Caleb", async () => {
+  mockItems([GASEOSA]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openLabelsDialog(user, "Gaseosa");
+  await user.clear(within(dialog).getByLabelText("Copias con código de Caleb"));
+  await user.type(within(dialog).getByLabelText("Copias con código de Caleb"), "0");
+
+  expect(codigosDeEtiquetas(dialog)).toEqual(["Código de barras 7702004003508"]);
+  expect(within(dialog).getByRole("button", { name: "Imprimir" })).toBeEnabled();
+});
+
+it("un producto sin código del fabricante tiene un solo campo Copias, como antes", async () => {
   mockItems([HARINA]);
   const user = userEvent.setup();
 
   renderPage();
   const dialog = await openLabelsDialog(user, "Harina de trigo");
-  const etiqueta = within(dialog).getByRole("listitem");
 
-  expect(within(etiqueta).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual([
-    "Código de barras HAR-001",
-  ]);
+  expect(within(dialog).getByLabelText("Copias")).toHaveValue("1");
+  expect(
+    within(dialog).queryByLabelText("Copias con código del fabricante"),
+  ).not.toBeInTheDocument();
+  expect(codigosDeEtiquetas(dialog)).toEqual(["Código de barras HAR-001"]);
 });
 
-it("la etiqueta de una ficha técnica lleva un solo código de barras", async () => {
+it("la etiqueta de una ficha técnica sigue con un solo campo Copias", async () => {
   mockItems([]);
   server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
   const user = userEvent.setup();
 
   renderPage();
   const dialog = await openLabelsDialog(user, "Corte de pelo para hombre");
-  const etiqueta = within(dialog).getByRole("listitem");
 
-  expect(within(etiqueta).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual([
-    "Código de barras F-0001",
-  ]);
+  expect(within(dialog).getByLabelText("Copias")).toHaveValue("1");
+  expect(
+    within(dialog).queryByLabelText("Copias con código del fabricante"),
+  ).not.toBeInTheDocument();
+  expect(codigosDeEtiquetas(dialog)).toEqual(["Código de barras F-0001"]);
 });
