@@ -1308,3 +1308,80 @@ it("con No no se elige nada y el cursor vuelve a Código de barras", async () =>
   expect(within(dialog).getByLabelText("Código de barras")).toHaveFocus();
   expect(within(dialog).getAllByRole("row")).toHaveLength(2);
 });
+
+// ---------- Correcciones del code review (8f) ----------
+
+it("escanear otro producto cierra la pregunta de repetido anterior", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
+  await scan(dialog, user, "7702004003508");
+  expect(within(dialog).getByText(/ya está en el carrito/)).toBeInTheDocument();
+  // Un código que no existe también cierra la pregunta
+  await scan(dialog, user, "1234567890123");
+
+  expect(
+    within(dialog).queryByText(/ya está en el carrito/),
+  ).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole("button", { name: "Sí" }),
+  ).not.toBeInTheDocument();
+});
+
+it("escanear deja la línea vacía: no arrastra la cantidad ni el costo de una línea a medio escribir", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await user.selectOptions(
+    within(dialog).getByLabelText("Producto o insumo"),
+    "Harina",
+  );
+  await user.type(within(dialog).getByLabelText("Cantidad"), "5");
+  await user.type(within(dialog).getByLabelText("Costo unitario"), "78000");
+  await scan(dialog, user, "7702004003508");
+
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("2");
+  expect(within(dialog).getByLabelText("Cantidad")).toHaveValue("");
+  expect(within(dialog).getByLabelText("Costo unitario")).toHaveValue("");
+});
+
+it("el aviso de código no encontrado se quita al elegir el producto en el desplegable", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scan(dialog, user, "1234567890123");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Producto o insumo"),
+    "Harina",
+  );
+
+  expect(
+    within(dialog).queryByText(/No hay ningún producto activo/),
+  ).not.toBeInTheDocument();
+});
+
+it("la tabla del carrito muestra la cantidad con su unidad: 2 ml y 12 presentaciones", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Producto o insumo"),
+    "Aceite",
+  );
+  await user.type(within(dialog).getByLabelText("Cantidad"), "12");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Unidad"),
+    "Presentación",
+  );
+  await user.type(within(dialog).getByLabelText("Costo unitario"), "9000");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+
+  expect(
+    within(dialog).getByRole("cell", { name: "2 ml" }),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("cell", { name: "12 presentaciones" }),
+  ).toBeInTheDocument();
+});

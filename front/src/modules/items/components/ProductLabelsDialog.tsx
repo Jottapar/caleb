@@ -82,7 +82,8 @@ type Props = {
 
 export function ProductLabelsDialog({ label, onClose }: Props) {
   const [copias, setCopias] = useState("1");
-  const [copiasFabricante, setCopiasFabricante] = useState("1");
+  // Abre en 0: si solo se escriben las de Caleb, no sale una del fabricante de más
+  const [copiasFabricante, setCopiasFabricante] = useState("0");
   const cantidad = Number(copias) || 0;
   // Sin código del fabricante no hay campo para ellas: no se imprime ninguna
   const cantidadFabricante = label.codigoFabricante

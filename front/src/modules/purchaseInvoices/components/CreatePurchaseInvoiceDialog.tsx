@@ -88,6 +88,8 @@ export function CreatePurchaseInvoiceDialog({
   function handleItemChange(nuevoId: string) {
     setItemId(nuevoId);
     setUnidad("");
+    // Ya se eligió un producto: el aviso de un código que no existía no aplica
+    setCodigoNoEncontrado("");
   }
 
   // Deja el producto elegido en la línea, como si se hubiera elegido en el desplegable, y pasa el
@@ -105,8 +107,14 @@ export function CreatePurchaseInvoiceDialog({
     const scanned = items.find(
       (candidate) => buscado !== "" && candidate.codigo_fabricante === buscado,
     );
+    // Cada escaneo empieza de cero: la línea queda vacía (sin la cantidad ni el costo de otro
+    // producto, que no se llenan solos) y se cierra la pregunta de un repetido anterior.
     setCodigo("");
     setItemId("");
+    setUnidad("");
+    setCantidad("");
+    setCostoUnitario("");
+    setRepetido(null);
     setCodigoNoEncontrado(scanned ? "" : buscado);
     if (!scanned) {
       return;
@@ -155,7 +163,8 @@ export function CreatePurchaseInvoiceDialog({
         costoUnitario,
       },
     ]);
-    // La línea queda vacía para la siguiente
+    // La línea queda vacía para la siguiente, sin avisos de un escaneo anterior
+    setCodigoNoEncontrado("");
     setItemId("");
     setUnidad("");
     setCantidad("");
@@ -405,7 +414,7 @@ export function CreatePurchaseInvoiceDialog({
                         <Table.Row key={index}>
                           <Table.Cell>{linea.nombre}</Table.Cell>
                           <Table.Cell>
-                            {linea.cantidad} {linea.unidad}
+                            {quantityLabel(linea.cantidad, linea.unidad)}
                           </Table.Cell>
                           <Table.Cell>
                             {formatCop(linea.costoUnitario)}

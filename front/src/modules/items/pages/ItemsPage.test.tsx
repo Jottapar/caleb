@@ -2654,8 +2654,9 @@ it("un producto con código del fabricante pide las copias de cada etiqueta y sa
   const dialog = await openLabelsDialog(user, "Gaseosa");
   const caleb = within(dialog).getByLabelText("Copias con código de Caleb");
   const fabricante = within(dialog).getByLabelText("Copias con código del fabricante");
+  // Las del fabricante abren en 0: solo sale lo que se pide (code review del módulo)
   expect(caleb).toHaveValue("1");
-  expect(fabricante).toHaveValue("1");
+  expect(fabricante).toHaveValue("0");
   await user.clear(caleb);
   await user.type(caleb, "2");
   await user.clear(fabricante);
@@ -2684,6 +2685,8 @@ it("se pueden pedir solo las etiquetas del fabricante, con 0 de Caleb", async ()
   const dialog = await openLabelsDialog(user, "Gaseosa");
   await user.clear(within(dialog).getByLabelText("Copias con código de Caleb"));
   await user.type(within(dialog).getByLabelText("Copias con código de Caleb"), "0");
+  await user.clear(within(dialog).getByLabelText("Copias con código del fabricante"));
+  await user.type(within(dialog).getByLabelText("Copias con código del fabricante"), "1");
 
   expect(codigosDeEtiquetas(dialog)).toEqual(["Código de barras 7702004003508"]);
   expect(within(dialog).getByRole("button", { name: "Imprimir" })).toBeEnabled();

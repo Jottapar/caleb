@@ -410,7 +410,8 @@ it("un insumo con código del fabricante también ofrece sus dos etiquetas, sepa
   const dialog = await screen.findByRole("dialog", { name: "Etiquetas de Harina" });
 
   expect(within(dialog).getByLabelText("Copias con código de Caleb")).toHaveValue("1");
-  expect(within(dialog).getByLabelText("Copias con código del fabricante")).toHaveValue("1");
+  expect(within(dialog).getByLabelText("Copias con código del fabricante")).toHaveValue("0");
+  await user.type(within(dialog).getByLabelText("Copias con código del fabricante"), "{backspace}1");
   const etiquetas = within(dialog).getAllByRole("listitem");
   expect(etiquetas.map((etiqueta) => within(etiqueta).getByRole("img").getAttribute("alt"))).toEqual([
     "Código de barras P-2",
