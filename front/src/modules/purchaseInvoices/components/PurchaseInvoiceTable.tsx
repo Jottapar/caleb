@@ -1,7 +1,8 @@
-import { Button, Table } from "@chakra-ui/react";
+import { Badge, Button, Table } from "@chakra-ui/react";
 
 import { condicionLabel } from "../../../shared/lib/conditionLabel";
 import { formatCop } from "../../../shared/lib/formatters";
+import { estadoColor, estadoLabel } from "../purchaseInvoiceLabels";
 import type { PurchaseInvoice } from "../types";
 
 type Props = {
@@ -19,6 +20,7 @@ export function PurchaseInvoiceTable({ purchaseInvoices, onView }: Props) {
           <Table.ColumnHeader>Proveedor</Table.ColumnHeader>
           <Table.ColumnHeader>Condición</Table.ColumnHeader>
           <Table.ColumnHeader>Total</Table.ColumnHeader>
+          <Table.ColumnHeader>Estado</Table.ColumnHeader>
           <Table.ColumnHeader></Table.ColumnHeader>
         </Table.Row>
       </Table.Header>
@@ -30,6 +32,11 @@ export function PurchaseInvoiceTable({ purchaseInvoices, onView }: Props) {
             <Table.Cell>{compra.proveedor_nombre}</Table.Cell>
             <Table.Cell>{condicionLabel(compra.condicion)}</Table.Cell>
             <Table.Cell>{formatCop(compra.total)}</Table.Cell>
+            <Table.Cell>
+              <Badge colorPalette={estadoColor(compra.estado)}>
+                {estadoLabel(compra.estado)}
+              </Badge>
+            </Table.Cell>
             <Table.Cell>
               <Button size="sm" variant="ghost" onClick={() => onView(compra)}>
                 Ver

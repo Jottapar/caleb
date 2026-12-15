@@ -423,6 +423,7 @@ it("muestra la lista con número de factura, fecha, proveedor, condición y tota
     "Distribuidora Uno",
     "Crédito",
     "50.000 COP",
+    "Activa",
     "Ver",
   ]);
   expect(
@@ -435,6 +436,7 @@ it("muestra la lista con número de factura, fecha, proveedor, condición y tota
     "Distribuidora Uno",
     "Contado",
     "178.500 COP",
+    "Activa",
     "Ver",
   ]);
 });
@@ -647,4 +649,148 @@ it("si la compra no tiene notas, el detalle no muestra la línea de notas", asyn
   const dialog = await openDetail({ ...COMPRA_DETALLE, notas: "" }, user);
 
   expect(within(dialog).queryByText(/Notas/)).not.toBeInTheDocument();
+});
+
+// ---------- Cancelar una compra (historia 8k) ----------
+
+it("la lista muestra el estado de cada compra: Activa o Cancelada", async () => {
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () =>
+      HttpResponse.json([
+        COMPRA,
+        { ...COMPRA, id: 2, numero_documento: "FAC-2", estado: "anulado" },
+      ]),
+    ),
+  );
+
+  renderPage();
+
+  expect(
+    await screen.findByRole("cell", { name: "Activa" }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "Cancelada" })).toBeInTheDocument();
+});
+
+it("el detalle muestra el estado de la compra", async () => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail(
+    { ...COMPRA_DETALLE, estado: "anulado" },
+    user,
+  );
+
+  expect(within(dialog).getByText("Cancelada")).toBeInTheDocument();
+});
+
+it("cancela una compra desde el detalle tras confirmar y queda Cancelada", async () => {
+  let compra = { ...COMPRA_DETALLE };
+  let canceladaId: string | readonly string[] | undefined;
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([compra])),
+    http.post(`${PURCHASE_INVOICES_URL}/:id/cancel`, ({ params }) => {
+      canceladaId = params.id;
+      compra = { ...compra, estado: "anulado" };
+      return HttpResponse.json(compra);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const dialog = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+  await user.click(
+    within(dialog).getByRole("button", { name: "Cancelar compra" }),
+  );
+  const confirmDialog = await screen.findByRole("alertdialog");
+  await user.click(
+    within(confirmDialog).getByRole("button", { name: "Cancelar compra" }),
+  );
+
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+  );
+  expect(canceladaId).toBe("1");
+  expect(
+    await screen.findByRole("cell", { name: "Cancelada" }),
+  ).toBeInTheDocument();
+});
+
+it("no cancela la compra si cierro la confirmación sin confirmar", async () => {
+  let cancelo = false;
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([COMPRA_DETALLE])),
+    http.post(`${PURCHASE_INVOICES_URL}/:id/cancel`, () => {
+      cancelo = true;
+      return HttpResponse.json({ ...COMPRA_DETALLE, estado: "anulado" });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const dialog = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+  await user.click(
+    within(dialog).getByRole("button", { name: "Cancelar compra" }),
+  );
+  const confirmDialog = await screen.findByRole("alertdialog");
+  await user.click(
+    within(confirmDialog).getByRole("button", { name: "Cancelar" }),
+  );
+
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+  );
+  expect(cancelo).toBe(false);
+  expect(screen.getByRole("cell", { name: "Activa" })).toBeInTheDocument();
+});
+
+it("una compra cancelada no ofrece Cancelar compra", async () => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail(
+    { ...COMPRA_DETALLE, estado: "anulado" },
+    user,
+  );
+
+  expect(
+    within(dialog).queryByRole("button", { name: "Cancelar compra" }),
+  ).not.toBeInTheDocument();
+});
+
+it("muestra el error del backend en la confirmación si no se puede cancelar", async () => {
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([COMPRA_DETALLE])),
+    http.post(`${PURCHASE_INVOICES_URL}/:id/cancel`, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message:
+            "No se puede cancelar la compra: ya se usaron existencias de Harina",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const dialog = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+  await user.click(
+    within(dialog).getByRole("button", { name: "Cancelar compra" }),
+  );
+  const confirmDialog = await screen.findByRole("alertdialog");
+  await user.click(
+    within(confirmDialog).getByRole("button", { name: "Cancelar compra" }),
+  );
+
+  expect(
+    await within(confirmDialog).findByText(
+      "No se puede cancelar la compra: ya se usaron existencias de Harina",
+    ),
+  ).toBeInTheDocument();
 });

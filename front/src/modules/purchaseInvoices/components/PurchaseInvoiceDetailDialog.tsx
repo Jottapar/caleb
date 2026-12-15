@@ -1,8 +1,17 @@
-import { Dialog, Stack, Table, Text } from "@chakra-ui/react";
+import {
+  Badge,
+  Button,
+  Dialog,
+  HStack,
+  Stack,
+  Table,
+  Text,
+} from "@chakra-ui/react";
 
 import { condicionLabel } from "../../../shared/lib/conditionLabel";
 import { formatCop, formatQuantity } from "../../../shared/lib/formatters";
 import { unitSymbol } from "../../../shared/lib/units";
+import { estadoColor, estadoLabel } from "../purchaseInvoiceLabels";
 import type { PurchaseInvoice } from "../types";
 
 // "50.0000" en "kg" → "50 kg"; en presentaciones, cuántas fueron: "12 presentaciones",
@@ -17,6 +26,7 @@ function quantityLabel(cantidad: string, unidad: string) {
 type Props = {
   purchaseInvoice: PurchaseInvoice;
   onClose: () => void;
+  onCancelRequest: () => void;
 };
 
 // El detalle de una compra (historia 8i). Muestra lo que se copió al comprar: no depende de cómo
@@ -24,6 +34,7 @@ type Props = {
 export function PurchaseInvoiceDetailDialog({
   purchaseInvoice,
   onClose,
+  onCancelRequest,
 }: Props) {
   return (
     <Dialog.Root
@@ -41,6 +52,12 @@ export function PurchaseInvoiceDetailDialog({
           </Dialog.Header>
           <Dialog.Body>
             <Stack gap="1">
+              <HStack>
+                <Text>Estado:</Text>
+                <Badge colorPalette={estadoColor(purchaseInvoice.estado)}>
+                  {estadoLabel(purchaseInvoice.estado)}
+                </Badge>
+              </HStack>
               <Text>Proveedor: {purchaseInvoice.proveedor_nombre}</Text>
               <Text>Fecha: {purchaseInvoice.fecha}</Text>
               <Text>
@@ -51,7 +68,9 @@ export function PurchaseInvoiceDetailDialog({
                 <Text>Vencimiento: {purchaseInvoice.fecha_vencimiento}</Text>
               )}
               {/* Sin notas ('' en la base), la línea no aporta nada */}
-              {purchaseInvoice.notas && <Text>Notas: {purchaseInvoice.notas}</Text>}
+              {purchaseInvoice.notas && (
+                <Text>Notas: {purchaseInvoice.notas}</Text>
+              )}
             </Stack>
             <Table.Root size="sm" my="4">
               <Table.Header>
@@ -85,6 +104,19 @@ export function PurchaseInvoiceDetailDialog({
               </Text>
             </Stack>
           </Dialog.Body>
+          <Dialog.Footer>
+            {/* Solo en el detalle, nunca en la lista, para que no se pulse por accidente; y solo
+                si la compra está activa: una cancelada no se cancela de nuevo */}
+            {purchaseInvoice.estado === "emitido" && (
+              <Button
+                colorPalette="red"
+                variant="outline"
+                onClick={onCancelRequest}
+              >
+                Cancelar compra
+              </Button>
+            )}
+          </Dialog.Footer>
         </Dialog.Content>
       </Dialog.Positioner>
     </Dialog.Root>

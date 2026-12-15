@@ -23,3 +23,10 @@ def create_purchase_invoice(
 @router.get("", response_model=list[PurchaseInvoiceRead])
 def list_purchase_invoices(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_purchase_invoices(session, empresa_id)
+
+
+@router.post("/{purchase_invoice_id}/cancel", response_model=PurchaseInvoiceRead)
+def cancel_purchase_invoice(
+    purchase_invoice_id: int, session: SessionDep, empresa_id: CurrentCompanyId
+):
+    return service.cancel_purchase_invoice(session, purchase_invoice_id, empresa_id)

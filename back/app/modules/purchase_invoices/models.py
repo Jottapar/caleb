@@ -50,7 +50,8 @@ class PurchaseInvoiceItem(AuditMixin, table=True):
 
 class AccountPayablePayment(AuditMixin, table=True):
     """Un pago a una factura de compra. La deuda no se guarda: es `facturas_compra.total` menos
-    la suma de estos. En la historia 8 solo lo crea el pago automatico de una compra de contado."""
+    la suma de estos con estado `activo`. Por ahora solo lo crea el pago automatico de una compra
+    de contado."""
 
     __tablename__ = "pagos_cuentas_por_pagar"
 
@@ -59,4 +60,7 @@ class AccountPayablePayment(AuditMixin, table=True):
     factura_compra_id: int = Field(foreign_key="facturas_compra.id")
     monto: Decimal = Field(sa_type=Numeric(14, 2))
     fecha: date
+    # Valores validos (los valida el backend): activo, anulado. Al cancelar la compra (historia 8k)
+    # sus pagos pasan a anulado: no se borran y dejan de contar para la deuda.
+    estado: str = Field(max_length=20, default="activo")
     nota: str = Field(max_length=255, default="")

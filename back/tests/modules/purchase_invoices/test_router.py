@@ -774,3 +774,199 @@ def test_list_purchase_invoices_keeps_item_name_and_cost_copied_at_purchase(
     [linea] = compra["lineas"]
     assert linea["descripcion"] == "Pan"
     assert Decimal(linea["costo_unitario"]) == Decimal("1500")
+
+
+# ---------- Cancelar una compra (historia 8k) ----------
+
+
+def _register(logged_in_client, proveedor_id, lineas, **overrides) -> dict:
+    response = logged_in_client.post(
+        URL, json=_purchase(proveedor_id, lineas, **overrides), headers=_csrf_headers(logged_in_client)
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def _cancel(logged_in_client, invoice_id):
+    return logged_in_client.post(
+        f"{URL}/{invoice_id}/cancel", headers=_csrf_headers(logged_in_client)
+    )
+
+
+def test_cancel_purchase_invoice_marks_it_cancelled_and_keeps_it_in_the_list(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    compra = _register(logged_in_client, proveedor_id, [_line(pan)])
+
+    response = _cancel(logged_in_client, compra["id"])
+
+    assert response.status_code == 200
+    assert response.json()["estado"] == "anulado"
+    assert [(c["id"], c["estado"]) for c in logged_in_client.get(URL).json()] == [
+        (compra["id"], "anulado")
+    ]
+
+
+def test_cancel_purchase_invoice_reverts_stock(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    harina = _create_item(logged_in_client, session, nombre="Harina", unidad="g", contenido="1000")
+    shampoo = _create_item(
+        logged_in_client, session, nombre="Shampoo 250 ml", unidad="ml", contenido="250"
+    )
+    compra = _register(
+        logged_in_client,
+        proveedor_id,
+        [_line(harina, cantidad="50", unidad="kg"), _line(shampoo, cantidad="12", unidad="presentacion")],
+    )
+    assert _stock(logged_in_client, "Harina") == Decimal("50000")
+
+    _cancel(logged_in_client, compra["id"])
+
+    assert _stock(logged_in_client, "Harina") == Decimal("0")
+    assert _stock(logged_in_client, "Shampoo 250 ml") == Decimal("0")
+
+
+def test_cancel_contado_purchase_invoice_cancels_its_payment(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    compra = _register(logged_in_client, proveedor_id, [_line(pan)], condicion="contado")
+    [pago] = _payments(session, compra["id"])
+    assert pago.estado == "activo"
+
+    _cancel(logged_in_client, compra["id"])
+
+    # El pago no se borra: queda anulado y deja de contar
+    [pago] = _payments(session, compra["id"])
+    session.refresh(pago)
+    assert pago.estado == "anulado"
+
+
+def _create_cliente(logged_in_client) -> int:
+    return logged_in_client.post(
+        THIRD_PARTIES_URL,
+        json={"tipo": "cliente", "nombre": "Cliente", **THIRD_PARTY_DATA, "documento": "999"},
+        headers=_csrf_headers(logged_in_client),
+    ).json()["id"]
+
+
+def _sell(logged_in_client, cliente_id, item, cantidad):
+    """Vende con un recibo de contado: gasta existencias de lo que entro con la compra."""
+    response = logged_in_client.post(
+        "/api/v1/receipts",
+        json={
+            "tercero_id": cliente_id,
+            "condicion": "contado",
+            "lineas": [{"item_id": item["id"], "cantidad": cantidad, "precio_unitario": "5000"}],
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+    assert response.status_code == 201
+
+
+def test_cancel_rejects_when_stock_was_already_used(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    queso = _create_item(logged_in_client, session, nombre="Queso")
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+    leche = _create_item(logged_in_client, session, nombre="Leche")
+    compra = _register(
+        logged_in_client,
+        proveedor_id,
+        [_line(queso, cantidad="10"), _line(pan, cantidad="50"), _line(leche, cantidad="5")],
+    )
+    # Se vendio parte del pan y del queso: ya no alcanza para devolver lo que entro
+    cliente_id = _create_cliente(logged_in_client)
+    _sell(logged_in_client, cliente_id, pan, "30")
+    _sell(logged_in_client, cliente_id, queso, "1")
+
+    response = _cancel(logged_in_client, compra["id"])
+
+    assert response.status_code == 422
+    assert (
+        response.json()["message"]
+        == "No se puede cancelar la compra: ya se usaron existencias de Pan, Queso"
+    )
+    # Nada cambio: la compra sigue activa, las existencias igual y el pago activo
+    assert [c["estado"] for c in logged_in_client.get(URL).json()] == ["emitido"]
+    assert _stock(logged_in_client, "Pan") == Decimal("20")
+    assert _stock(logged_in_client, "Leche") == Decimal("5")
+    [pago] = _payments(session, compra["id"])
+    session.refresh(pago)
+    assert pago.estado == "activo"
+
+
+def test_cancel_rejects_already_cancelled_purchase_invoice(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    compra = _register(logged_in_client, proveedor_id, [_line(pan, cantidad="5")])
+    _cancel(logged_in_client, compra["id"])
+
+    response = _cancel(logged_in_client, compra["id"])
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Solo se puede cancelar una compra activa"
+    # No se devolvio dos veces lo que entro
+    assert _stock(logged_in_client, "Pan") == Decimal("0")
+
+
+def test_cancel_purchase_invoice_from_other_company_returns_404(logged_in_client, session):
+    otra_empresa = _other_company(session)
+    otro_impuesto = Tax(empresa_id=otra_empresa.id, nombre="Sin impuesto", porcentaje=0)
+    session.add(otro_impuesto)
+    session.flush()
+    ajeno_proveedor = third_parties_service.create_third_party(
+        session,
+        otra_empresa.id,
+        ThirdPartyCreate(tipo="proveedor", nombre="Proveedor Ajeno", **THIRD_PARTY_DATA),
+    )
+    ajeno_item = items_service.create_item(
+        session,
+        empresa_id=otra_empresa.id,
+        nombre="Item Ajeno",
+        impuesto_id=otro_impuesto.id,
+        contenido=Decimal(1),
+    )
+    ajena = purchase_invoices_service.create_purchase_invoice(
+        session,
+        otra_empresa.id,
+        PurchaseInvoiceCreate(
+            tercero_id=ajeno_proveedor.id,
+            numero_documento="AJENA-1",
+            condicion="contado",
+            impuestos_total=Decimal(0),
+            lineas=[
+                PurchaseInvoiceItemCreate(
+                    item_id=ajeno_item.id, cantidad=Decimal(1), unidad="und", costo_unitario=Decimal(1000)
+                )
+            ],
+        ),
+    )
+
+    response = _cancel(logged_in_client, ajena.id)
+
+    assert response.status_code == 404
+    session.refresh(session.get(PurchaseInvoice, ajena.id))
+    assert session.get(PurchaseInvoice, ajena.id).estado == "emitido"
+
+
+def test_cancel_purchase_invoice_requires_authentication(client):
+    response = client.post(f"{URL}/1/cancel")
+
+    assert response.status_code == 401
+
+
+def test_cancelled_purchase_invoice_number_stays_taken(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    compra = _register(logged_in_client, proveedor_id, [_line(pan)], numero_documento="FAC-12")
+    _cancel(logged_in_client, compra["id"])
+
+    response = logged_in_client.post(
+        URL,
+        json=_purchase(proveedor_id, [_line(pan)], numero_documento="FAC-12"),
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Ya registraste la factura FAC-12 de este proveedor"

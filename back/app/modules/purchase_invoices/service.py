@@ -240,3 +240,78 @@ def list_purchase_invoices(session: Session, empresa_id: int) -> list[PurchaseIn
         .order_by(PurchaseInvoice.fecha.desc(), PurchaseInvoice.id.desc())
     ).all()
     return [_with_lines(session, invoice) for invoice in invoices]
+
+
+def _get_purchase_invoice(session: Session, invoice_id: int, empresa_id: int) -> PurchaseInvoice:
+    invoice = session.exec(
+        select(PurchaseInvoice).where(
+            PurchaseInvoice.id == invoice_id, PurchaseInvoice.empresa_id == empresa_id
+        )
+    ).first()
+    if not invoice:
+        raise NotFoundError("Compra", invoice_id)
+    return invoice
+
+
+def _validate_stock_to_return(session: Session, entradas: list[InventoryMovement]) -> None:
+    """Lo que entro con la compra tiene que seguir ahi para poder devolverlo: si ya se uso o se
+    vendio, la compra no se cancela (el inventario nunca queda en negativo)."""
+    # Un producto puede venir en varias lineas: se suma todo lo que entro de cada uno
+    entro: dict[int, Decimal] = {}
+    for entrada in entradas:
+        entro[entrada.item_id] = entro.get(entrada.item_id, Decimal(0)) + entrada.cantidad
+    sin_alcance = sorted(
+        session.get(Item, item_id).nombre
+        for item_id, cantidad in entro.items()
+        if items_service.get_stock(session, item_id) < cantidad
+    )
+    if sin_alcance:
+        raise BusinessError(
+            f"No se puede cancelar la compra: ya se usaron existencias de {', '.join(sin_alcance)}"
+        )
+
+
+def cancel_purchase_invoice(
+    session: Session, invoice_id: int, empresa_id: int
+) -> PurchaseInvoiceRead:
+    """Cancela una compra (historia 8k): no se borra, queda `anulado` y sigue en la lista."""
+    invoice = _get_purchase_invoice(session, invoice_id, empresa_id)
+    if invoice.estado != "emitido":
+        raise BusinessError("Solo se puede cancelar una compra activa")
+
+    # Se revierte cada entrada que la compra creo, con la misma cantidad (ya en la unidad del
+    # producto) y el mismo costo: lo que de verdad entro, no lo que hoy diga el producto.
+    entradas = session.exec(
+        select(InventoryMovement).where(
+            InventoryMovement.empresa_id == empresa_id,
+            InventoryMovement.origen == "compra",
+            InventoryMovement.origen_id == invoice.id,
+            InventoryMovement.tipo == "entrada",
+        )
+    ).all()
+    _validate_stock_to_return(session, entradas)
+    for entrada in entradas:
+        session.add(
+            InventoryMovement(
+                empresa_id=empresa_id,
+                item_id=entrada.item_id,
+                tipo="salida",
+                cantidad=entrada.cantidad,
+                costo_unitario=entrada.costo_unitario,
+                origen="compra",
+                origen_id=invoice.id,
+            )
+        )
+
+    # Todos los pagos de la compra se anulan, no se borran: queda el rastro de que existieron
+    pagos = session.exec(
+        select(AccountPayablePayment).where(AccountPayablePayment.factura_compra_id == invoice.id)
+    ).all()
+    for pago in pagos:
+        pago.estado = "anulado"
+        session.add(pago)
+
+    invoice.estado = "anulado"
+    session.add(invoice)
+    session.commit()
+    return _with_lines(session, invoice)

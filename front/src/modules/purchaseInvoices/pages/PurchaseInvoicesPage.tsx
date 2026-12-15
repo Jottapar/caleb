@@ -1,6 +1,7 @@
 import {
   Button,
   Center,
+  Dialog,
   Heading,
   HStack,
   Spinner,
@@ -16,24 +17,29 @@ import { useThirdParties } from "../../thirdParties";
 import { CreatePurchaseInvoiceDialog } from "../components/CreatePurchaseInvoiceDialog";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
 import { PurchaseInvoiceTable } from "../components/PurchaseInvoiceTable";
+import { useCancelPurchaseInvoice } from "../hooks/useCancelPurchaseInvoice";
 import { useCreatePurchaseInvoice } from "../hooks/useCreatePurchaseInvoice";
 import { usePurchaseInvoices } from "../hooks/usePurchaseInvoices";
 import type { PurchaseInvoice, PurchaseInvoiceCreate } from "../types";
 
 const GENERIC_CREATE_ERROR =
   "No se pudo registrar la compra. Intenta de nuevo.";
+const GENERIC_CANCEL_ERROR = "No se pudo cancelar la compra. Intenta de nuevo.";
 
 export function PurchaseInvoicesPage() {
   const purchaseInvoices = usePurchaseInvoices();
   const thirdParties = useThirdParties();
   const items = useItems();
   const createPurchaseInvoice = useCreatePurchaseInvoice();
+  const cancelPurchaseInvoice = useCancelPurchaseInvoice();
   const [creating, setCreating] = useState(false);
   // El número de la última compra registrada, para avisar que quedó guardada ("" = sin aviso).
   // Mientras no exista la lista de compras (historia 8b), este aviso es lo único que la confirma.
   const [registrada, setRegistrada] = useState("");
   // La compra cuyo detalle está abierto (null = ninguno)
   const [viewing, setViewing] = useState<PurchaseInvoice | null>(null);
+  // La compra que se está por cancelar: la confirmación está abierta (null = cerrada)
+  const [canceling, setCanceling] = useState<PurchaseInvoice | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -62,6 +68,22 @@ export function PurchaseInvoicesPage() {
     setCreating(true);
   }
 
+  // Como en recibos: el detalle se cierra y se abre la confirmación
+  function handleCancelRequest() {
+    cancelPurchaseInvoice.reset();
+    setCanceling(viewing);
+    setViewing(null);
+  }
+
+  function handleConfirmCancel() {
+    if (!canceling) {
+      return;
+    }
+    cancelPurchaseInvoice.mutate(canceling.id, {
+      onSuccess: () => setCanceling(null),
+    });
+  }
+
   function handleConfirm(data: PurchaseInvoiceCreate) {
     createPurchaseInvoice.mutate(data, {
       onSuccess: (compra) => {
@@ -70,6 +92,10 @@ export function PurchaseInvoicesPage() {
       },
     });
   }
+
+  const cancelErrorMessage = cancelPurchaseInvoice.isError
+    ? (backendMessage(cancelPurchaseInvoice.error) ?? GENERIC_CANCEL_ERROR)
+    : null;
 
   const errorMessage = createPurchaseInvoice.isError
     ? (backendMessage(createPurchaseInvoice.error) ?? GENERIC_CREATE_ERROR)
@@ -117,7 +143,55 @@ export function PurchaseInvoicesPage() {
         <PurchaseInvoiceDetailDialog
           purchaseInvoice={viewing}
           onClose={() => setViewing(null)}
+          onCancelRequest={handleCancelRequest}
         />
+      )}
+      {canceling && (
+        <Dialog.Root
+          role="alertdialog"
+          open
+          onOpenChange={(details) => !details.open && setCanceling(null)}
+        >
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>
+                  Cancelar compra {canceling.numero_documento}
+                </Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Text>
+                  ¿Seguro que quieres cancelar la compra{" "}
+                  {canceling.numero_documento}? Lo que entró al inventario se
+                  descuenta y su pago, si tiene, queda anulado. Esta acción no
+                  se puede deshacer.
+                </Text>
+                {/* Si el backend la rechaza (por ejemplo, ya se usó lo que entró), la confirmación
+                    queda abierta con el motivo a la vista */}
+                {cancelErrorMessage && (
+                  <Text color="fg.error" mt="2">
+                    {cancelErrorMessage}
+                  </Text>
+                )}
+              </Dialog.Body>
+              <Dialog.Footer>
+                <HStack>
+                  <Button variant="outline" onClick={() => setCanceling(null)}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    colorPalette="red"
+                    loading={cancelPurchaseInvoice.isPending}
+                    onClick={handleConfirmCancel}
+                  >
+                    Cancelar compra
+                  </Button>
+                </HStack>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
       )}
       {creating && (
         <CreatePurchaseInvoiceDialog
