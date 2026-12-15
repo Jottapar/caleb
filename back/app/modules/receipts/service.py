@@ -1,9 +1,10 @@
-from datetime import date, datetime
-from zoneinfo import ZoneInfo
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlmodel import Session, select
 
+from app.core.dates import today_in_colombia
+from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
 from app.core.units import convert
 from app.modules.banks.models import Bank
@@ -35,8 +36,6 @@ from app.modules.technical_sheets.service import sheet_cost
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
-# Solo Colombia: "hoy" es el dia en Bogota, no el del servidor (que puede estar en UTC)
-COLOMBIA_TIMEZONE = ZoneInfo("America/Bogota")
 VALID_RECEIPT_THIRD_PARTY_TYPES = {"cliente"}
 VALID_CONDITIONS = {"contado", "credito"}
 MAX_PAYMENT_NOTE_LENGTH = 255
@@ -45,16 +44,13 @@ CASH = "Efectivo"
 MAX_PAYMENT_REFERENCE_LENGTH = 100
 
 
-def _round(monto: Decimal) -> Decimal:
-    return monto.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
 
 def _margin(precio: Decimal, costo: Decimal) -> Decimal | None:
     """Margen % = (precio - costo) / precio x 100, con 2 decimales. Con precio 0 no se puede
     dividir: el margen queda vacio (None). Negativo es vender a perdida (historia 4j)."""
     if precio == 0:
         return None
-    return _round((precio - costo) / precio * 100)
+    return round_two_decimals((precio - costo) / precio * 100)
 
 
 def _validate_third_party(session: Session, tercero_id: int, empresa_id: int) -> None:
@@ -204,7 +200,7 @@ def create_receipt(
     _validate_stock(session, demanda)
 
     # Hoy en Colombia, no el dia del servidor (que puede estar en UTC)
-    fecha = _today_in_colombia()
+    fecha = today_in_colombia()
     receipt = Receipt(
         empresa_id=empresa_id,
         tercero_id=tercero_id,
@@ -221,8 +217,8 @@ def create_receipt(
     subtotal = Decimal(0)
     impuestos_total = Decimal(0)
     for linea, item, tax in items_by_line:
-        total_linea = _round(linea.cantidad * linea.precio_unitario)
-        impuesto_linea = _round(total_linea * tax.porcentaje / 100)
+        total_linea = round_two_decimals(linea.cantidad * linea.precio_unitario)
+        impuesto_linea = round_two_decimals(total_linea * tax.porcentaje / 100)
         session.add(
             ReceiptItemLine(
                 recibo_id=receipt.id,
@@ -251,8 +247,8 @@ def create_receipt(
         impuestos_total += impuesto_linea
 
     for linea, sheet, tax, insumos in sheets_by_line:
-        total_linea = _round(linea.cantidad * linea.precio_unitario)
-        impuesto_linea = _round(total_linea * tax.porcentaje / 100)
+        total_linea = round_two_decimals(linea.cantidad * linea.precio_unitario)
+        impuesto_linea = round_two_decimals(total_linea * tax.porcentaje / 100)
         session.add(
             ReceiptSheetLine(
                 recibo_id=receipt.id,
@@ -379,7 +375,7 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
     lineas_read = [
         ReceiptItemLineRead(
             **linea.model_dump(),
-            costo_total=_round(linea.costo_unitario * linea.cantidad),
+            costo_total=round_two_decimals(linea.costo_unitario * linea.cantidad),
             margen=_margin(linea.precio_unitario, linea.costo_unitario),
         )
         for linea in lineas
@@ -387,7 +383,7 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
     lineas_fichas_read = [
         ReceiptSheetLineRead(
             **linea.model_dump(),
-            costo_total=_round(linea.costo_unitario * linea.cantidad),
+            costo_total=round_two_decimals(linea.costo_unitario * linea.cantidad),
             margen=_margin(linea.precio_unitario, linea.costo_unitario),
         )
         for linea in lineas_fichas
@@ -407,7 +403,7 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
     vencido = (
         receipt.estado == "emitido"
         and saldo > 0
-        and receipt.fecha_vencimiento < _today_in_colombia()
+        and receipt.fecha_vencimiento < today_in_colombia()
     )
     return ReceiptRead(
         **receipt.model_dump(),
@@ -509,10 +505,6 @@ def cancel_receipt(session: Session, receipt_id: int, empresa_id: int) -> Receip
     return _with_lines(session, receipt)
 
 
-def _today_in_colombia() -> date:
-    return datetime.now(COLOMBIA_TIMEZONE).date()
-
-
 def _is_active_bank(session: Session, nombre: str) -> bool:
     """¿Hay un banco activo del catalogo con ese nombre? (historia 6b)"""
     return session.exec(select(Bank).where(Bank.nombre == nombre, Bank.activo)).first() is not None
@@ -575,7 +567,7 @@ def register_payment(
             empresa_id=empresa_id,
             recibo_id=receipt.id,
             monto=monto,
-            fecha=_today_in_colombia(),
+            fecha=today_in_colombia(),
             nota=nota,
             medio=medio,
             numero_cuenta=numero_cuenta,
@@ -600,7 +592,7 @@ def change_due_date(
         or get_balance(session, receipt) <= 0
     ):
         raise BusinessError("Solo se puede cambiar el vencimiento de un recibo a credito pendiente")
-    if fecha_vencimiento < _today_in_colombia():
+    if fecha_vencimiento < today_in_colombia():
         raise BusinessError("La fecha de vencimiento no puede ser anterior a hoy")
     receipt.fecha_vencimiento = fecha_vencimiento
     session.add(receipt)

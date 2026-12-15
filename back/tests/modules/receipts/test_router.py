@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlmodel import select
 
+from app.core import dates
 from app.modules.banks.models import Bank
 from app.modules.companies.models import Company
 from app.modules.items import service as items_service
@@ -2027,7 +2028,7 @@ class _RelojA11pmEnBogota(datetime):
 def test_register_payment_saves_it_with_today_date_and_lowers_balance(
     logged_in_client, session, monkeypatch
 ):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     # 3 panes de $5.000 a crédito: debe $15.000
     recibo = _credit_receipt(logged_in_client, session)
 
@@ -2232,7 +2233,7 @@ def _patch_due_date(logged_in_client, receipt_id: int, **body):
 def test_change_due_date_saves_it_and_accounts_receivable_shows_it(
     logged_in_client, session, monkeypatch
 ):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     # Vence el 2026-12-01; hoy en Bogotá es el 2026-12-10
     recibo = _credit_receipt(logged_in_client, session)
 
@@ -2246,7 +2247,7 @@ def test_change_due_date_saves_it_and_accounts_receivable_shows_it(
 
 def test_change_due_date_accepts_today_in_colombia(logged_in_client, session, monkeypatch):
     # En Bogotá todavía es el 10; en UTC ya es el 11. El 10 tiene que valer.
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     recibo = _credit_receipt(logged_in_client, session)
 
     response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-10")
@@ -2258,7 +2259,7 @@ def test_change_due_date_accepts_today_in_colombia(logged_in_client, session, mo
 def test_change_due_date_accepts_a_date_earlier_than_the_current_one(
     logged_in_client, session, monkeypatch
 ):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     recibo = _credit_receipt(logged_in_client, session)
     _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-31")
 
@@ -2270,7 +2271,7 @@ def test_change_due_date_accepts_a_date_earlier_than_the_current_one(
 
 
 def test_change_due_date_rejects_a_past_date(logged_in_client, session, monkeypatch):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     recibo = _credit_receipt(logged_in_client, session)
 
     response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-09")
@@ -2290,7 +2291,7 @@ def test_change_due_date_requires_the_date(logged_in_client, session):
 
 
 def test_change_due_date_rejects_paid_receipt(logged_in_client, session, monkeypatch):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     # Debe $15.000 y se le abona todo
     recibo = _credit_receipt(logged_in_client, session)
     _post_payment(logged_in_client, recibo["id"], monto="15000")
@@ -2303,7 +2304,7 @@ def test_change_due_date_rejects_paid_receipt(logged_in_client, session, monkeyp
 
 
 def test_change_due_date_rejects_cancelled_receipt(logged_in_client, session, monkeypatch):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     recibo = _credit_receipt(logged_in_client, session)
     logged_in_client.post(f"{URL}/{recibo['id']}/cancel", headers=_csrf_headers(logged_in_client))
 
@@ -2315,7 +2316,7 @@ def test_change_due_date_rejects_cancelled_receipt(logged_in_client, session, mo
 
 
 def test_change_due_date_rejects_cash_receipt(logged_in_client, session, monkeypatch):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     recibo = _cash_receipt(logged_in_client, session)
 
     response = _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-24")
@@ -2330,7 +2331,7 @@ def test_change_due_date_rejects_cash_receipt(logged_in_client, session, monkeyp
 def test_change_due_date_returns_404_for_other_company_receipt(
     logged_in_client, session, monkeypatch
 ):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     otra_empresa = Company(nombre="Otra Empresa")
     session.add(otra_empresa)
     session.flush()
@@ -2381,7 +2382,7 @@ def test_change_due_date_requires_authentication(client):
 def test_changing_due_date_saves_the_editor_as_updated_by(
     logged_in_client, session, monkeypatch, log_in_as_other_admin
 ):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     recibo = _credit_receipt(logged_in_client, session)
     johan = session.exec(select(User.id).where(User.email == EMAIL)).one()
     maria = log_in_as_other_admin(logged_in_client)
@@ -2402,7 +2403,7 @@ def test_changing_due_date_saves_the_editor_as_updated_by(
 def test_accounts_receivable_marks_overdue_receipt_with_debt(
     logged_in_client, session, monkeypatch
 ):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     # Vence el 2026-12-01 y no tiene abonos: debe y ya venció
     recibo = _credit_receipt(logged_in_client, session)
 
@@ -2414,7 +2415,7 @@ def test_accounts_receivable_marks_overdue_receipt_with_debt(
 def test_accounts_receivable_receipt_due_today_is_not_overdue(
     logged_in_client, session, monkeypatch
 ):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     recibo = _credit_receipt(logged_in_client, session)
     # Vence hoy en Bogotá: todavía no está vencido (lo estará desde mañana)
     _patch_due_date(logged_in_client, recibo["id"], fecha_vencimiento="2026-12-10")
@@ -2427,7 +2428,7 @@ def test_accounts_receivable_receipt_due_today_is_not_overdue(
 def test_accounts_receivable_paid_receipt_with_past_due_date_is_not_overdue(
     logged_in_client, session, monkeypatch
 ):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     # Vence el 2026-12-01, pero un abono de $15.000 cubre los 3 panes de $5.000
     recibo = _credit_receipt(logged_in_client, session)
     _post_payment(logged_in_client, recibo["id"], monto="15000")
@@ -2440,7 +2441,7 @@ def test_accounts_receivable_paid_receipt_with_past_due_date_is_not_overdue(
 
 
 def test_cash_receipt_is_never_overdue(logged_in_client, session, monkeypatch):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     cliente_id = _create_cliente(logged_in_client)
     recibo = _create_receipt_for(logged_in_client, session, cliente_id)
     # Una venta de contado vieja: su vencimiento es la fecha de la venta, que ya pasó. La API
@@ -2457,7 +2458,7 @@ def test_cash_receipt_is_never_overdue(logged_in_client, session, monkeypatch):
 
 
 def test_cancelled_receipt_is_never_overdue(logged_in_client, session, monkeypatch):
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     # Vence el 2026-12-01 y se anula: al anularlo vuelve a "deber" su total, pero no está vencido
     recibo = _credit_receipt(logged_in_client, session)
     logged_in_client.post(f"{URL}/{recibo['id']}/cancel", headers=_csrf_headers(logged_in_client))
@@ -2472,7 +2473,7 @@ def test_cancelled_receipt_is_never_overdue(logged_in_client, session, monkeypat
 
 def test_create_receipt_uses_today_in_colombia(logged_in_client, session, monkeypatch):
     # En Bogotá todavía es el 2026-12-10 a las 11 p. m.; en UTC ya es el 11
-    monkeypatch.setattr(receipts_service, "datetime", _RelojA11pmEnBogota)
+    monkeypatch.setattr(dates, "datetime", _RelojA11pmEnBogota)
     cliente_id = _create_cliente(logged_in_client)
 
     recibo = _create_receipt_for(logged_in_client, session, cliente_id)
