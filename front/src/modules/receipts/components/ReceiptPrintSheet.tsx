@@ -5,7 +5,7 @@ import { PrintSheet } from "../../../shared/components/ui/PrintSheet";
 import { formatCop, formatQuantity } from "../../../shared/lib/formatters";
 import { useCurrentUser } from "../../auth";
 import type { Company } from "../../company";
-import { condicionLabel } from "../receiptLabels";
+import { condicionLabel } from "../../../shared/lib/conditionLabel";
 import type { Receipt } from "../types";
 
 type Props = {

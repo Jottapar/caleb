@@ -1,5 +1,6 @@
 import { Table } from "@chakra-ui/react";
 
+import { condicionLabel } from "../../../shared/lib/conditionLabel";
 import { formatCop } from "../../../shared/lib/formatters";
 import type { PurchaseInvoice } from "../types";
 
@@ -25,9 +26,7 @@ export function PurchaseInvoiceTable({ purchaseInvoices }: Props) {
             <Table.Cell>{compra.numero_documento}</Table.Cell>
             <Table.Cell>{compra.fecha}</Table.Cell>
             <Table.Cell>{compra.proveedor_nombre}</Table.Cell>
-            <Table.Cell>
-              {compra.condicion === "credito" ? "Crédito" : "Contado"}
-            </Table.Cell>
+            <Table.Cell>{condicionLabel(compra.condicion)}</Table.Cell>
             <Table.Cell>{formatCop(compra.total)}</Table.Cell>
           </Table.Row>
         ))}

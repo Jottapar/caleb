@@ -1,6 +1,7 @@
 import { Badge, Button, HStack, Table } from "@chakra-ui/react";
 
-import { condicionLabel, estadoColor, estadoLabel, isPaid } from "../receiptLabels";
+import { condicionLabel } from "../../../shared/lib/conditionLabel";
+import { estadoColor, estadoLabel, isPaid } from "../receiptLabels";
 import type { Receipt } from "../types";
 
 type Props = {
