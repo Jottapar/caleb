@@ -747,3 +747,30 @@ def test_list_purchase_invoices_requires_authentication(client):
     response = client.get(URL)
 
     assert response.status_code == 401
+
+
+# ---------- Ver el detalle de una compra (historia 8i) ----------
+
+
+def test_list_purchase_invoices_keeps_item_name_and_cost_copied_at_purchase(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan", costo="2000")
+    logged_in_client.post(
+        URL,
+        json=_purchase(proveedor_id, [_line(pan, cantidad="3", costo_unitario="1500")]),
+        headers=_csrf_headers(logged_in_client),
+    )
+    editado = logged_in_client.patch(
+        f"{ITEMS_URL}/{pan['id']}",
+        json={"nombre": "Pan integral", "costo": "9999"},
+        headers=_csrf_headers(logged_in_client),
+    )
+    assert editado.status_code == 200
+
+    [compra] = logged_in_client.get(URL).json()
+
+    [linea] = compra["lineas"]
+    assert linea["descripcion"] == "Pan"
+    assert Decimal(linea["costo_unitario"]) == Decimal("1500")

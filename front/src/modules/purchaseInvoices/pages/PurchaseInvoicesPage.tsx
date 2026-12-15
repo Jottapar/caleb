@@ -14,10 +14,11 @@ import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useItems } from "../../items/hooks/useItems";
 import { useThirdParties } from "../../thirdParties";
 import { CreatePurchaseInvoiceDialog } from "../components/CreatePurchaseInvoiceDialog";
+import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
 import { PurchaseInvoiceTable } from "../components/PurchaseInvoiceTable";
 import { useCreatePurchaseInvoice } from "../hooks/useCreatePurchaseInvoice";
 import { usePurchaseInvoices } from "../hooks/usePurchaseInvoices";
-import type { PurchaseInvoiceCreate } from "../types";
+import type { PurchaseInvoice, PurchaseInvoiceCreate } from "../types";
 
 const GENERIC_CREATE_ERROR =
   "No se pudo registrar la compra. Intenta de nuevo.";
@@ -31,6 +32,8 @@ export function PurchaseInvoicesPage() {
   // El número de la última compra registrada, para avisar que quedó guardada ("" = sin aviso).
   // Mientras no exista la lista de compras (historia 8b), este aviso es lo único que la confirma.
   const [registrada, setRegistrada] = useState("");
+  // La compra cuyo detalle está abierto (null = ninguno)
+  const [viewing, setViewing] = useState<PurchaseInvoice | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -96,7 +99,10 @@ export function PurchaseInvoicesPage() {
       )}
       {compras.length > 0 && (
         <>
-          <PurchaseInvoiceTable purchaseInvoices={pageCompras} />
+          <PurchaseInvoiceTable
+            purchaseInvoices={pageCompras}
+            onView={setViewing}
+          />
           <TablePagination
             itemsPerPageLabel="Compras por página"
             count={compras.length}
@@ -106,6 +112,12 @@ export function PurchaseInvoicesPage() {
             onPageSizeChange={handlePageSizeChange}
           />
         </>
+      )}
+      {viewing && (
+        <PurchaseInvoiceDetailDialog
+          purchaseInvoice={viewing}
+          onClose={() => setViewing(null)}
+        />
       )}
       {creating && (
         <CreatePurchaseInvoiceDialog

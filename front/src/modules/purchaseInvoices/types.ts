@@ -12,6 +12,18 @@ export type PurchaseInvoice = {
   impuestos_total: string;
   total: string;
   notas: string;
+  lineas: PurchaseInvoiceItem[];
+};
+
+// Un ítem de la compra, con el nombre y el costo copiados al comprar
+export type PurchaseInvoiceItem = {
+  id: number;
+  item_id: number;
+  descripcion: string;
+  cantidad: string; // "50.0000", en la unidad de la línea
+  unidad: string; // "kg", "g"... o "presentacion"
+  costo_unitario: string; // antes de impuesto, por la unidad de la línea
+  total_linea: string;
 };
 
 // Una línea del carrito de la compra, tal como se escribió (cantidad y costo en la unidad de la

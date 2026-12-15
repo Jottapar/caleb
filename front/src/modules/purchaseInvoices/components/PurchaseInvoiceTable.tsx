@@ -1,4 +1,4 @@
-import { Table } from "@chakra-ui/react";
+import { Button, Table } from "@chakra-ui/react";
 
 import { condicionLabel } from "../../../shared/lib/conditionLabel";
 import { formatCop } from "../../../shared/lib/formatters";
@@ -6,9 +6,10 @@ import type { PurchaseInvoice } from "../types";
 
 type Props = {
   purchaseInvoices: PurchaseInvoice[];
+  onView: (purchaseInvoice: PurchaseInvoice) => void;
 };
 
-export function PurchaseInvoiceTable({ purchaseInvoices }: Props) {
+export function PurchaseInvoiceTable({ purchaseInvoices, onView }: Props) {
   return (
     <Table.Root>
       <Table.Header>
@@ -18,6 +19,7 @@ export function PurchaseInvoiceTable({ purchaseInvoices }: Props) {
           <Table.ColumnHeader>Proveedor</Table.ColumnHeader>
           <Table.ColumnHeader>Condición</Table.ColumnHeader>
           <Table.ColumnHeader>Total</Table.ColumnHeader>
+          <Table.ColumnHeader></Table.ColumnHeader>
         </Table.Row>
       </Table.Header>
       <Table.Body>
@@ -28,6 +30,11 @@ export function PurchaseInvoiceTable({ purchaseInvoices }: Props) {
             <Table.Cell>{compra.proveedor_nombre}</Table.Cell>
             <Table.Cell>{condicionLabel(compra.condicion)}</Table.Cell>
             <Table.Cell>{formatCop(compra.total)}</Table.Cell>
+            <Table.Cell>
+              <Button size="sm" variant="ghost" onClick={() => onView(compra)}>
+                Ver
+              </Button>
+            </Table.Cell>
           </Table.Row>
         ))}
       </Table.Body>

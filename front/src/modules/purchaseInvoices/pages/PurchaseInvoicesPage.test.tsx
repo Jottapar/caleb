@@ -423,6 +423,7 @@ it("muestra la lista con número de factura, fecha, proveedor, condición y tota
     "Distribuidora Uno",
     "Crédito",
     "50.000 COP",
+    "Ver",
   ]);
   expect(
     within(filas[2])
@@ -434,6 +435,7 @@ it("muestra la lista con número de factura, fecha, proveedor, condición y tota
     "Distribuidora Uno",
     "Contado",
     "178.500 COP",
+    "Ver",
   ]);
 });
 
@@ -508,4 +510,141 @@ it("si la lista no carga, lo dice en vez de mostrarse vacía", async () => {
   expect(
     screen.queryByText("No tienes compras registradas"),
   ).not.toBeInTheDocument();
+});
+
+// ---------- Ver el detalle de una compra (historia 8i) ----------
+
+const COMPRA_DETALLE = {
+  ...COMPRA,
+  notas: "Llegó una caja golpeada",
+  subtotal: "150000.00",
+  impuestos_total: "28500.00",
+  total: "178500.00",
+  lineas: [
+    {
+      id: 1,
+      item_id: 1,
+      descripcion: "Harina",
+      cantidad: "50.0000",
+      unidad: "kg",
+      costo_unitario: "3000.00",
+      total_linea: "150000.00",
+    },
+  ],
+};
+
+async function openDetail(
+  compra: object,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([compra])),
+  );
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  return screen.findByRole("dialog", {
+    name: `Compra ${(compra as { numero_documento: string }).numero_documento}`,
+  });
+}
+
+it("al pulsar Ver muestra el número de factura, el proveedor, la fecha, la condición y las notas", async () => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail(COMPRA_DETALLE, user);
+
+  expect(within(dialog).getByText("Compra FAC-100")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("Proveedor: Distribuidora Uno"),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByText("Fecha: 2026-12-14")).toBeInTheDocument();
+  expect(within(dialog).getByText("Condición: Contado")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("Notas: Llegó una caja golpeada"),
+  ).toBeInTheDocument();
+});
+
+it("el vencimiento sale solo si la compra es a crédito", async () => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail(
+    {
+      ...COMPRA_DETALLE,
+      condicion: "credito",
+      fecha_vencimiento: "2027-01-13",
+    },
+    user,
+  );
+
+  expect(
+    within(dialog).getByText("Vencimiento: 2027-01-13"),
+  ).toBeInTheDocument();
+});
+
+it("una compra de contado no muestra vencimiento", async () => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail(COMPRA_DETALLE, user);
+
+  expect(within(dialog).queryByText(/Vencimiento/)).not.toBeInTheDocument();
+});
+
+it("muestra cada ítem con nombre, cantidad y unidad, costo unitario y total, y el subtotal, el impuesto y el total", async () => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail(COMPRA_DETALLE, user);
+
+  const filas = within(dialog).getAllByRole("row");
+  // La primera fila es el encabezado de la tabla de ítems
+  expect(
+    within(filas[1])
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent),
+  ).toEqual(["Harina", "50 kg", "3.000 COP", "150.000 COP"]);
+  expect(within(dialog).getByText("Subtotal: 150.000 COP")).toBeInTheDocument();
+  expect(within(dialog).getByText("Impuesto: 28.500 COP")).toBeInTheDocument();
+  expect(within(dialog).getByText("Total: 178.500 COP")).toBeInTheDocument();
+});
+
+it("una línea en presentaciones dice cuántas fueron: 12 presentaciones", async () => {
+  const user = userEvent.setup();
+  const linea = COMPRA_DETALLE.lineas[0];
+
+  const dialog = await openDetail(
+    {
+      ...COMPRA_DETALLE,
+      lineas: [
+        {
+          ...linea,
+          id: 1,
+          descripcion: "Shampoo 250 ml",
+          cantidad: "12.0000",
+          unidad: "presentacion",
+        },
+        {
+          ...linea,
+          id: 2,
+          descripcion: "Acondicionador 250 ml",
+          cantidad: "1.0000",
+          unidad: "presentacion",
+        },
+      ],
+    },
+    user,
+  );
+
+  expect(
+    within(dialog).getByRole("cell", { name: "12 presentaciones" }),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("cell", { name: "1 presentación" }),
+  ).toBeInTheDocument();
+});
+
+it("si la compra no tiene notas, el detalle no muestra la línea de notas", async () => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail({ ...COMPRA_DETALLE, notas: "" }, user);
+
+  expect(within(dialog).queryByText(/Notas/)).not.toBeInTheDocument();
 });
