@@ -14,6 +14,7 @@ class ItemCreate(SQLModel):
     es_insumo: bool = False
     cantidad_inicial: Decimal = Decimal(0)
     codigo_fabricante: str = ""
+    sin_codigo_fabricante: bool = False
 
 
 class ItemUpdate(SQLModel):
@@ -27,6 +28,8 @@ class ItemUpdate(SQLModel):
     activo: bool | None = None
     # Sin `| None`: un null se rechaza (422). Para quitarlo se manda "". Si no llega, no cambia.
     codigo_fabricante: str = ""
+    # Igual que el codigo: un null se rechaza, y si no llega no cambia (activar no lo manda).
+    sin_codigo_fabricante: bool = False
 
 
 class StockMovementCreate(SQLModel):
@@ -46,6 +49,7 @@ class ItemRead(SQLModel):
     id: int
     codigo: str
     codigo_fabricante: str
+    sin_codigo_fabricante: bool
     nombre: str
     unidad: str
     contenido: Decimal

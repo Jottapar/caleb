@@ -50,6 +50,19 @@ def _validate_tax(session: Session, impuesto_id: int, empresa_id: int) -> None:
         raise BusinessError(f"Impuesto invalido: {impuesto_id}")
 
 
+def _validate_code_or_box(codigo_fabricante: str, sin_codigo_fabricante: bool) -> None:
+    """El codigo del fabricante o la casilla «No trae codigo de barras», nunca las dos ni ninguna
+    (historia 3w). Recibe los valores con los que quedaria el producto."""
+    if codigo_fabricante and sin_codigo_fabricante:
+        raise BusinessError(
+            "Un producto con codigo de barras del fabricante no puede estar marcado sin codigo de barras"
+        )
+    if not codigo_fabricante and not sin_codigo_fabricante:
+        raise BusinessError(
+            "El codigo de barras del fabricante es obligatorio, o marca que no trae codigo de barras"
+        )
+
+
 def _validate_manufacturer_code(
     session: Session, codigo_fabricante: str, empresa_id: int, item_id: int | None = None
 ) -> None:
@@ -150,12 +163,14 @@ def create_item(
     es_insumo: bool = False,
     cantidad_inicial: Decimal = Decimal(0),
     codigo_fabricante: str = "",
+    sin_codigo_fabricante: bool = False,
 ) -> ItemRead:
     _validate_item(nombre, se_vende, es_insumo)
     _validate_content(contenido)
     _validate_unit(unidad)
     _validate_tax(session, impuesto_id, empresa_id)
     codigo_fabricante = codigo_fabricante.strip()
+    _validate_code_or_box(codigo_fabricante, sin_codigo_fabricante)
     _validate_manufacturer_code(session, codigo_fabricante, empresa_id)
 
     item = Item(
@@ -163,6 +178,7 @@ def create_item(
         # Lo genera siempre Caleb (historia 3t): nadie lo escribe
         codigo=_generate_code(session, empresa_id),
         codigo_fabricante=codigo_fabricante,
+        sin_codigo_fabricante=sin_codigo_fabricante,
         nombre=nombre,
         unidad=unidad,
         contenido=contenido,
@@ -240,6 +256,13 @@ def update_item(session: Session, item_id: int, data: ItemUpdate, empresa_id: in
     if "codigo_fabricante" in cambios:
         cambios["codigo_fabricante"] = cambios["codigo_fabricante"].strip()
         _validate_manufacturer_code(session, cambios["codigo_fabricante"], empresa_id, item.id)
+    # Solo cuando la edicion trae el codigo o la casilla (el formulario siempre manda los dos):
+    # activar, desactivar y lo demas no lo piden, asi un producto viejo se completa al editarlo.
+    if "codigo_fabricante" in cambios or "sin_codigo_fabricante" in cambios:
+        _validate_code_or_box(
+            cambios.get("codigo_fabricante", item.codigo_fabricante),
+            cambios.get("sin_codigo_fabricante", item.sin_codigo_fabricante),
+        )
     if "impuesto_id" in cambios:
         _validate_tax(session, cambios["impuesto_id"], empresa_id)
     # Solo importa cuando se desactiva un producto que hoy esta activo

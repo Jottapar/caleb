@@ -125,10 +125,12 @@ it("el formulario de crear producto no tiene campo Código y no envía código",
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
 
-  // El código lo genera siempre Caleb (historia 3t): el único campo con «código» es el del
-  // fabricante (historia 3v), así que cualquier otro campo de código hace fallar este test.
+  // El código lo genera siempre Caleb (historia 3t): lo único con «código» es el campo del
+  // fabricante (historia 3v) y su casilla (historia 3w), así que cualquier otro campo de código
+  // hace fallar este test.
   expect(within(dialog).queryAllByLabelText(/código/i)).toEqual([
     within(dialog).getByLabelText("Código de barras del fabricante"),
+    within(dialog).getByRole("checkbox", { name: "No trae código de barras" }),
   ]);
 
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
@@ -2537,4 +2539,92 @@ it("con fichas hijas, la casilla Se vende queda marcada y bloqueada, y se libera
   await user.click(within(fila).getByRole("button", { name: "Quitar" }));
 
   expect(seVende).toBeEnabled();
+});
+
+// ---------- Código del fabricante obligatorio (historia 3w) ----------
+
+it("al marcar «No trae código de barras», el campo del código se vacía y queda deshabilitado", async () => {
+  mockItems([]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  const campo = within(dialog).getByLabelText("Código de barras del fabricante");
+  await user.type(campo, "7702004003508");
+  await user.click(within(dialog).getByRole("checkbox", { name: "No trae código de barras" }));
+
+  expect(campo).toHaveValue("");
+  expect(campo).toBeDisabled();
+});
+
+it("crear con la casilla marcada envía sin_codigo_fabricante true", async () => {
+  let enviado: Record<string, unknown> | null = null;
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.post(ITEMS_URL, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...HARINA, ...enviado }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Harina a granel");
+  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
+  await user.click(within(dialog).getByRole("checkbox", { name: "No trae código de barras" }));
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(enviado).toMatchObject({ codigo_fabricante: "", sin_codigo_fabricante: true });
+});
+
+it("editar un producto marcado abre con la casilla marcada y el campo deshabilitado", async () => {
+  mockItems([{ ...HARINA, codigo_fabricante: "", sin_codigo_fabricante: true }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: /editar/i }));
+  const drawer = await screen.findByRole("dialog");
+
+  expect(
+    within(drawer).getByRole("checkbox", { name: "No trae código de barras" }),
+  ).toBeChecked();
+  expect(within(drawer).getByLabelText("Código de barras del fabricante")).toBeDisabled();
+});
+
+it("si el backend rechaza el producto por no tener ni código ni casilla, el formulario muestra el mensaje", async () => {
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.post(ITEMS_URL, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message:
+            "El codigo de barras del fabricante es obligatorio, o marca que no trae codigo de barras",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Gaseosa");
+  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  expect(
+    await within(dialog).findByText(
+      "El codigo de barras del fabricante es obligatorio, o marca que no trae codigo de barras",
+    ),
+  ).toBeInTheDocument();
 });

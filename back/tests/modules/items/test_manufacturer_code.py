@@ -42,8 +42,10 @@ def _update(logged_in_client, item_id: int, **cambios):
     )
 
 
-def test_create_item_without_manufacturer_code_saves_it_empty(logged_in_client, session):
-    response = _create(logged_in_client, session)
+def test_create_item_without_manufacturer_code_and_with_the_box_checked_saves_it_empty(
+    logged_in_client, session
+):
+    response = _create(logged_in_client, session, sin_codigo_fabricante=True)
 
     assert response.status_code == 201
     assert response.json()["codigo_fabricante"] == ""
@@ -61,10 +63,12 @@ def test_update_item_changes_the_manufacturer_code_and_keeps_its_caleb_code(
     assert response.json()["codigo"] == "P0001"
 
 
-def test_update_item_can_empty_the_manufacturer_code(logged_in_client, session):
+def test_update_item_can_empty_the_manufacturer_code_checking_the_box(logged_in_client, session):
     gaseosa = _create(logged_in_client, session, codigo_fabricante="7702004003508").json()
 
-    response = _update(logged_in_client, gaseosa["id"], codigo_fabricante="")
+    response = _update(
+        logged_in_client, gaseosa["id"], codigo_fabricante="", sin_codigo_fabricante=True
+    )
 
     assert response.status_code == 200
     assert response.json()["codigo_fabricante"] == ""
@@ -73,7 +77,7 @@ def test_update_item_can_empty_the_manufacturer_code(logged_in_client, session):
 def test_manufacturer_code_with_letters_or_symbols_is_rejected_on_create_and_update(
     logged_in_client, session
 ):
-    gaseosa = _create(logged_in_client, session).json()
+    gaseosa = _create(logged_in_client, session, sin_codigo_fabricante=True).json()
 
     for codigo in ["ABC123", "770-200", "7702 004"]:
         creado = _create(logged_in_client, session, nombre="Otro", codigo_fabricante=codigo)
@@ -95,7 +99,7 @@ def test_manufacturer_code_of_another_product_is_rejected_on_create_and_update(
     logged_in_client, session
 ):
     _create(logged_in_client, session, codigo_fabricante="7702004003508")
-    agua = _create(logged_in_client, session, nombre="Agua").json()
+    agua = _create(logged_in_client, session, nombre="Agua", sin_codigo_fabricante=True).json()
 
     creado = _create(logged_in_client, session, nombre="Otra", codigo_fabricante=" 7702004003508")
     editado = _update(logged_in_client, agua["id"], codigo_fabricante="7702004003508")
@@ -152,11 +156,14 @@ def test_manufacturer_code_of_another_company_is_accepted(logged_in_client, sess
 def test_manufacturer_code_longer_than_50_numbers_is_rejected_on_create_and_update(
     logged_in_client, session
 ):
-    gaseosa = _create(logged_in_client, session).json()
+    gaseosa = _create(logged_in_client, session, sin_codigo_fabricante=True).json()
 
     creado = _create(logged_in_client, session, nombre="Otro", codigo_fabricante="7" * 51)
     editado = _update(logged_in_client, gaseosa["id"], codigo_fabricante="7" * 51)
-    cincuenta = _update(logged_in_client, gaseosa["id"], codigo_fabricante="7" * 50)
+    # Como el formulario: al poner el codigo se desmarca la casilla
+    cincuenta = _update(
+        logged_in_client, gaseosa["id"], codigo_fabricante="7" * 50, sin_codigo_fabricante=False
+    )
 
     for response in (creado, editado):
         assert response.status_code == 422
@@ -164,3 +171,96 @@ def test_manufacturer_code_longer_than_50_numbers_is_rejected_on_create_and_upda
             "El codigo de barras del fabricante no puede tener mas de 50 numeros"
         )
     assert cincuenta.status_code == 200
+
+
+# ---------- Codigo del fabricante obligatorio (historia 3w) ----------
+
+MISSING = "El codigo de barras del fabricante es obligatorio, o marca que no trae codigo de barras"
+BOTH = "Un producto con codigo de barras del fabricante no puede estar marcado sin codigo de barras"
+
+
+def _create_old_item(session) -> int:
+    """Un producto de antes de la 3w: sin codigo del fabricante y sin la casilla. La API ya no
+    deja crearlo asi, por eso se crea directo en la base."""
+    from app.modules.items.models import Item
+
+    empresa = session.exec(select(Company).where(Company.nombre == "Panadería Luna")).one()
+    item = Item(
+        empresa_id=empresa.id,
+        codigo="P0099",
+        nombre="Harina vieja",
+        impuesto_id=_sin_impuesto_id(session),
+        created_by_id=1,
+        updated_by_id=1,
+    )
+    session.add(item)
+    session.commit()
+    return item.id
+
+
+def test_create_item_without_manufacturer_code_and_without_the_box_is_rejected(
+    logged_in_client, session
+):
+    response = _create(logged_in_client, session)
+
+    assert response.status_code == 422
+    assert response.json()["message"] == MISSING
+
+
+def test_create_item_with_the_box_checked_saves_it_and_returns_the_box(logged_in_client, session):
+    response = _create(logged_in_client, session, sin_codigo_fabricante=True)
+
+    assert response.status_code == 201
+    gaseosa = next(i for i in logged_in_client.get(URL).json() if i["id"] == response.json()["id"])
+    assert gaseosa["sin_codigo_fabricante"] is True
+    assert gaseosa["codigo_fabricante"] == ""
+
+
+def test_create_item_with_manufacturer_code_and_the_box_is_rejected(logged_in_client, session):
+    response = _create(
+        logged_in_client, session, codigo_fabricante="7702004003508", sin_codigo_fabricante=True
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == BOTH
+
+
+def test_update_item_with_code_checking_only_the_box_is_rejected(logged_in_client, session):
+    gaseosa = _create(logged_in_client, session, codigo_fabricante="7702004003508").json()
+
+    response = _update(logged_in_client, gaseosa["id"], sin_codigo_fabricante=True)
+
+    assert response.status_code == 422
+    assert response.json()["message"] == BOTH
+
+
+def test_update_old_item_without_code_and_without_the_box_is_rejected(logged_in_client, session):
+    item_id = _create_old_item(session)
+
+    response = _update(
+        logged_in_client, item_id, nombre="Harina", codigo_fabricante="", sin_codigo_fabricante=False
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == MISSING
+
+
+def test_update_old_item_checking_the_box_is_saved(logged_in_client, session):
+    item_id = _create_old_item(session)
+
+    response = _update(
+        logged_in_client, item_id, codigo_fabricante="", sin_codigo_fabricante=True
+    )
+
+    assert response.status_code == 200
+    assert response.json()["sin_codigo_fabricante"] is True
+
+
+def test_deactivate_old_item_without_code_and_without_the_box_works(logged_in_client, session):
+    item_id = _create_old_item(session)
+
+    response = _update(logged_in_client, item_id, activo=False)
+
+    assert response.status_code == 200
+    assert response.json()["activo"] is False
+

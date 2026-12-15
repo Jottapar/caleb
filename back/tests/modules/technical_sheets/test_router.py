@@ -48,6 +48,7 @@ def _insumo(
         se_vende=se_vende,
         es_insumo=es_insumo,
         contenido=Decimal(1),
+        sin_codigo_fabricante=True,
     )
 
 
@@ -236,6 +237,7 @@ def test_create_sheet_rejects_supply_from_another_company(logged_in_client, sess
         se_vende=False,
         es_insumo=True,
         contenido=Decimal(1),
+        sin_codigo_fabricante=True,
     )
 
     response = _post(logged_in_client, session, insumos=[{"item_id": ajeno.id, "cantidad": "1", "unidad": "und"}])
@@ -1195,6 +1197,7 @@ def test_sheet_cost_uses_the_cost_of_one_unit_of_the_supply(logged_in_client, se
         costo=Decimal("19000"),
         se_vende=False,
         es_insumo=True,
+        sin_codigo_fabricante=True,
     )
 
     response = _post(

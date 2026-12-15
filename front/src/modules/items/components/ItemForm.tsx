@@ -30,6 +30,10 @@ export function ItemForm({
   const taxes = useTaxes();
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
   const [codigoFabricante, setCodigoFabricante] = useState(initialValues?.codigo_fabricante ?? "");
+  // Un producto de antes de la 3w no tiene ni código ni casilla: abre sin marcar, y se completa aquí
+  const [sinCodigoFabricante, setSinCodigoFabricante] = useState(
+    initialValues?.sin_codigo_fabricante ?? false,
+  );
   // Al crear llega vacio a proposito: dejar un 1 invita a escribir el costo del frasco como si
   // fuera el de una unidad. Al editar se muestra sin los ceros de sobra ("250.0000" → "250").
   const [contenido, setContenido] = useState(
@@ -61,6 +65,7 @@ export function ItemForm({
         se_vende: seVende,
         es_insumo: esInsumo,
         codigo_fabricante: codigoFabricante,
+        sin_codigo_fabricante: sinCodigoFabricante,
       }, pendingImage);
       return;
     }
@@ -75,6 +80,7 @@ export function ItemForm({
       se_vende: seVende,
       es_insumo: esInsumo,
       codigo_fabricante: codigoFabricante,
+      sin_codigo_fabricante: sinCodigoFabricante,
     }, pendingImage);
   }
 
@@ -96,7 +102,7 @@ export function ItemForm({
 
       {/* El código de barras que trae el producto (historia 3v), opcional. El lector escribe el
           código y da Enter: aquí ese Enter no envía el formulario, que todavía está a medio llenar. */}
-      <Field.Root>
+      <Field.Root disabled={sinCodigoFabricante}>
         <Field.Label>Código de barras del fabricante</Field.Label>
         <Input
           value={codigoFabricante}
@@ -108,6 +114,20 @@ export function ItemForm({
           }}
         />
       </Field.Root>
+
+      {/* El código es obligatorio salvo que el producto no lo traiga (historia 3w). Marcarla vacía
+          el código: el backend rechaza un producto con las dos cosas. */}
+      <Checkbox.Root
+        checked={sinCodigoFabricante}
+        onCheckedChange={(e) => {
+          setSinCodigoFabricante(e.checked === true);
+          if (e.checked === true) setCodigoFabricante("");
+        }}
+      >
+        <Checkbox.HiddenInput />
+        <Checkbox.Control />
+        <Checkbox.Label>No trae código de barras</Checkbox.Label>
+      </Checkbox.Root>
 
       {/* La unidad no se edita nunca: cambiaría el significado de las existencias y del historial. */}
       <Field.Root disabled={!!initialValues}>

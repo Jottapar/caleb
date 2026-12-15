@@ -27,7 +27,7 @@ def _sin_impuesto_id(session) -> int:
 
 
 def _create_item(logged_in_client, session, **extra) -> dict:
-    body = {"nombre": "Harina", "contenido": "1", "impuesto_id": _sin_impuesto_id(session), **extra}
+    body = {"nombre": "Harina", "contenido": "1", "impuesto_id": _sin_impuesto_id(session), "sin_codigo_fabricante": "codigo_fabricante" not in extra, **extra}
     return logged_in_client.post(URL, json=body, headers=_csrf_headers(logged_in_client)).json()
 
 
@@ -49,6 +49,7 @@ def _soft_deleted_item_of_another_company(session) -> Item:
         nombre="Item Ajeno",
         impuesto_id=impuesto.id,
         contenido=Decimal(1),
+        sin_codigo_fabricante=True,
     )
     # create_item devuelve un ItemRead (lo que muestra la API): se busca la fila para marcarla
     ajeno = session.get(Item, creado.id)

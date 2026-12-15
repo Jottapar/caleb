@@ -21,6 +21,9 @@ class Item(AuditMixin, table=True):
     # Codigo de barras del fabricante (EAN, UPC), opcional: '' si no tiene (historia 3v).
     # Solo numeros y unico por empresa, contando los eliminados (lo valida el servicio).
     codigo_fabricante: str = Field(max_length=50, default="")
+    # La casilla «No trae codigo de barras» (historia 3w): el codigo del fabricante es obligatorio
+    # salvo que este marcada, y no puede estar marcada si hay codigo (lo valida el servicio).
+    sin_codigo_fabricante: bool = Field(default=False)
     nombre: str = Field(max_length=150)
     # Valores validos (los valida el servicio): mg, g, kg, lb, ml, l, cm, m, und (app/core/units.py).
     # No se edita nunca: cambiaria el significado de las existencias y del historial.

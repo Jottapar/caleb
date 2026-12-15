@@ -6,6 +6,8 @@ export type Item = {
   codigo: string;
   // El código de barras del fabricante ('' si no tiene; historia 3v)
   codigo_fabricante: string;
+  // La casilla «No trae código de barras» (historia 3w): el código o la casilla, nunca las dos
+  sin_codigo_fabricante: boolean;
   nombre: string;
   unidad: string;
   // Cuanto trae el producto, en su unidad (250 ml), y lo que cuesta ese contenido ($19.000)
@@ -34,6 +36,7 @@ export type ItemCreate = {
   se_vende?: boolean;
   es_insumo?: boolean;
   codigo_fabricante?: string;
+  sin_codigo_fabricante?: boolean;
 };
 
 export type ItemUpdate = {
@@ -46,6 +49,7 @@ export type ItemUpdate = {
   es_insumo?: boolean;
   activo?: boolean;
   codigo_fabricante?: string;
+  sin_codigo_fabricante?: boolean;
 };
 
 export type StockCartLine = {
