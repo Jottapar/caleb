@@ -10,16 +10,25 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
 import { unitsOfFamily } from "../../../shared/lib/units";
 import type { Item } from "../../items/types";
 import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
+import { quantityLabel } from "../purchaseInvoiceLabels";
 import type { PurchaseInvoiceCartLine, PurchaseInvoiceCreate } from "../types";
 
 // La línea en presentaciones: «12 × Shampoo 250 ml» (decisión del 2026-12-12)
 const PRESENTATION = "presentacion";
+
+// ["2 ml", "12 presentaciones", "1 kg"] → "2 ml, 12 presentaciones y 1 kg"
+function joinWithY(partes: string[]) {
+  if (partes.length === 1) {
+    return partes[0];
+  }
+  return `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
+}
 
 // Solo para mostrar mientras se arma la compra: el total que vale lo calcula el backend.
 // Redondea a centavos, como el backend redondea cada línea.
@@ -60,6 +69,15 @@ export function CreatePurchaseInvoiceDialog({
   const [cantidad, setCantidad] = useState("");
   const [unidad, setUnidad] = useState("");
   const [costoUnitario, setCostoUnitario] = useState("");
+  // Lo que escribe el lector (historia 8f) y el aviso del último código que no encontró nada
+  const [codigo, setCodigo] = useState("");
+  const [codigoNoEncontrado, setCodigoNoEncontrado] = useState("");
+  // El producto escaneado que ya estaba en el carrito, mientras se pregunta si va otra vez
+  const [repetido, setRepetido] = useState<Item | null>(null);
+  // Para mover el cursor sin el mouse: código → cantidad → costo → código
+  const codigoRef = useRef<HTMLInputElement>(null);
+  const cantidadRef = useRef<HTMLInputElement>(null);
+  const costoRef = useRef<HTMLInputElement>(null);
   const item = items.find((candidate) => candidate.id.toString() === itemId);
   // La unidad arranca en la del producto; solo se ofrecen las de su familia y la presentación
   const unidadElegida = unidad || item?.unidad || "";
@@ -70,6 +88,57 @@ export function CreatePurchaseInvoiceDialog({
   function handleItemChange(nuevoId: string) {
     setItemId(nuevoId);
     setUnidad("");
+  }
+
+  // Deja el producto elegido en la línea, como si se hubiera elegido en el desplegable, y pasa el
+  // cursor a la cantidad.
+  function selectScanned(scanned: Item) {
+    handleItemChange(scanned.id.toString());
+    cantidadRef.current?.focus();
+  }
+
+  // El lector escribe el código y da Enter. Solo busca por el código del fabricante: en la compra
+  // no se busca por el de Caleb (decisión del 2026-12-15). `buscado !== ""`: los productos sin
+  // código del fabricante lo tienen en "", y un Enter con el campo vacío no debe encontrar ninguno.
+  function handleScan() {
+    const buscado = codigo.trim();
+    const scanned = items.find(
+      (candidate) => buscado !== "" && candidate.codigo_fabricante === buscado,
+    );
+    setCodigo("");
+    setItemId("");
+    setCodigoNoEncontrado(scanned ? "" : buscado);
+    if (!scanned) {
+      return;
+    }
+    // Si ya está en el carrito, primero se pregunta: escanearlo dos veces suele ser un error
+    if (lineas.some((linea) => linea.itemId === scanned.id)) {
+      setRepetido(scanned);
+      return;
+    }
+    selectScanned(scanned);
+  }
+
+  function handleRepeatedYes() {
+    if (repetido) {
+      selectScanned(repetido);
+    }
+    setRepetido(null);
+  }
+
+  function handleRepeatedNo() {
+    setRepetido(null);
+    codigoRef.current?.focus();
+  }
+
+  // El Enter del costo agrega con las mismas condiciones del botón y vuelve al código, listo
+  // para el siguiente escaneo.
+  function handleCostoEnter() {
+    if (!item || !cantidad || !costoUnitario) {
+      return;
+    }
+    handleAddLine();
+    codigoRef.current?.focus();
   }
 
   function handleAddLine() {
@@ -86,6 +155,9 @@ export function CreatePurchaseInvoiceDialog({
         costoUnitario,
       },
     ]);
+    // La línea queda vacía para la siguiente
+    setItemId("");
+    setUnidad("");
     setCantidad("");
     setCostoUnitario("");
   }
@@ -189,6 +261,21 @@ export function CreatePurchaseInvoiceDialog({
                 </Field.Root>
 
                 <HStack align="end">
+                  {/* Al lado del producto: escanear es otra forma de elegirlo (historia 8f) */}
+                  <Field.Root>
+                    <Field.Label>Código de barras</Field.Label>
+                    <Input
+                      ref={codigoRef}
+                      value={codigo}
+                      onChange={(event) => setCodigo(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          handleScan();
+                        }
+                      }}
+                    />
+                  </Field.Root>
                   <Field.Root>
                     <Field.Label>Producto o insumo</Field.Label>
                     <NativeSelect.Root>
@@ -210,11 +297,18 @@ export function CreatePurchaseInvoiceDialog({
                   <Field.Root>
                     <Field.Label>Cantidad</Field.Label>
                     <Input
+                      ref={cantidadRef}
                       inputMode="decimal"
                       value={cantidad}
                       onChange={(event) =>
                         setCantidad(sanitizeDecimal(event.target.value))
                       }
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          costoRef.current?.focus();
+                        }
+                      }}
                     />
                   </Field.Root>
                   <Field.Root>
@@ -242,11 +336,18 @@ export function CreatePurchaseInvoiceDialog({
                   <Field.Root>
                     <Field.Label>Costo unitario</Field.Label>
                     <Input
+                      ref={costoRef}
                       inputMode="decimal"
                       value={costoUnitario}
                       onChange={(event) =>
                         setCostoUnitario(sanitizeDecimal(event.target.value))
                       }
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          handleCostoEnter();
+                        }
+                      }}
                     />
                   </Field.Root>
                   <Button
@@ -256,6 +357,38 @@ export function CreatePurchaseInvoiceDialog({
                     Agregar
                   </Button>
                 </HStack>
+
+                {codigoNoEncontrado && (
+                  <Text color="fg.error">
+                    No hay ningún producto activo con el código de barras{" "}
+                    {codigoNoEncontrado}
+                  </Text>
+                )}
+                {repetido && (
+                  <HStack>
+                    <Text>
+                      {repetido.nombre} ya está en el carrito con{" "}
+                      {joinWithY(
+                        lineas
+                          .filter((linea) => linea.itemId === repetido.id)
+                          .map((linea) =>
+                            quantityLabel(linea.cantidad, linea.unidad),
+                          ),
+                      )}
+                      . ¿Quieres agregarlo otra vez?
+                    </Text>
+                    <Button size="sm" onClick={handleRepeatedYes}>
+                      Sí
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleRepeatedNo}
+                    >
+                      No
+                    </Button>
+                  </HStack>
+                )}
 
                 {lineas.length > 0 && (
                   <Table.Root size="sm">

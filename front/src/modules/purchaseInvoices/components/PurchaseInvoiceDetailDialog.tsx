@@ -9,19 +9,13 @@ import {
 } from "@chakra-ui/react";
 
 import { condicionLabel } from "../../../shared/lib/conditionLabel";
-import { formatCop, formatQuantity } from "../../../shared/lib/formatters";
-import { unitSymbol } from "../../../shared/lib/units";
-import { estadoColor, estadoLabel } from "../purchaseInvoiceLabels";
+import { formatCop } from "../../../shared/lib/formatters";
+import {
+  estadoColor,
+  estadoLabel,
+  quantityLabel,
+} from "../purchaseInvoiceLabels";
 import type { PurchaseInvoice } from "../types";
-
-// "50.0000" en "kg" → "50 kg"; en presentaciones, cuántas fueron: "12 presentaciones",
-// "1 presentación". La línea no guarda cuánto traía cada presentación, solo cuántas fueron.
-function quantityLabel(cantidad: string, unidad: string) {
-  if (unidad === "presentacion") {
-    return `${formatQuantity(cantidad)} ${Number(cantidad) === 1 ? "presentación" : "presentaciones"}`;
-  }
-  return `${formatQuantity(cantidad)} ${unitSymbol(unidad)}`;
-}
 
 type Props = {
   purchaseInvoice: PurchaseInvoice;

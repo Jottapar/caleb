@@ -1067,3 +1067,244 @@ it("sin compras no se muestran los filtros, solo «No tienes compras registradas
   ).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Fecha desde")).not.toBeInTheDocument();
 });
+
+// ---------- Agregar a la compra por código de barras (historia 8f) ----------
+
+const ACEITE = {
+  ...HARINA,
+  id: 2,
+  codigo: "P0002",
+  codigo_fabricante: "7702004003508",
+  nombre: "Aceite",
+  unidad: "ml",
+  contenido: "1000.0000",
+};
+
+const VINAGRE_INACTIVO = {
+  ...HARINA,
+  id: 3,
+  codigo: "P0003",
+  codigo_fabricante: "7700000000001",
+  nombre: "Vinagre",
+  activo: false,
+};
+
+async function openDialogWithBarcodes(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  mockBase();
+  server.use(
+    http.get(ITEMS_URL, () =>
+      HttpResponse.json([HARINA, ACEITE, VINAGRE_INACTIVO]),
+    ),
+  );
+  return openDialog(user);
+}
+
+// El lector escribe el código y manda Enter, igual que esto
+async function scan(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+  codigo: string,
+) {
+  await user.type(
+    within(dialog).getByLabelText("Código de barras"),
+    `${codigo}{Enter}`,
+  );
+}
+
+// Escanea, escribe la cantidad, Enter, el costo, Enter: agrega la línea sin tocar el mouse
+async function scanAndAdd(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+  codigo: string,
+  cantidad: string,
+  costo: string,
+) {
+  await scan(dialog, user, codigo);
+  await user.keyboard(`${cantidad}{Enter}`);
+  await user.keyboard(`${costo}{Enter}`);
+}
+
+it("al escanear un código del fabricante, el producto queda elegido con su unidad y el cursor en Cantidad, sin agregar nada ni enviar la compra", async () => {
+  let posted = false;
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+  server.use(
+    http.post(PURCHASE_INVOICES_URL, () => {
+      posted = true;
+      return HttpResponse.json(COMPRA, { status: 201 });
+    }),
+  );
+
+  await scan(dialog, user, "7702004003508");
+
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("2");
+  expect(within(dialog).getByLabelText("Unidad")).toHaveValue("ml");
+  expect(within(dialog).getByLabelText("Cantidad")).toHaveFocus();
+  expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
+  expect(posted).toBe(false);
+});
+
+it("el Enter de Cantidad pasa el cursor a Costo unitario", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scan(dialog, user, "7702004003508");
+  await user.keyboard("2{Enter}");
+
+  expect(within(dialog).getByLabelText("Costo unitario")).toHaveFocus();
+  expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
+});
+
+it("el Enter de Costo unitario agrega la línea, la deja vacía y devuelve el cursor a Código de barras", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
+
+  const filas = within(dialog).getAllByRole("row");
+  // El encabezado y una línea: Aceite, 2 ml a $5.000 = $10.000
+  expect(filas).toHaveLength(2);
+  expect(within(filas[1]).getByText("Aceite")).toBeInTheDocument();
+  expect(within(filas[1]).getByText("10.000 COP")).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByLabelText("Cantidad")).toHaveValue("");
+  expect(within(dialog).getByLabelText("Costo unitario")).toHaveValue("");
+  expect(within(dialog).getByLabelText("Código de barras")).toHaveFocus();
+});
+
+it("el Enter de Costo unitario no agrega si falta la cantidad o el costo", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  // Sin cantidad
+  await scan(dialog, user, "7702004003508");
+  await user.click(within(dialog).getByLabelText("Costo unitario"));
+  await user.keyboard("5000{Enter}");
+  expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
+
+  // Sin costo
+  await user.clear(within(dialog).getByLabelText("Costo unitario"));
+  await user.type(within(dialog).getByLabelText("Cantidad"), "2");
+  await user.click(within(dialog).getByLabelText("Costo unitario"));
+  await user.keyboard("{Enter}");
+  expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
+});
+
+it("un código que no existe muestra el aviso, no elige nada y vacía el campo", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scan(dialog, user, "1234567890123");
+
+  expect(
+    within(dialog).getByText(
+      "No hay ningún producto activo con el código de barras 1234567890123",
+    ),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByLabelText("Código de barras")).toHaveValue("");
+});
+
+it("un código de Caleb (P0002) no encuentra el producto", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scan(dialog, user, "P0002");
+
+  expect(
+    within(dialog).getByText(
+      "No hay ningún producto activo con el código de barras P0002",
+    ),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+});
+
+it("el código de un producto inactivo no lo encuentra", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scan(dialog, user, "7700000000001");
+
+  expect(
+    within(dialog).getByText(
+      "No hay ningún producto activo con el código de barras 7700000000001",
+    ),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+});
+
+it("escanear un producto que ya está en el carrito pregunta con las cantidades de todas sus líneas", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
+  // Una segunda línea del mismo producto, elegida a mano y en presentaciones
+  await user.selectOptions(
+    within(dialog).getByLabelText("Producto o insumo"),
+    "Aceite",
+  );
+  await user.type(within(dialog).getByLabelText("Cantidad"), "12");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Unidad"),
+    "Presentación",
+  );
+  await user.type(within(dialog).getByLabelText("Costo unitario"), "9000");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+  await scan(dialog, user, "7702004003508");
+
+  expect(
+    within(dialog).getByText(
+      "Aceite ya está en el carrito con 2 ml y 12 presentaciones. ¿Quieres agregarlo otra vez?",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("button", { name: "Sí" }),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("button", { name: "No" }),
+  ).toBeInTheDocument();
+  // Mientras pregunta, no lo elige
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+});
+
+it("con Sí queda elegido, el cursor en Cantidad y se agrega como línea nueva", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
+  await scan(dialog, user, "7702004003508");
+  await user.click(within(dialog).getByRole("button", { name: "Sí" }));
+
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("2");
+  expect(within(dialog).getByLabelText("Cantidad")).toHaveFocus();
+  expect(
+    within(dialog).queryByText(/ya está en el carrito/),
+  ).not.toBeInTheDocument();
+
+  await user.keyboard("3{Enter}");
+  await user.keyboard("4000{Enter}");
+
+  // El encabezado y dos líneas de Aceite: no se sumó a la primera
+  expect(within(dialog).getAllByRole("row")).toHaveLength(3);
+  expect(within(dialog).getAllByRole("cell", { name: "Aceite" })).toHaveLength(
+    2,
+  );
+});
+
+it("con No no se elige nada y el cursor vuelve a Código de barras", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+
+  await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
+  await scan(dialog, user, "7702004003508");
+  await user.click(within(dialog).getByRole("button", { name: "No" }));
+
+  expect(
+    within(dialog).queryByText(/ya está en el carrito/),
+  ).not.toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByLabelText("Código de barras")).toHaveFocus();
+  expect(within(dialog).getAllByRole("row")).toHaveLength(2);
+});
