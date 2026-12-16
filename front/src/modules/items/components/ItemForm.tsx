@@ -15,6 +15,10 @@ type Props = (
   onCancel?: () => void;
   // Al crear, la pantalla desde donde se crea: pone su marca y ofrece la otra como casilla.
   kind?: "products" | "supplies";
+  // Al crear desde la compra (historia 8g): el código escaneado ya puesto, y sin «Cantidad
+  // inicial» (entra la cantidad de la línea) ni imagen (la compra va en una sola petición).
+  initialCodigoFabricante?: string;
+  forPurchase?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
 };
@@ -24,12 +28,16 @@ export function ItemForm({
   onSubmit,
   onCancel,
   kind = "products",
+  initialCodigoFabricante = "",
+  forPurchase = false,
   isSubmitting,
   errorMessage,
 }: Props) {
   const taxes = useTaxes();
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
-  const [codigoFabricante, setCodigoFabricante] = useState(initialValues?.codigo_fabricante ?? "");
+  const [codigoFabricante, setCodigoFabricante] = useState(
+    initialValues?.codigo_fabricante ?? initialCodigoFabricante,
+  );
   // Un producto de antes de la 3w no tiene ni código ni casilla: abre sin marcar, y se completa aquí
   const [sinCodigoFabricante, setSinCodigoFabricante] = useState(
     initialValues?.sin_codigo_fabricante ?? false,
@@ -75,7 +83,7 @@ export function ItemForm({
       contenido,
       costo,
       precio_venta: precioVenta,
-      cantidad_inicial: cantidadInicial,
+      cantidad_inicial: forPurchase ? undefined : cantidadInicial,
       impuesto_id: Number(impuestoSeleccionado),
       se_vende: seVende,
       es_insumo: esInsumo,
@@ -175,7 +183,7 @@ export function ItemForm({
         />
       </Field.Root>
 
-      {!initialValues && (
+      {!initialValues && !forPurchase && (
         <Field.Root>
           <Field.Label>Cantidad inicial</Field.Label>
           <Input
@@ -234,28 +242,30 @@ export function ItemForm({
         )}
       </Stack>
 
-      <ImageField
-        texts={{
-          label: "Imagen",
-          typeError: "La imagen debe ser PNG, JPG o WebP",
-          sizeError: "La imagen no puede pesar más de 5 MB",
-          remove: "Quitar imagen",
-          removedNote: "La imagen se quitará al guardar.",
-          previewAlt: "Vista previa de la imagen",
-          cropTitle: "Recortar imagen",
-        }}
-        current={
-          initialValues?.imagen_ruta ? (
-            <ProductImage
-              path={`/items/${initialValues.id}/image`}
-              version={initialValues.imagen_ruta}
-              nombre={initialValues.nombre}
-              maxH="32"
-            />
-          ) : null
-        }
-        onChange={setPendingImage}
-      />
+      {!forPurchase && (
+        <ImageField
+          texts={{
+            label: "Imagen",
+            typeError: "La imagen debe ser PNG, JPG o WebP",
+            sizeError: "La imagen no puede pesar más de 5 MB",
+            remove: "Quitar imagen",
+            removedNote: "La imagen se quitará al guardar.",
+            previewAlt: "Vista previa de la imagen",
+            cropTitle: "Recortar imagen",
+          }}
+          current={
+            initialValues?.imagen_ruta ? (
+              <ProductImage
+                path={`/items/${initialValues.id}/image`}
+                version={initialValues.imagen_ruta}
+                nombre={initialValues.nombre}
+                maxH="32"
+              />
+            ) : null
+          }
+          onChange={setPendingImage}
+        />
+      )}
 
       {errorMessage && <Text color="fg.error">{errorMessage}</Text>}
 

@@ -3,9 +3,14 @@ from decimal import Decimal
 
 from sqlmodel import SQLModel
 
+from app.modules.items.schemas import ItemBase
+
 
 class PurchaseInvoiceItemCreate(SQLModel):
-    item_id: int
+    # Un producto que ya existe (item_id) o uno nuevo de esta compra (item_nuevo, su posicion en
+    # `items_nuevos`, desde 0), nunca los dos. Dos lineas pueden apuntar al mismo nuevo.
+    item_id: int | None = None
+    item_nuevo: int | None = None
     cantidad: Decimal
     unidad: str
     # Antes de impuesto, por la unidad de la linea
@@ -22,6 +27,8 @@ class PurchaseInvoiceCreate(SQLModel):
     # El monto en pesos tal como viene en la factura
     impuestos_total: Decimal
     lineas: list[PurchaseInvoiceItemCreate]
+    # Los productos que se crean desde la compra (historia 8g), con la compra y en su transaccion
+    items_nuevos: list[ItemBase] = []
 
 
 class PurchaseInvoiceItemRead(SQLModel):

@@ -1385,3 +1385,301 @@ it("la tabla del carrito muestra la cantidad con su unidad: 2 ml y 12 presentaci
     within(dialog).getByRole("cell", { name: "12 presentaciones" }),
   ).toBeInTheDocument();
 });
+
+// ---------- Crear un producto o un insumo desde la compra (historia 8g) ----------
+
+const TAXES_URL = "/api/v1/taxes";
+const SIN_IMPUESTO = {
+  id: 1,
+  nombre: "Sin impuesto",
+  porcentaje: "0.00",
+  activo: true,
+};
+// Un código que ningún producto tiene
+const CODIGO_NUEVO = "7709999999999";
+
+async function openDialogForNewItems(user: ReturnType<typeof userEvent.setup>) {
+  server.use(http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])));
+  return openDialogWithBarcodes(user);
+}
+
+// Llena el formulario de Productos e Insumos y lo guarda
+async function fillNewItemForm(
+  user: ReturnType<typeof userEvent.setup>,
+  form: HTMLElement,
+  {
+    nombre,
+    unidad,
+    contenido,
+  }: { nombre: string; unidad: string; contenido: string },
+) {
+  await user.type(within(form).getByLabelText("Nombre"), nombre);
+  await user.selectOptions(within(form).getByLabelText("Unidad"), unidad);
+  await user.type(within(form).getByLabelText(/Contenido/), contenido);
+  await user.type(within(form).getByLabelText("Costo"), "19000");
+  await user.type(within(form).getByLabelText("Precio de venta"), "25000");
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+}
+
+async function scanUnknownAndCreateProduct(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await scan(dialog, user, CODIGO_NUEVO);
+  const aviso = within(dialog).getByRole("group", {
+    name: "Código no encontrado",
+  });
+  await user.click(
+    within(aviso).getByRole("button", { name: "Crear nuevo producto" }),
+  );
+  const form = await screen.findByRole("dialog", {
+    name: "Crear nuevo producto",
+  });
+  await fillNewItemForm(user, form, {
+    nombre: "Shampoo",
+    unidad: "ml",
+    contenido: "250",
+  });
+}
+
+async function chooseSupplierAndCondition(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await user.selectOptions(
+    within(dialog).getByLabelText("Proveedor"),
+    "Distribuidora Uno",
+  );
+  await user.selectOptions(
+    within(dialog).getByLabelText("Condición"),
+    "contado",
+  );
+}
+
+function capturePurchase() {
+  const captured: { body: Record<string, unknown> } = { body: {} };
+  server.use(
+    http.post(PURCHASE_INVOICES_URL, async ({ request }) => {
+      captured.body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(COMPRA, { status: 201 });
+    }),
+  );
+  return captured;
+}
+
+it("al escanear un código que no existe, «Crear nuevo producto» abre el formulario con el código puesto y sin Cantidad inicial ni imagen", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogForNewItems(user);
+
+  await scan(dialog, user, CODIGO_NUEVO);
+  const aviso = within(dialog).getByRole("group", {
+    name: "Código no encontrado",
+  });
+  await user.click(
+    within(aviso).getByRole("button", { name: "Crear nuevo producto" }),
+  );
+
+  const form = await screen.findByRole("dialog", {
+    name: "Crear nuevo producto",
+  });
+  expect(
+    within(form).getByLabelText("Código de barras del fabricante"),
+  ).toHaveValue(CODIGO_NUEVO);
+  expect(
+    within(form).queryByLabelText("Cantidad inicial"),
+  ).not.toBeInTheDocument();
+  expect(within(form).queryByText("Imagen")).not.toBeInTheDocument();
+});
+
+it("al guardar el producto nuevo queda elegido en la línea con su unidad y el cursor en Cantidad", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogForNewItems(user);
+
+  await scanUnknownAndCreateProduct(dialog, user);
+
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Crear nuevo producto" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveDisplayValue(
+    "Shampoo",
+  );
+  expect(within(dialog).getByLabelText("Unidad")).toHaveValue("ml");
+  expect(within(dialog).getByLabelText("Cantidad")).toHaveFocus();
+  expect(
+    within(dialog).queryByText(/No hay ningún producto activo/),
+  ).not.toBeInTheDocument();
+});
+
+it("«Crear nuevo insumo», al lado de Producto o insumo, abre el formulario vacío y el insumo va marcado como insumo", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogForNewItems(user);
+  const captured = capturePurchase();
+  await chooseSupplierAndCondition(dialog, user);
+
+  await user.click(
+    within(dialog).getByRole("button", { name: "Crear nuevo insumo" }),
+  );
+  const form = await screen.findByRole("dialog", {
+    name: "Crear nuevo insumo",
+  });
+  expect(
+    within(form).getByLabelText("Código de barras del fabricante"),
+  ).toHaveValue("");
+  await user.click(within(form).getByText("No trae código de barras"));
+  await fillNewItemForm(user, form, {
+    nombre: "Azúcar",
+    unidad: "g",
+    contenido: "1000",
+  });
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveDisplayValue(
+    "Azúcar",
+  );
+  await user.type(within(dialog).getByLabelText("Cantidad"), "5");
+  await user.type(within(dialog).getByLabelText("Costo unitario"), "4000");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+  await user.click(
+    within(dialog).getByRole("button", { name: "Registrar compra" }),
+  );
+
+  await waitFor(() =>
+    expect(captured.body.items_nuevos).toEqual([
+      expect.objectContaining({
+        nombre: "Azúcar",
+        se_vende: false,
+        es_insumo: true,
+        codigo_fabricante: "",
+        sin_codigo_fabricante: true,
+      }),
+    ]),
+  );
+});
+
+it("registrar la compra envía el producto nuevo y la compra en la misma petición", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogForNewItems(user);
+  const captured = capturePurchase();
+  await chooseSupplierAndCondition(dialog, user);
+
+  await scanUnknownAndCreateProduct(dialog, user);
+  await user.keyboard("12{Enter}");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Unidad"),
+    "Presentación",
+  );
+  await user.type(within(dialog).getByLabelText("Costo unitario"), "19500");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+  await user.click(
+    within(dialog).getByRole("button", { name: "Registrar compra" }),
+  );
+
+  await waitFor(() =>
+    expect(captured.body).toEqual({
+      tercero_id: 1,
+      numero_documento: "",
+      condicion: "contado",
+      notas: "",
+      impuestos_total: "0",
+      items_nuevos: [
+        {
+          nombre: "Shampoo",
+          impuesto_id: 1,
+          unidad: "ml",
+          contenido: "250",
+          costo: "19000",
+          precio_venta: "25000",
+          se_vende: true,
+          es_insumo: false,
+          codigo_fabricante: CODIGO_NUEVO,
+          sin_codigo_fabricante: false,
+        },
+      ],
+      lineas: [
+        {
+          item_nuevo: 0,
+          cantidad: "12",
+          unidad: "presentacion",
+          costo_unitario: "19500",
+        },
+      ],
+    }),
+  );
+});
+
+it("escanear el código de un ítem nuevo que ya está en el carrito pregunta; con Sí van dos líneas y un solo ítem nuevo", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogForNewItems(user);
+  const captured = capturePurchase();
+  await chooseSupplierAndCondition(dialog, user);
+
+  await scanUnknownAndCreateProduct(dialog, user);
+  await user.keyboard("2{Enter}");
+  await user.keyboard("5000{Enter}");
+  await scan(dialog, user, CODIGO_NUEVO);
+  expect(
+    within(dialog).getByText(
+      "Shampoo ya está en el carrito con 2 ml. ¿Quieres agregarlo otra vez?",
+    ),
+  ).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Sí" }));
+  await user.keyboard("3{Enter}");
+  await user.keyboard("4000{Enter}");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Registrar compra" }),
+  );
+
+  await waitFor(() =>
+    expect(captured.body.lineas).toEqual([
+      { item_nuevo: 0, cantidad: "2", unidad: "ml", costo_unitario: "5000" },
+      { item_nuevo: 0, cantidad: "3", unidad: "ml", costo_unitario: "4000" },
+    ]),
+  );
+  expect(captured.body.items_nuevos).toHaveLength(1);
+});
+
+it("después de registrar la compra, el producto nuevo aparece en la lista de productos", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogForNewItems(user);
+  capturePurchase();
+  await chooseSupplierAndCondition(dialog, user);
+  await scanUnknownAndCreateProduct(dialog, user);
+  await user.keyboard("2{Enter}");
+  await user.keyboard("5000{Enter}");
+  // Ya guardado, el backend lo devuelve en la lista de productos con su id y su código P
+  server.use(
+    http.get(ITEMS_URL, () =>
+      HttpResponse.json([
+        HARINA,
+        ACEITE,
+        {
+          ...ACEITE,
+          id: 4,
+          codigo: "P0004",
+          codigo_fabricante: CODIGO_NUEVO,
+          nombre: "Shampoo",
+        },
+      ]),
+    ),
+  );
+  await user.click(
+    within(dialog).getByRole("button", { name: "Registrar compra" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Registrar compra" }),
+    ).not.toBeInTheDocument(),
+  );
+
+  const otra = await openAgain(user);
+  await scan(otra, user, CODIGO_NUEVO);
+
+  expect(within(otra).getByLabelText("Producto o insumo")).toHaveValue("4");
+});
+
+async function openAgain(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", { name: "Registrar compra" }),
+  );
+  return screen.findByRole("dialog", { name: "Registrar compra" });
+}

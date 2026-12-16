@@ -14,10 +14,15 @@ import { useRef, useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
 import { unitsOfFamily } from "../../../shared/lib/units";
-import type { Item } from "../../items/types";
+import type { Item } from "../../items";
 import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
 import { quantityLabel } from "../purchaseInvoiceLabels";
-import type { PurchaseInvoiceCartLine, PurchaseInvoiceCreate } from "../types";
+import type {
+  PurchaseInvoiceCartLine,
+  PurchaseInvoiceCreate,
+  PurchaseInvoiceNewItem,
+} from "../types";
+import { NewItemDialog } from "./NewItemDialog";
 
 // La línea en presentaciones: «12 × Shampoo 250 ml» (decisión del 2026-12-12)
 const PRESENTATION = "presentacion";
@@ -25,6 +30,11 @@ const PRESENTATION = "presentacion";
 // Une una lista como en español, con el formateador del navegador:
 // ["2 ml", "12 presentaciones", "1 kg"] → "2 ml, 12 presentaciones y 1 kg"
 const listFormat = new Intl.ListFormat("es", { type: "conjunction" });
+
+// Lo que la línea necesita de un producto. Un ítem nuevo de la compra (historia 8g) todavía no
+// es un Item del backend, pero tiene esto: así el escaneo, el desplegable y el aviso de repetido
+// lo tratan igual que a cualquier otro.
+type LineProduct = Pick<Item, "id" | "nombre" | "unidad" | "codigo_fabricante">;
 
 // Solo para mostrar mientras se arma la compra: el total que vale lo calcula el backend.
 // Redondea a centavos, como el backend redondea cada línea.
@@ -59,6 +69,13 @@ export function CreatePurchaseInvoiceDialog({
   const [impuestosTotal, setImpuestosTotal] = useState("");
   const [lineas, setLineas] = useState<PurchaseInvoiceCartLine[]>([]);
   const [creatingSupplier, setCreatingSupplier] = useState(false);
+  // Los productos e insumos creados en esta compra, que se guardan con ella (historia 8g)
+  const [nuevos, setNuevos] = useState<PurchaseInvoiceNewItem[]>([]);
+  // El formulario abierto para crear uno: de qué clase y con qué código (o "" sin escanear)
+  const [creatingItem, setCreatingItem] = useState<{
+    kind: "products" | "supplies";
+    codigoFabricante: string;
+  } | null>(null);
 
   // Lo que se está escribiendo para agregar una línea al carrito
   const [itemId, setItemId] = useState("");
@@ -69,12 +86,24 @@ export function CreatePurchaseInvoiceDialog({
   const [codigo, setCodigo] = useState("");
   const [codigoNoEncontrado, setCodigoNoEncontrado] = useState("");
   // El producto escaneado que ya estaba en el carrito, mientras se pregunta si va otra vez
-  const [repetido, setRepetido] = useState<Item | null>(null);
+  const [repetido, setRepetido] = useState<LineProduct | null>(null);
   // Para mover el cursor sin el mouse: código → cantidad → costo → código
   const codigoRef = useRef<HTMLInputElement>(null);
   const cantidadRef = useRef<HTMLInputElement>(null);
   const costoRef = useRef<HTMLInputElement>(null);
-  const item = items.find((candidate) => candidate.id.toString() === itemId);
+  // Los ítems nuevos llevan un id provisional negativo: -1 es el primero de `nuevos`
+  const productos: LineProduct[] = [
+    ...items,
+    ...nuevos.map((nuevo, index) => ({
+      id: -(index + 1),
+      nombre: nuevo.nombre,
+      unidad: nuevo.unidad ?? "und",
+      codigo_fabricante: nuevo.codigo_fabricante ?? "",
+    })),
+  ];
+  const item = productos.find(
+    (candidate) => candidate.id.toString() === itemId,
+  );
   // La unidad arranca en la del producto; solo se ofrecen las de su familia y la presentación
   const unidadElegida = unidad || item?.unidad || "";
 
@@ -90,7 +119,7 @@ export function CreatePurchaseInvoiceDialog({
 
   // Deja el producto elegido en la línea, como si se hubiera elegido en el desplegable, y pasa el
   // cursor a la cantidad.
-  function selectScanned(scanned: Item) {
+  function selectScanned(scanned: LineProduct) {
     handleItemChange(scanned.id.toString());
     cantidadRef.current?.focus();
   }
@@ -100,7 +129,7 @@ export function CreatePurchaseInvoiceDialog({
   // código del fabricante lo tienen en "", y un Enter con el campo vacío no debe encontrar ninguno.
   function handleScan() {
     const buscado = codigo.trim();
-    const scanned = items.find(
+    const scanned = productos.find(
       (candidate) => buscado !== "" && candidate.codigo_fabricante === buscado,
     );
     // Cada escaneo empieza de cero: la línea queda vacía (sin la cantidad ni el costo de otro
@@ -121,6 +150,14 @@ export function CreatePurchaseInvoiceDialog({
       return;
     }
     selectScanned(scanned);
+  }
+
+  // El ítem nuevo queda elegido en la línea, como uno escaneado; el cursor lo pone en «Cantidad»
+  // el diálogo del formulario al cerrarse.
+  function handleNewItemSaved(nuevo: PurchaseInvoiceNewItem) {
+    setNuevos([...nuevos, nuevo]);
+    handleItemChange((-(nuevos.length + 1)).toString());
+    setCreatingItem(null);
   }
 
   function handleRepeatedYes() {
@@ -176,6 +213,7 @@ export function CreatePurchaseInvoiceDialog({
       notas,
       impuestosTotal: impuestosTotal || "0",
       lineas,
+      itemsNuevos: nuevos,
     });
   }
 
@@ -291,7 +329,7 @@ export function CreatePurchaseInvoiceDialog({
                         }
                       >
                         <option value="">Elige un ítem</option>
-                        {items.map((candidate) => (
+                        {productos.map((candidate) => (
                           <option key={candidate.id} value={candidate.id}>
                             {candidate.nombre}
                           </option>
@@ -363,11 +401,66 @@ export function CreatePurchaseInvoiceDialog({
                   </Button>
                 </HStack>
 
+                {/* Al lado de «Producto o insumo», como «Crear proveedor» (historia 8g) */}
+                <HStack>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setCreatingItem({
+                        kind: "products",
+                        codigoFabricante: "",
+                      })
+                    }
+                  >
+                    Crear nuevo producto
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setCreatingItem({
+                        kind: "supplies",
+                        codigoFabricante: "",
+                      })
+                    }
+                  >
+                    Crear nuevo insumo
+                  </Button>
+                </HStack>
+
                 {codigoNoEncontrado && (
-                  <Text color="fg.error">
-                    No hay ningún producto activo con el código de barras{" "}
-                    {codigoNoEncontrado}
-                  </Text>
+                  <Stack role="group" aria-label="Código no encontrado" gap="2">
+                    <Text color="fg.error">
+                      No hay ningún producto activo con el código de barras{" "}
+                      {codigoNoEncontrado}
+                    </Text>
+                    {/* Crear el producto con el código ya puesto (historia 8g) */}
+                    <HStack>
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          setCreatingItem({
+                            kind: "products",
+                            codigoFabricante: codigoNoEncontrado,
+                          })
+                        }
+                      >
+                        Crear nuevo producto
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          setCreatingItem({
+                            kind: "supplies",
+                            codigoFabricante: codigoNoEncontrado,
+                          })
+                        }
+                      >
+                        Crear nuevo insumo
+                      </Button>
+                    </HStack>
+                  </Stack>
                 )}
                 {repetido && (
                   <HStack>
@@ -463,6 +556,16 @@ export function CreatePurchaseInvoiceDialog({
 
       {/* Hermano y no hijo del diálogo de la compra, como «Crear cliente» en el recibo. Desde una
         compra siempre se crea un proveedor, y el proveedor creado queda elegido. */}
+      {creatingItem && (
+        <NewItemDialog
+          kind={creatingItem.kind}
+          codigoFabricante={creatingItem.codigoFabricante}
+          onSave={handleNewItemSaved}
+          onClose={() => setCreatingItem(null)}
+          finalFocusEl={() => cantidadRef.current}
+        />
+      )}
+
       {creatingSupplier && (
         <CreateThirdPartyDialog
           title="Crear proveedor"

@@ -16,7 +16,7 @@ from app.core.storage import Storage
 from app.core.units import UNITS
 from app.modules.companies.models import Company
 from app.modules.items.models import FOUR_DECIMALS, InventoryMovement, Item
-from app.modules.items.schemas import ItemRead, ItemUpdate, StockMovementLine
+from app.modules.items.schemas import ItemBase, ItemRead, ItemUpdate, StockMovementLine
 from app.modules.taxes.models import Tax
 from app.modules.technical_sheets.messages import in_use_message
 from app.modules.technical_sheets.models import TechnicalSheet, TechnicalSheetItemLine
@@ -150,6 +150,34 @@ def _with_stock(session: Session, item: Item) -> ItemRead:
     )
 
 
+def validate_new_item(session: Session, empresa_id: int, data: ItemBase) -> None:
+    """Todas las validaciones de un producto nuevo, sin escribir nada. Separada de `create_item`
+    para que la compra (historia 8g) valide sus productos nuevos antes de guardar cualquier cosa."""
+    _validate_item(data.nombre, data.se_vende, data.es_insumo)
+    _validate_content(data.contenido)
+    _validate_unit(data.unidad)
+    _validate_tax(session, data.impuesto_id, empresa_id)
+    codigo_fabricante = data.codigo_fabricante.strip()
+    _validate_code_or_box(codigo_fabricante, data.sin_codigo_fabricante)
+    _validate_manufacturer_code(session, codigo_fabricante, empresa_id)
+
+
+def add_new_item(session: Session, empresa_id: int, data: ItemBase) -> Item:
+    """Agrega a la sesion un producto ya validado con `validate_new_item`, con su codigo `P`, y
+    le da id (`flush`). No hace `commit`: lo hace quien llama, cuando todo lo demas esta listo."""
+    item = Item(
+        **data.model_dump(exclude={"codigo_fabricante"}),
+        # Se guarda sin los espacios de los extremos (historia 3v)
+        codigo_fabricante=data.codigo_fabricante.strip(),
+        empresa_id=empresa_id,
+        # Lo genera siempre Caleb (historia 3t): nadie lo escribe
+        codigo=_generate_code(session, empresa_id),
+    )
+    session.add(item)
+    session.flush()
+    return item
+
+
 def create_item(
     session: Session,
     empresa_id: int,
@@ -165,31 +193,20 @@ def create_item(
     codigo_fabricante: str = "",
     sin_codigo_fabricante: bool = False,
 ) -> ItemRead:
-    _validate_item(nombre, se_vende, es_insumo)
-    _validate_content(contenido)
-    _validate_unit(unidad)
-    _validate_tax(session, impuesto_id, empresa_id)
-    codigo_fabricante = codigo_fabricante.strip()
-    _validate_code_or_box(codigo_fabricante, sin_codigo_fabricante)
-    _validate_manufacturer_code(session, codigo_fabricante, empresa_id)
-
-    item = Item(
-        empresa_id=empresa_id,
-        # Lo genera siempre Caleb (historia 3t): nadie lo escribe
-        codigo=_generate_code(session, empresa_id),
-        codigo_fabricante=codigo_fabricante,
-        sin_codigo_fabricante=sin_codigo_fabricante,
+    data = ItemBase(
         nombre=nombre,
-        unidad=unidad,
+        impuesto_id=impuesto_id,
         contenido=contenido,
+        unidad=unidad,
         costo=costo,
         precio_venta=precio_venta,
-        impuesto_id=impuesto_id,
         se_vende=se_vende,
         es_insumo=es_insumo,
+        codigo_fabricante=codigo_fabricante,
+        sin_codigo_fabricante=sin_codigo_fabricante,
     )
-    session.add(item)
-    session.flush()
+    validate_new_item(session, empresa_id, data)
+    item = add_new_item(session, empresa_id, data)
 
     if cantidad_inicial > 0:
         session.add(

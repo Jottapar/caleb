@@ -9,6 +9,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.core.units import convert, same_family
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item
+from app.modules.items.schemas import ItemBase
 from app.modules.purchase_invoices.models import (
     AccountPayablePayment,
     PurchaseInvoice,
@@ -16,6 +17,7 @@ from app.modules.purchase_invoices.models import (
 )
 from app.modules.purchase_invoices.schemas import (
     PurchaseInvoiceCreate,
+    PurchaseInvoiceItemCreate,
     PurchaseInvoiceItemRead,
     PurchaseInvoiceRead,
 )
@@ -105,6 +107,20 @@ def _validate_number_not_repeated(
         raise BusinessError(f"Ya registraste la factura {numero_documento} de este proveedor")
 
 
+def _validate_new_codes_not_repeated(nuevos: list[ItemBase]) -> None:
+    """Dos productos nuevos de la misma compra no comparten codigo del fabricante. Contra la base
+    ya los valido `validate_new_item`, pero entre ellos no: ninguno esta guardado todavia."""
+    vistos = set()
+    for nuevo in nuevos:
+        codigo = nuevo.codigo_fabricante.strip()
+        if codigo in vistos:
+            raise BusinessError(
+                f"Dos productos nuevos de la compra tienen el codigo de barras del fabricante {codigo}"
+            )
+        if codigo:
+            vistos.add(codigo)
+
+
 def create_purchase_invoice(
     session: Session, empresa_id: int, data: PurchaseInvoiceCreate
 ) -> PurchaseInvoiceRead:
@@ -134,19 +150,44 @@ def create_purchase_invoice(
     if numero_escrito:
         _validate_number_not_repeated(session, empresa_id, data.tercero_id, numero_escrito)
 
-    items_by_line = []
+    # Los productos nuevos se validan como en Productos, pero todavia no se guardan
+    for nuevo in data.items_nuevos:
+        items_service.validate_new_item(session, empresa_id, nuevo)
+    _validate_new_codes_not_repeated(data.items_nuevos)
+
+    # Cada linea con su producto: el Item si ya existe, o los datos del nuevo mientras no se guarda
+    products_by_line: list[tuple[PurchaseInvoiceItemCreate, Item | ItemBase]] = []
     for linea in data.lineas:
         if linea.cantidad <= 0:
             raise BusinessError("La cantidad de cada linea debe ser mayor a cero")
         # A diferencia del recibo (donde el 0 es un regalo), una compra a costo 0 no se acepta
         if linea.costo_unitario <= 0:
             raise BusinessError("El costo de cada linea debe ser mayor a cero")
-        item = _get_item_for_line(session, linea.item_id, empresa_id)
-        if linea.unidad != PRESENTATION and not same_family(linea.unidad, item.unidad):
+        if (linea.item_id is None) == (linea.item_nuevo is None):
             raise BusinessError(
-                f"La unidad «{linea.unidad}» no sirve para {item.nombre}, que esta en {item.unidad}"
+                "Cada linea debe traer un producto que ya existe o uno nuevo, pero no los dos"
             )
-        items_by_line.append((linea, item))
+        if linea.item_nuevo is None:
+            producto = _get_item_for_line(session, linea.item_id, empresa_id)
+        # Sin el 0 <= ..., un -1 tomaria el ultimo producto nuevo de la lista
+        elif 0 <= linea.item_nuevo < len(data.items_nuevos):
+            producto = data.items_nuevos[linea.item_nuevo]
+        else:
+            raise BusinessError("Una linea apunta a un producto nuevo que no viene en la compra")
+        if linea.unidad != PRESENTATION and not same_family(linea.unidad, producto.unidad):
+            raise BusinessError(
+                f"La unidad «{linea.unidad}» no sirve para {producto.nombre}, "
+                f"que esta en {producto.unidad}"
+            )
+        products_by_line.append((linea, producto))
+
+    # Validado todo, se escribe. Nada se confirma hasta el commit del final: si algo falla, no
+    # queda ni la compra ni los productos nuevos (decision «Compra con item nuevo»).
+    nuevos = [items_service.add_new_item(session, empresa_id, nuevo) for nuevo in data.items_nuevos]
+    items_by_line = [
+        (linea, nuevos[linea.item_nuevo] if linea.item_nuevo is not None else producto)
+        for linea, producto in products_by_line
+    ]
 
     numero_documento = numero_escrito or _next_fcc(session, empresa_id)
     invoice = PurchaseInvoice(

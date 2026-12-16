@@ -17,8 +17,13 @@ export function useCreatePurchaseInvoice() {
             data.condicion === "credito" ? data.fechaVencimiento : undefined,
           notas: data.notas,
           impuestos_total: data.impuestosTotal,
+          // Solo si hay: una compra sin ítems nuevos se envía como antes de la 8g
+          items_nuevos: data.itemsNuevos.length ? data.itemsNuevos : undefined,
           lineas: data.lineas.map((linea) => ({
-            item_id: linea.itemId,
+            // Un ítem nuevo no tiene id todavía: va su posición en items_nuevos (-1 → 0)
+            ...(linea.itemId < 0
+              ? { item_nuevo: -linea.itemId - 1 }
+              : { item_id: linea.itemId }),
             cantidad: linea.cantidad,
             unidad: linea.unidad,
             costo_unitario: linea.costoUnitario,

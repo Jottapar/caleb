@@ -1,0 +1,242 @@
+"""Historia 8g: crear un producto o un insumo desde la compra, en la misma peticion y la misma
+transaccion que la compra (decision «Compra con item nuevo»)."""
+
+from decimal import Decimal
+
+import pytest
+from sqlmodel import select
+
+from app.modules.items.models import Item
+from app.modules.purchase_invoices.models import PurchaseInvoice
+from tests.modules.purchase_invoices.test_router import (
+    ITEMS_URL,
+    URL,
+    _create_item,
+    _create_proveedor,
+    _csrf_headers,
+    _line,
+    _purchase,
+    _sin_impuesto_id,
+    _stock,
+)
+
+
+def _new_item(session, **overrides) -> dict:
+    """Los datos de un producto nuevo, como los manda el formulario de Productos e Insumos."""
+    payload = {
+        "nombre": "Shampoo",
+        "unidad": "ml",
+        "contenido": "250",
+        "costo": "19000",
+        "precio_venta": "25000",
+        "impuesto_id": _sin_impuesto_id(session),
+        "se_vende": True,
+        "es_insumo": False,
+        "codigo_fabricante": "",
+        "sin_codigo_fabricante": True,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _new_line(posicion=0, cantidad="1", unidad="und", costo_unitario="1000") -> dict:
+    """Una linea que apunta a un producto nuevo por su posicion en `items_nuevos`."""
+    return {
+        "item_nuevo": posicion,
+        "cantidad": cantidad,
+        "unidad": unidad,
+        "costo_unitario": costo_unitario,
+    }
+
+
+def _post(logged_in_client, payload):
+    return logged_in_client.post(URL, json=payload, headers=_csrf_headers(logged_in_client))
+
+
+def _items(logged_in_client) -> list[dict]:
+    return logged_in_client.get(ITEMS_URL).json()
+
+
+def test_create_purchase_invoice_creates_new_item_with_code_and_stock(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    insumo = _new_item(
+        session,
+        se_vende=False,
+        es_insumo=True,
+        codigo_fabricante="7702004003508",
+        sin_codigo_fabricante=False,
+    )
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            # 12 frascos de 250 ml entran como 3.000 ml
+            [_new_line(cantidad="12", unidad="presentacion", costo_unitario="19500")],
+            items_nuevos=[insumo],
+        ),
+    )
+
+    assert response.status_code == 201
+    [creado] = _items(logged_in_client)
+    assert creado["codigo"] == "P0001"
+    assert creado["nombre"] == "Shampoo"
+    assert creado["codigo_fabricante"] == "7702004003508"
+    assert creado["se_vende"] is False
+    assert creado["es_insumo"] is True
+    assert Decimal(creado["existencias"]) == Decimal("3000")
+    assert response.json()["lineas"][0]["item_id"] == creado["id"]
+
+
+def test_create_purchase_invoice_with_two_lines_of_same_new_item_creates_it_once(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            [
+                _new_line(cantidad="2", unidad="presentacion", costo_unitario="19500"),  # 500 ml
+                _new_line(cantidad="1", unidad="l", costo_unitario="76000"),  # 1.000 ml
+            ],
+            items_nuevos=[_new_item(session)],
+        ),
+    )
+
+    assert response.status_code == 201
+    assert len(_items(logged_in_client)) == 1
+    assert _stock(logged_in_client, "Shampoo") == Decimal("1500")
+
+
+def _assert_nothing_saved(logged_in_client, session, response, message, items_antes):
+    """Rechazada la compra, no queda ni la factura ni el producto nuevo."""
+    assert response.status_code == 422
+    assert response.json()["message"] == message
+    assert session.exec(select(PurchaseInvoice)).all() == []
+    assert len(_items(logged_in_client)) == items_antes
+
+
+def test_create_purchase_invoice_with_new_item_with_existing_manufacturer_code_saves_nothing(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+    _create_item(logged_in_client, session, nombre="Shampoo viejo", codigo_fabricante="770123")
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            [_new_line()],
+            items_nuevos=[
+                _new_item(session, codigo_fabricante="770123", sin_codigo_fabricante=False)
+            ],
+        ),
+    )
+
+    _assert_nothing_saved(
+        logged_in_client,
+        session,
+        response,
+        "Ya hay otro producto con el codigo de barras del fabricante 770123",
+        items_antes=1,
+    )
+
+
+def test_create_purchase_invoice_with_new_item_and_repeated_number_saves_nothing(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    _post(logged_in_client, _purchase(proveedor_id, [_line(pan)], numero_documento="FAC-12"))
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            [_new_line()],
+            numero_documento="FAC-12",
+            items_nuevos=[_new_item(session)],
+        ),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Ya registraste la factura FAC-12 de este proveedor"
+    assert len(session.exec(select(PurchaseInvoice)).all()) == 1
+    assert [item["nombre"] for item in _items(logged_in_client)] == ["Pan"]
+
+
+@pytest.mark.parametrize("ambos", [True, False], ids=["los-dos", "ninguno"])
+def test_create_purchase_invoice_rejects_line_with_both_or_neither_item_id_and_new_item(
+    logged_in_client, session, ambos
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    linea = _line(pan)
+    if ambos:
+        linea["item_nuevo"] = 0
+    else:
+        del linea["item_id"]
+
+    response = _post(
+        logged_in_client,
+        _purchase(proveedor_id, [linea], items_nuevos=[_new_item(session)]),
+    )
+
+    _assert_nothing_saved(
+        logged_in_client,
+        session,
+        response,
+        "Cada linea debe traer un producto que ya existe o uno nuevo, pero no los dos",
+        items_antes=1,
+    )
+
+
+# -1 tambien: en Python lista[-1] es el ultimo, y no debe colarse como valido
+@pytest.mark.parametrize("posicion", [1, -1])
+def test_create_purchase_invoice_rejects_line_pointing_to_missing_new_item(
+    logged_in_client, session, posicion
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+
+    response = _post(
+        logged_in_client,
+        _purchase(proveedor_id, [_new_line(posicion)], items_nuevos=[_new_item(session)]),
+    )
+
+    _assert_nothing_saved(
+        logged_in_client,
+        session,
+        response,
+        "Una linea apunta a un producto nuevo que no viene en la compra",
+        items_antes=0,
+    )
+
+
+def test_create_purchase_invoice_rejects_two_new_items_with_same_manufacturer_code(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+    con_codigo = {"codigo_fabricante": "770123", "sin_codigo_fabricante": False}
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            [_new_line(0), _new_line(1)],
+            items_nuevos=[
+                _new_item(session, nombre="Shampoo", **con_codigo),
+                _new_item(session, nombre="Champu", **con_codigo),
+            ],
+        ),
+    )
+
+    _assert_nothing_saved(
+        logged_in_client,
+        session,
+        response,
+        "Dos productos nuevos de la compra tienen el codigo de barras del fabricante 770123",
+        items_antes=0,
+    )
+    assert session.exec(select(Item)).all() == []

@@ -1,3 +1,5 @@
+import type { ItemCreate } from "../items";
+
 // Tal como lo devuelve POST /purchase-invoices (PurchaseInvoiceRead en el backend)
 export type PurchaseInvoice = {
   id: number;
@@ -26,9 +28,15 @@ export type PurchaseInvoiceItem = {
   total_linea: string;
 };
 
+// Un producto o insumo creado desde la compra (historia 8g): se guarda con la compra, en la
+// misma petición. No lleva cantidad inicial: lo que entra es la cantidad de la línea.
+export type PurchaseInvoiceNewItem = Omit<ItemCreate, "cantidad_inicial">;
+
 // Una línea del carrito de la compra, tal como se escribió (cantidad y costo en la unidad de la
 // línea). La conversión a la unidad del producto la hace el backend.
 export type PurchaseInvoiceCartLine = {
+  // Negativo si es un ítem nuevo de esta compra, que todavía no tiene id: -1 es el primero de
+  // `itemsNuevos`, -2 el segundo… (ver useCreatePurchaseInvoice)
   itemId: number;
   nombre: string;
   cantidad: string;
@@ -44,4 +52,5 @@ export type PurchaseInvoiceCreate = {
   notas: string;
   impuestosTotal: string;
   lineas: PurchaseInvoiceCartLine[];
+  itemsNuevos: PurchaseInvoiceNewItem[];
 };

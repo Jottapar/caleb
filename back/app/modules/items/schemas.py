@@ -3,7 +3,10 @@ from decimal import Decimal
 from sqlmodel import SQLModel
 
 
-class ItemCreate(SQLModel):
+class ItemBase(SQLModel):
+    """Los datos de un producto nuevo. Lo usan crear un producto y la compra que trae uno nuevo
+    (historia 8g); la compra no tiene cantidad inicial: lo que entra es la cantidad de la linea."""
+
     nombre: str
     impuesto_id: int
     contenido: Decimal
@@ -12,9 +15,12 @@ class ItemCreate(SQLModel):
     precio_venta: Decimal = Decimal(0)
     se_vende: bool = True
     es_insumo: bool = False
-    cantidad_inicial: Decimal = Decimal(0)
     codigo_fabricante: str = ""
     sin_codigo_fabricante: bool = False
+
+
+class ItemCreate(ItemBase):
+    cantidad_inicial: Decimal = Decimal(0)
 
 
 class ItemUpdate(SQLModel):
