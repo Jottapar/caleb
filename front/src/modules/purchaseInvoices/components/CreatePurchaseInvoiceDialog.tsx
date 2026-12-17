@@ -22,6 +22,7 @@ import type {
   PurchaseInvoiceCreate,
   PurchaseInvoiceNewItem,
 } from "../types";
+import { AssignManufacturerCodeDialog } from "./AssignManufacturerCodeDialog";
 import { NewItemDialog, type NewItemLine } from "./NewItemDialog";
 
 // La línea en presentaciones: «12 × Shampoo 250 ml» (decisión del 2026-12-12)
@@ -69,6 +70,8 @@ export function CreatePurchaseInvoiceDialog({
   const [impuestosTotal, setImpuestosTotal] = useState("");
   const [lineas, setLineas] = useState<PurchaseInvoiceCartLine[]>([]);
   const [creatingSupplier, setCreatingSupplier] = useState(false);
+  // El código escaneado que se le está asignando a un producto sin código (historia 8h)
+  const [assigningCode, setAssigningCode] = useState("");
   // Los productos e insumos creados en esta compra, que se guardan con ella (historia 8g)
   const [nuevos, setNuevos] = useState<PurchaseInvoiceNewItem[]>([]);
   // El formulario abierto para crear uno: de qué clase y con qué código (o "" sin escanear)
@@ -176,6 +179,13 @@ export function CreatePurchaseInvoiceDialog({
     setCantidad("");
     setCostoUnitario("");
     setCreatingItem(null);
+  }
+
+  // Ya guardado con su código, queda elegido en la línea como uno escaneado; el cursor lo pone
+  // en «Cantidad» el diálogo al cerrarse.
+  function handleCodeAssigned(assigned: Item) {
+    handleItemChange(assigned.id.toString());
+    setAssigningCode("");
   }
 
   function handleRepeatedYes() {
@@ -477,6 +487,13 @@ export function CreatePurchaseInvoiceDialog({
                       >
                         Crear nuevo insumo
                       </Button>
+                      {/* Darle el código a un producto que no tiene (historia 8h) */}
+                      <Button
+                        size="sm"
+                        onClick={() => setAssigningCode(codigoNoEncontrado)}
+                      >
+                        Asignar a un producto que ya tengo
+                      </Button>
                     </HStack>
                   </Stack>
                 )}
@@ -581,6 +598,16 @@ export function CreatePurchaseInvoiceDialog({
           onSave={handleNewItemSaved}
           onClose={() => setCreatingItem(null)}
           finalFocusEl={() => codigoRef.current}
+        />
+      )}
+
+      {assigningCode && (
+        <AssignManufacturerCodeDialog
+          codigoFabricante={assigningCode}
+          items={items}
+          onAssigned={handleCodeAssigned}
+          onClose={() => setAssigningCode("")}
+          finalFocusEl={() => cantidadRef.current}
         />
       )}
 

@@ -264,3 +264,21 @@ def test_deactivate_old_item_without_code_and_without_the_box_works(logged_in_cl
     assert response.status_code == 200
     assert response.json()["activo"] is False
 
+
+
+def test_update_item_assigning_a_code_to_an_item_with_the_box_checked_unchecks_it(
+    logged_in_client, session
+):
+    # Historia 8h: desde la compra se le asigna el código a un producto que no traía
+    harina = _create(logged_in_client, session, sin_codigo_fabricante=True).json()
+
+    response = _update(
+        logged_in_client,
+        harina["id"],
+        codigo_fabricante="7709999999999",
+        sin_codigo_fabricante=False,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["codigo_fabricante"] == "7709999999999"
+    assert response.json()["sin_codigo_fabricante"] is False

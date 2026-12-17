@@ -1734,3 +1734,186 @@ async function openAgain(user: ReturnType<typeof userEvent.setup>) {
   );
   return screen.findByRole("dialog", { name: "Registrar compra" });
 }
+
+// ---------- Asignar el código del fabricante desde la compra (historia 8h) ----------
+
+// Con la casilla «No trae código de barras» marcada
+const AZUCAR = {
+  ...HARINA,
+  id: 5,
+  codigo: "P0005",
+  nombre: "Azúcar",
+  sin_codigo_fabricante: true,
+};
+// Sin código, pero inactiva: no se ofrece
+const SAL_INACTIVA = {
+  ...HARINA,
+  id: 6,
+  codigo: "P0006",
+  nombre: "Sal",
+  activo: false,
+};
+
+async function openDialogToAssign(user: ReturnType<typeof userEvent.setup>) {
+  mockBase();
+  server.use(
+    http.get(ITEMS_URL, () =>
+      HttpResponse.json([HARINA, ACEITE, AZUCAR, SAL_INACTIVA]),
+    ),
+  );
+  return openDialog(user);
+}
+
+// Escanea un código que no existe y abre «Asignar a un producto que ya tengo»
+async function scanUnknownAndOpenAssign(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await scan(dialog, user, CODIGO_NUEVO);
+  const aviso = within(dialog).getByRole("group", {
+    name: "Código no encontrado",
+  });
+  await user.click(
+    within(aviso).getByRole("button", {
+      name: "Asignar a un producto que ya tengo",
+    }),
+  );
+  return screen.findByRole("dialog", {
+    name: `Asignar el código ${CODIGO_NUEVO}`,
+  });
+}
+
+it("«Asignar a un producto que ya tengo» ofrece solo los productos e insumos activos sin código del fabricante, con su código de Caleb", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogToAssign(user);
+
+  const asignar = await scanUnknownAndOpenAssign(dialog, user);
+
+  const opciones = within(within(asignar).getByLabelText("Producto sin código"))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+  expect(opciones).toEqual([
+    "Elige un producto",
+    "Harina · P0001",
+    "Azúcar · P0005",
+  ]);
+});
+
+it("al asignar, guarda el código y quita la casilla en su propia petición; el producto queda elegido con su unidad y el cursor en Cantidad", async () => {
+  let body: Record<string, unknown> = {};
+  let posted = false;
+  const user = userEvent.setup();
+  const dialog = await openDialogToAssign(user);
+  server.use(
+    http.patch(`${ITEMS_URL}/5`, async ({ request }) => {
+      body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({
+        ...AZUCAR,
+        codigo_fabricante: CODIGO_NUEVO,
+        sin_codigo_fabricante: false,
+      });
+    }),
+    http.post(PURCHASE_INVOICES_URL, () => {
+      posted = true;
+      return HttpResponse.json(COMPRA, { status: 201 });
+    }),
+  );
+
+  const asignar = await scanUnknownAndOpenAssign(dialog, user);
+  await user.selectOptions(
+    within(asignar).getByLabelText("Producto sin código"),
+    "Azúcar · P0005",
+  );
+  await user.click(within(asignar).getByRole("button", { name: "Asignar" }));
+
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", {
+        name: `Asignar el código ${CODIGO_NUEVO}`,
+      }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(body).toEqual({
+    codigo_fabricante: CODIGO_NUEVO,
+    sin_codigo_fabricante: false,
+  });
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("5");
+  expect(within(dialog).getByLabelText("Unidad")).toHaveValue("g");
+  expect(within(dialog).getByLabelText("Cantidad")).toHaveFocus();
+  expect(
+    within(dialog).queryByText(/No hay ningún producto activo/),
+  ).not.toBeInTheDocument();
+  expect(posted).toBe(false);
+});
+
+it("después de asignar, escanear ese código encuentra el producto", async () => {
+  let listaActualizada = false;
+  const user = userEvent.setup();
+  const dialog = await openDialogToAssign(user);
+  const azucarConCodigo = {
+    ...AZUCAR,
+    codigo_fabricante: CODIGO_NUEVO,
+    sin_codigo_fabricante: false,
+  };
+  server.use(
+    http.patch(`${ITEMS_URL}/5`, () => {
+      // Ya guardado, el backend devuelve el producto con su código en la lista
+      server.use(
+        http.get(ITEMS_URL, () => {
+          listaActualizada = true;
+          return HttpResponse.json([HARINA, ACEITE, azucarConCodigo]);
+        }),
+      );
+      return HttpResponse.json(azucarConCodigo);
+    }),
+  );
+
+  const asignar = await scanUnknownAndOpenAssign(dialog, user);
+  await user.selectOptions(
+    within(asignar).getByLabelText("Producto sin código"),
+    "Azúcar · P0005",
+  );
+  await user.click(within(asignar).getByRole("button", { name: "Asignar" }));
+  await waitFor(() => expect(listaActualizada).toBe(true));
+  // Elige otro a mano y vuelve a escanear el código asignado
+  await user.selectOptions(
+    within(dialog).getByLabelText("Producto o insumo"),
+    "Harina",
+  );
+  await scan(dialog, user, CODIGO_NUEVO);
+
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("5");
+});
+
+it("si el backend rechaza la asignación, muestra el mensaje, la lista sigue abierta y no elige nada", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogToAssign(user);
+  server.use(
+    http.patch(`${ITEMS_URL}/5`, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message: `Ya hay otro producto con el codigo de barras del fabricante ${CODIGO_NUEVO}`,
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+
+  const asignar = await scanUnknownAndOpenAssign(dialog, user);
+  await user.selectOptions(
+    within(asignar).getByLabelText("Producto sin código"),
+    "Azúcar · P0005",
+  );
+  await user.click(within(asignar).getByRole("button", { name: "Asignar" }));
+
+  expect(
+    await within(asignar).findByText(
+      `Ya hay otro producto con el codigo de barras del fabricante ${CODIGO_NUEVO}`,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("dialog", { name: `Asignar el código ${CODIGO_NUEVO}` }),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+});
