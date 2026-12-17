@@ -1403,7 +1403,8 @@ async function openDialogForNewItems(user: ReturnType<typeof userEvent.setup>) {
   return openDialogWithBarcodes(user);
 }
 
-// Llena el formulario de Productos e Insumos y lo guarda
+// Llena el formulario de Productos e Insumos y lo guarda. La cantidad inicial y el costo arman la
+// línea de la compra (decisión del 2026-12-17); sin ellos se dejan vacíos.
 async function fillNewItemForm(
   user: ReturnType<typeof userEvent.setup>,
   form: HTMLElement,
@@ -1411,17 +1412,34 @@ async function fillNewItemForm(
     nombre,
     unidad,
     contenido,
-  }: { nombre: string; unidad: string; contenido: string },
+    cantidadInicial,
+    costo,
+  }: {
+    nombre: string;
+    unidad: string;
+    contenido: string;
+    cantidadInicial?: string;
+    costo?: string;
+  },
 ) {
   await user.type(within(form).getByLabelText("Nombre"), nombre);
   await user.selectOptions(within(form).getByLabelText("Unidad"), unidad);
   await user.type(within(form).getByLabelText(/Contenido/), contenido);
-  await user.type(within(form).getByLabelText("Costo"), "19000");
+  if (costo) {
+    await user.type(within(form).getByLabelText("Costo"), costo);
+  }
   await user.type(within(form).getByLabelText("Precio de venta"), "25000");
+  if (cantidadInicial) {
+    await user.type(
+      within(form).getByLabelText("Cantidad inicial"),
+      cantidadInicial,
+    );
+  }
   await user.click(within(form).getByRole("button", { name: "Guardar" }));
 }
 
-async function scanUnknownAndCreateProduct(
+// Escanea un código que no existe y abre «Crear nuevo producto» desde el aviso
+async function scanUnknownAndOpenNewProduct(
   dialog: HTMLElement,
   user: ReturnType<typeof userEvent.setup>,
 ) {
@@ -1432,13 +1450,21 @@ async function scanUnknownAndCreateProduct(
   await user.click(
     within(aviso).getByRole("button", { name: "Crear nuevo producto" }),
   );
-  const form = await screen.findByRole("dialog", {
-    name: "Crear nuevo producto",
-  });
+  return screen.findByRole("dialog", { name: "Crear nuevo producto" });
+}
+
+// Shampoo de 250 ml: 3.000 ml a $19.000 el frasco → «12 presentaciones a $19.000»
+async function scanUnknownAndCreateProduct(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  const form = await scanUnknownAndOpenNewProduct(dialog, user);
   await fillNewItemForm(user, form, {
     nombre: "Shampoo",
     unidad: "ml",
     contenido: "250",
+    cantidadInicial: "3000",
+    costo: "19000",
   });
 }
 
@@ -1467,31 +1493,21 @@ function capturePurchase() {
   return captured;
 }
 
-it("al escanear un código que no existe, «Crear nuevo producto» abre el formulario con el código puesto y sin Cantidad inicial ni imagen", async () => {
+it("en la compra, el formulario del producto nuevo tiene el código puesto, Cantidad inicial y Costo, y no la imagen", async () => {
   const user = userEvent.setup();
   const dialog = await openDialogForNewItems(user);
 
-  await scan(dialog, user, CODIGO_NUEVO);
-  const aviso = within(dialog).getByRole("group", {
-    name: "Código no encontrado",
-  });
-  await user.click(
-    within(aviso).getByRole("button", { name: "Crear nuevo producto" }),
-  );
+  const form = await scanUnknownAndOpenNewProduct(dialog, user);
 
-  const form = await screen.findByRole("dialog", {
-    name: "Crear nuevo producto",
-  });
   expect(
     within(form).getByLabelText("Código de barras del fabricante"),
   ).toHaveValue(CODIGO_NUEVO);
-  expect(
-    within(form).queryByLabelText("Cantidad inicial"),
-  ).not.toBeInTheDocument();
+  expect(within(form).getByLabelText("Cantidad inicial")).toBeInTheDocument();
+  expect(within(form).getByLabelText("Costo")).toBeInTheDocument();
   expect(within(form).queryByText("Imagen")).not.toBeInTheDocument();
 });
 
-it("al guardar el producto nuevo queda elegido en la línea con su unidad y el cursor en Cantidad", async () => {
+it("al guardar, el ítem entra al carrito como 12 presentaciones a su costo y el cursor vuelve a Código de barras", async () => {
   const user = userEvent.setup();
   const dialog = await openDialogForNewItems(user);
 
@@ -1502,14 +1518,59 @@ it("al guardar el producto nuevo queda elegido en la línea con su unidad y el c
       screen.queryByRole("dialog", { name: "Crear nuevo producto" }),
     ).not.toBeInTheDocument(),
   );
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveDisplayValue(
-    "Shampoo",
-  );
-  expect(within(dialog).getByLabelText("Unidad")).toHaveValue("ml");
-  expect(within(dialog).getByLabelText("Cantidad")).toHaveFocus();
+  expect(
+    within(dialog).getByRole("cell", { name: "Shampoo" }),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("cell", { name: "12 presentaciones" }),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Código de barras")).toHaveFocus();
+  // La línea queda vacía para el siguiente escaneo
+  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
   expect(
     within(dialog).queryByText(/No hay ningún producto activo/),
   ).not.toBeInTheDocument();
+});
+
+it("Guardar no agrega la línea si falta la cantidad inicial o el costo", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogForNewItems(user);
+
+  const form = await scanUnknownAndOpenNewProduct(dialog, user);
+  await fillNewItemForm(user, form, {
+    nombre: "Shampoo",
+    unidad: "ml",
+    contenido: "250",
+    cantidadInicial: "3000",
+  });
+
+  expect(
+    await within(form).findByText(
+      "En la compra, la cantidad inicial y el costo deben ser mayores que 0",
+    ),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
+});
+
+it("si la cantidad inicial no da un número exacto de presentaciones, avisa y no agrega la línea", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogForNewItems(user);
+
+  const form = await scanUnknownAndOpenNewProduct(dialog, user);
+  await fillNewItemForm(user, form, {
+    nombre: "Shampoo",
+    unidad: "ml",
+    contenido: "300",
+    cantidadInicial: "1000",
+    costo: "19000",
+  });
+
+  expect(
+    await within(form).findByText(
+      "La cantidad inicial no da un número exacto de presentaciones de 300 ml",
+    ),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
 });
 
 it("«Crear nuevo insumo», al lado de Producto o insumo, abre el formulario vacío y el insumo va marcado como insumo", async () => {
@@ -1532,13 +1593,9 @@ it("«Crear nuevo insumo», al lado de Producto o insumo, abre el formulario vac
     nombre: "Azúcar",
     unidad: "g",
     contenido: "1000",
+    cantidadInicial: "5000",
+    costo: "4000",
   });
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveDisplayValue(
-    "Azúcar",
-  );
-  await user.type(within(dialog).getByLabelText("Cantidad"), "5");
-  await user.type(within(dialog).getByLabelText("Costo unitario"), "4000");
-  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.click(
     within(dialog).getByRole("button", { name: "Registrar compra" }),
   );
@@ -1563,13 +1620,6 @@ it("registrar la compra envía el producto nuevo y la compra en la misma petici�
   await chooseSupplierAndCondition(dialog, user);
 
   await scanUnknownAndCreateProduct(dialog, user);
-  await user.keyboard("12{Enter}");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Unidad"),
-    "Presentación",
-  );
-  await user.type(within(dialog).getByLabelText("Costo unitario"), "19500");
-  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.click(
     within(dialog).getByRole("button", { name: "Registrar compra" }),
   );
@@ -1600,7 +1650,7 @@ it("registrar la compra envía el producto nuevo y la compra en la misma petici�
           item_nuevo: 0,
           cantidad: "12",
           unidad: "presentacion",
-          costo_unitario: "19500",
+          costo_unitario: "19000",
         },
       ],
     }),
@@ -1614,12 +1664,10 @@ it("escanear el código de un ítem nuevo que ya está en el carrito pregunta; c
   await chooseSupplierAndCondition(dialog, user);
 
   await scanUnknownAndCreateProduct(dialog, user);
-  await user.keyboard("2{Enter}");
-  await user.keyboard("5000{Enter}");
   await scan(dialog, user, CODIGO_NUEVO);
   expect(
     within(dialog).getByText(
-      "Shampoo ya está en el carrito con 2 ml. ¿Quieres agregarlo otra vez?",
+      "Shampoo ya está en el carrito con 12 presentaciones. ¿Quieres agregarlo otra vez?",
     ),
   ).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Sí" }));
@@ -1631,7 +1679,12 @@ it("escanear el código de un ítem nuevo que ya está en el carrito pregunta; c
 
   await waitFor(() =>
     expect(captured.body.lineas).toEqual([
-      { item_nuevo: 0, cantidad: "2", unidad: "ml", costo_unitario: "5000" },
+      {
+        item_nuevo: 0,
+        cantidad: "12",
+        unidad: "presentacion",
+        costo_unitario: "19000",
+      },
       { item_nuevo: 0, cantidad: "3", unidad: "ml", costo_unitario: "4000" },
     ]),
   );
@@ -1644,8 +1697,6 @@ it("después de registrar la compra, el producto nuevo aparece en la lista de pr
   capturePurchase();
   await chooseSupplierAndCondition(dialog, user);
   await scanUnknownAndCreateProduct(dialog, user);
-  await user.keyboard("2{Enter}");
-  await user.keyboard("5000{Enter}");
   // Ya guardado, el backend lo devuelve en la lista de productos con su id y su código P
   server.use(
     http.get(ITEMS_URL, () =>

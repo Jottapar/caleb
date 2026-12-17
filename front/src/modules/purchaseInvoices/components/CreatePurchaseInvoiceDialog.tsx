@@ -22,7 +22,7 @@ import type {
   PurchaseInvoiceCreate,
   PurchaseInvoiceNewItem,
 } from "../types";
-import { NewItemDialog } from "./NewItemDialog";
+import { NewItemDialog, type NewItemLine } from "./NewItemDialog";
 
 // La línea en presentaciones: «12 × Shampoo 250 ml» (decisión del 2026-12-12)
 const PRESENTATION = "presentacion";
@@ -152,11 +152,29 @@ export function CreatePurchaseInvoiceDialog({
     selectScanned(scanned);
   }
 
-  // El ítem nuevo queda elegido en la línea, como uno escaneado; el cursor lo pone en «Cantidad»
-  // el diálogo del formulario al cerrarse.
-  function handleNewItemSaved(nuevo: PurchaseInvoiceNewItem) {
+  // El formulario ya trae la cantidad y el costo (decisión del 2026-12-17): el ítem nuevo entra
+  // directo al carrito, en presentaciones, y la línea queda vacía para el siguiente escaneo. El
+  // cursor lo pone en «Código de barras» el diálogo del formulario al cerrarse.
+  function handleNewItemSaved(
+    nuevo: PurchaseInvoiceNewItem,
+    { cantidad: presentaciones, costoUnitario: costo }: NewItemLine,
+  ) {
     setNuevos([...nuevos, nuevo]);
-    handleItemChange((-(nuevos.length + 1)).toString());
+    setLineas([
+      ...lineas,
+      {
+        itemId: -(nuevos.length + 1),
+        nombre: nuevo.nombre,
+        cantidad: presentaciones,
+        unidad: PRESENTATION,
+        costoUnitario: costo,
+      },
+    ]);
+    setCodigoNoEncontrado("");
+    setItemId("");
+    setUnidad("");
+    setCantidad("");
+    setCostoUnitario("");
     setCreatingItem(null);
   }
 
@@ -562,7 +580,7 @@ export function CreatePurchaseInvoiceDialog({
           codigoFabricante={creatingItem.codigoFabricante}
           onSave={handleNewItemSaved}
           onClose={() => setCreatingItem(null)}
-          finalFocusEl={() => cantidadRef.current}
+          finalFocusEl={() => codigoRef.current}
         />
       )}
 

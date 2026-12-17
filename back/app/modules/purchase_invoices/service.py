@@ -181,6 +181,11 @@ def create_purchase_invoice(
             )
         products_by_line.append((linea, producto))
 
+    # Un producto nuevo sin linea quedaria creado sin haberlo comprado
+    usados = {linea.item_nuevo for linea in data.lineas}
+    if any(posicion not in usados for posicion in range(len(data.items_nuevos))):
+        raise BusinessError("Cada producto nuevo debe ir en al menos una linea de la compra")
+
     # Validado todo, se escribe. Nada se confirma hasta el commit del final: si algo falla, no
     # queda ni la compra ni los productos nuevos (decision «Compra con item nuevo»).
     nuevos = [items_service.add_new_item(session, empresa_id, nuevo) for nuevo in data.items_nuevos]

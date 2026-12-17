@@ -240,3 +240,40 @@ def test_create_purchase_invoice_rejects_two_new_items_with_same_manufacturer_co
         items_antes=0,
     )
     assert session.exec(select(Item)).all() == []
+
+
+
+def test_new_item_keeps_the_cost_written_in_the_form(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            # Lo que arma el formulario: 3.000 ml de un frasco de 250 ml → 12 presentaciones
+            [_new_line(cantidad="12", unidad="presentacion", costo_unitario="19000")],
+            items_nuevos=[_new_item(session, costo="19000")],
+        ),
+    )
+
+    assert response.status_code == 201
+    [creado] = _items(logged_in_client)
+    assert Decimal(creado["costo"]) == Decimal("19000")
+
+
+def test_create_purchase_invoice_rejects_new_item_without_a_line(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+
+    response = _post(
+        logged_in_client,
+        _purchase(proveedor_id, [_line(pan)], items_nuevos=[_new_item(session)]),
+    )
+
+    _assert_nothing_saved(
+        logged_in_client,
+        session,
+        response,
+        "Cada producto nuevo debe ir en al menos una linea de la compra",
+        items_antes=1,
+    )

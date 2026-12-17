@@ -15,8 +15,8 @@ type Props = (
   onCancel?: () => void;
   // Al crear, la pantalla desde donde se crea: pone su marca y ofrece la otra como casilla.
   kind?: "products" | "supplies";
-  // Al crear desde la compra (historia 8g): el código escaneado ya puesto, y sin «Cantidad
-  // inicial» (entra la cantidad de la línea) ni imagen (la compra va en una sola petición).
+  // Al crear desde la compra (historia 8g): el código escaneado ya puesto, y sin imagen (se sube
+  // aparte cuando el producto existe, y en la compra no existe hasta registrarla).
   initialCodigoFabricante?: string;
   forPurchase?: boolean;
   isSubmitting: boolean;
@@ -83,7 +83,7 @@ export function ItemForm({
       contenido,
       costo,
       precio_venta: precioVenta,
-      cantidad_inicial: forPurchase ? undefined : cantidadInicial,
+      cantidad_inicial: cantidadInicial,
       impuesto_id: Number(impuestoSeleccionado),
       se_vende: seVende,
       es_insumo: esInsumo,
@@ -183,7 +183,7 @@ export function ItemForm({
         />
       </Field.Root>
 
-      {!initialValues && !forPurchase && (
+      {!initialValues && (
         <Field.Root>
           <Field.Label>Cantidad inicial</Field.Label>
           <Input
