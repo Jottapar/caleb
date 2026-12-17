@@ -47,6 +47,7 @@ const GEL = {
   nombre: "Gel",
   unidad: "und",
   contenido: "1.0000",
+  presentacion: "",
   costo: "1000.00",
   costo_unidad: "1000.0000",
   precio_venta: "0.00",

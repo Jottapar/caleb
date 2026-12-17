@@ -12,6 +12,8 @@ export type Item = {
   unidad: string;
   // Cuanto trae el producto, en su unidad (250 ml), y lo que cuesta ese contenido ($19.000)
   contenido: string;
+  // El nombre del empaque con que se compra ("botella"); "" si se compra por medida. Solo texto.
+  presentacion: string;
   costo: string;
   // El costo de una unidad (1 ml = $76): lo calcula el backend, el front nunca divide
   costo_unidad: string;
@@ -29,10 +31,14 @@ export type ItemCreate = {
   nombre: string;
   impuesto_id: number;
   unidad?: string;
+  presentacion?: string;
   contenido: string;
   costo?: string;
   precio_venta?: string;
   cantidad_inicial?: string;
+  // En qué viene la cantidad inicial: "presentacion" (12 botellas) o una unidad de la familia ("m").
+  // Obligatoria: el backend no la supone.
+  unidad_inicial: string;
   se_vende?: boolean;
   es_insumo?: boolean;
   codigo_fabricante?: string;
@@ -41,6 +47,7 @@ export type ItemCreate = {
 
 export type ItemUpdate = {
   nombre?: string;
+  presentacion?: string;
   contenido?: string;
   costo?: string;
   precio_venta?: string;

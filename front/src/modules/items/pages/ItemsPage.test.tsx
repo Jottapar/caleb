@@ -44,6 +44,7 @@ it("muestra la lista de productos con sus existencias", async () => {
           nombre: "Harina de trigo",
           unidad: "und",
           contenido: "1.0000",
+          presentacion: "",
           costo: "2000.00",
           costo_unidad: "2000.0000",
           precio_venta: "3500.00",
@@ -79,6 +80,7 @@ it("registra un producto y aparece en la lista", async () => {
         codigo: "P-0001",
         unidad: "und",
         contenido: "1.0000",
+        presentacion: "",
         costo: "0.00",
         costo_unidad: "0.0000",
         precio_venta: "0.00",
@@ -101,7 +103,6 @@ it("registra un producto y aparece en la lista", async () => {
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
   expect(await screen.findByText("Harina de trigo")).toBeInTheDocument();
@@ -134,7 +135,6 @@ it("el formulario de crear producto no tiene campo Código y no envía código",
   ]);
 
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(enviado).not.toHaveProperty("codigo");
@@ -163,7 +163,6 @@ it("Crear producto ofrece solo También se usa como insumo y envía las marcas s
       within(dialog).getByRole("checkbox", { name: "También se usa como insumo" }),
     ).not.toBeChecked();
     await user.type(within(dialog).getByLabelText(/nombre/i), nombre);
-    await user.type(within(dialog).getByLabelText(/contenido/i), "1");
     if (comoInsumo) {
       await user.click(within(dialog).getByText("También se usa como insumo"));
     }
@@ -202,7 +201,6 @@ it("deja la ventana abierta y muestra el error si crear el producto falla", asyn
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
   expect(
@@ -222,6 +220,7 @@ const HARINA = {
   nombre: "Harina de trigo",
   unidad: "und",
   contenido: "1.0000",
+  presentacion: "",
   costo: "2000.00",
   costo_unidad: "2000.0000",
   precio_venta: "3500.00",
@@ -485,6 +484,7 @@ const AZUCAR = {
   nombre: "Azúcar",
   unidad: "und",
   contenido: "1.0000",
+  presentacion: "",
   costo: "1000.00",
   costo_unidad: "1000.0000",
   precio_venta: "2000.00",
@@ -875,7 +875,6 @@ it("crear producto envía el código del fabricante escaneado, y el Enter del le
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   // Primero los obligatorios: con ellos vacíos el navegador ya bloquearía el envío por su cuenta
   await user.type(within(dialog).getByLabelText(/nombre/i), "Gaseosa");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   // El lector escribe el código y da Enter, como un teclado (historia 3v)
   await user.type(
     within(dialog).getByLabelText("Código de barras del fabricante"),
@@ -1030,7 +1029,7 @@ it("la cantidad al agregar existencias no deja escribir letras ni un segundo pun
   expect(cantidad).toHaveValue("12.53");
 });
 
-it("costo, precio y cantidad inicial al crear no dejan escribir letras", async () => {
+it("costo, precio y lo que tienes hoy al crear no dejan escribir letras", async () => {
   mockItems([]);
   const user = userEvent.setup();
 
@@ -1039,9 +1038,9 @@ it("costo, precio y cantidad inicial al crear no dejan escribir letras", async (
     await screen.findByRole("button", { name: "Crear producto" }),
   );
   const dialog = await screen.findByRole("dialog");
-  const costo = within(dialog).getByLabelText(/costo/i);
+  const costo = within(dialog).getByLabelText(/cuánto te cuesta/i);
   const precio = within(dialog).getByLabelText(/precio de venta/i);
-  const cantidad = within(dialog).getByLabelText(/cantidad inicial/i);
+  const cantidad = within(dialog).getByLabelText(/cuánto tienes hoy/i);
   await user.type(costo, "2a000");
   await user.type(precio, "3,500");
   await user.type(cantidad, "x5");
@@ -1662,7 +1661,7 @@ it("agregar de nuevo un servicio que ya está en la ficha reemplaza su cantidad"
 
 // --- Unidad de medida (historia 3j) ---
 
-it("la lista de unidad al crear ofrece solo las unidades agrupadas por familia, con und por defecto", async () => {
+it("«¿Cómo lo compras?» ofrece el empaque y las medidas, sin miligramo, con la unidad suelta por defecto", async () => {
   mockItems([]);
   const user = userEvent.setup();
 
@@ -1671,25 +1670,31 @@ it("la lista de unidad al crear ofrece solo las unidades agrupadas por familia, 
     await screen.findByRole("button", { name: "Crear producto" }),
   );
   const dialog = await screen.findByRole("dialog");
-  const unidad = within(dialog).getByRole("combobox", { name: /unidad/i });
+  const compra = within(dialog).getByLabelText("¿Cómo lo compras?");
 
-  expect(unidad).toHaveValue("und");
-  const familias = {
-    Peso: ["Miligramo (mg)", "Gramo (g)", "Kilogramo (kg)", "Libra (lb)"],
-    Volumen: ["Mililitro (ml)", "Litro (L)"],
-    Longitud: ["Centímetro (cm)", "Metro (m)"],
-    Unidad: ["Unidad (und)"],
+  expect(compra).toHaveValue("und");
+  const grupos = {
+    "Por empaque": ["Empaque (botella, rollo, caja…)"],
+    "Por medida": [
+      "Kilogramo (kg)",
+      "Libra (lb)",
+      "Gramo (g)",
+      "Litro (L)",
+      "Mililitro (ml)",
+      "Metro (m)",
+      "Centímetro (cm)",
+      "Unidad suelta (und)",
+    ],
   };
-  for (const [familia, opciones] of Object.entries(familias)) {
-    const grupo = within(unidad).getByRole("group", { name: familia });
-    expect(
-      within(grupo).getAllByRole("option").map((option) => option.textContent),
-    ).toEqual(opciones);
+  for (const [grupo, opciones] of Object.entries(grupos)) {
+    const opcionesDelGrupo = within(
+      within(compra).getByRole("group", { name: grupo }),
+    ).getAllByRole("option");
+    expect(opcionesDelGrupo.map((option) => option.textContent)).toEqual(opciones);
   }
-  expect(within(unidad).getAllByRole("option")).toHaveLength(9);
 });
 
-it("al crear un producto envía la unidad elegida", async () => {
+it("por medida no pregunta cuánto trae y envía contenido 1, sin empaque y lo de hoy en la medida", async () => {
   let enviado: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
@@ -1707,18 +1712,33 @@ it("al crear un producto envía la unidad elegida", async () => {
   );
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
-  await user.type(within(dialog).getByLabelText(/nombre/i), "Harina de trigo");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
+  await user.type(within(dialog).getByLabelText(/nombre/i), "Tela antifluido");
   await user.selectOptions(
-    within(dialog).getByRole("combobox", { name: /unidad/i }),
-    "Kilogramo (kg)",
+    within(dialog).getByLabelText("¿Cómo lo compras?"),
+    "Metro (m)",
   );
+
+  expect(within(dialog).queryByLabelText(/cuánto trae/i)).not.toBeInTheDocument();
+  expect(within(dialog).queryByLabelText("Nombre del empaque")).not.toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText("¿Cuánto te cuesta cada metro?"), "9000");
+  await user.type(within(dialog).getByLabelText("Precio de venta por metro"), "15000");
+  await user.type(within(dialog).getByLabelText("¿Cuánto tienes hoy? (en metros)"), "30");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
-  await waitFor(() => expect(enviado).toMatchObject({ unidad: "kg" }));
+  await waitFor(() =>
+    expect(enviado).toMatchObject({
+      unidad: "m",
+      contenido: "1",
+      presentacion: "",
+      costo: "9000",
+      precio_venta: "15000",
+      cantidad_inicial: "30",
+      unidad_inicial: "m",
+    }),
+  );
 });
 
-it("el drawer de editar muestra la unidad del producto sin dejar cambiarla", async () => {
+it("al editar un producto por medida, cómo se compra se ve bloqueado y no se envía la unidad", async () => {
   let enviado: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
@@ -1733,13 +1753,14 @@ it("el drawer de editar muestra la unidad del producto sin dejar cambiarla", asy
   renderPage();
   await user.click(await screen.findByRole("button", { name: /editar/i }));
   const drawer = await screen.findByRole("dialog");
-  const unidad = within(drawer).getByRole("combobox", { name: /unidad/i });
+  const compra = within(drawer).getByLabelText("¿Cómo lo compras?");
 
-  expect(unidad).toHaveValue("kg");
-  expect(unidad).toBeDisabled();
+  expect(compra).toHaveValue("kg");
+  expect(compra).toBeDisabled();
   await user.click(within(drawer).getByRole("button", { name: /guardar/i }));
   await waitFor(() => expect(enviado).toHaveProperty("nombre"));
   expect(enviado).not.toHaveProperty("unidad");
+  expect(enviado).not.toHaveProperty("unidad_inicial");
 });
 
 it("la tabla muestra la unidad abreviada junto a las existencias", async () => {
@@ -2144,13 +2165,14 @@ const SHAMPOO_250_ML = {
   nombre: "Shampoo de frasco",
   unidad: "ml",
   contenido: "250.0000",
+  presentacion: "",
   costo: "19000.00",
   costo_unidad: "76.0000",
   se_vende: false,
   es_insumo: true,
 };
 
-it("al crear un producto envía el contenido y el costo tal como se escribieron", async () => {
+it("por empaque, las preguntas dicen el nombre del empaque y lo de hoy va en presentaciones", async () => {
   let enviado: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
@@ -2166,16 +2188,56 @@ it("al crear un producto envía el contenido y el costo tal como se escribieron"
   await user.click(await screen.findByRole("button", { name: "Crear producto" }));
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
-  await user.type(within(dialog).getByLabelText(/nombre/i), "Shampoo de frasco");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "250");
-  await user.type(within(dialog).getByLabelText(/costo/i), "19000");
+  await user.type(within(dialog).getByLabelText("Nombre"), "Jabón líquido");
+  await user.selectOptions(
+    within(dialog).getByLabelText("¿Cómo lo compras?"),
+    "Empaque (botella, rollo, caja…)",
+  );
+  await user.type(within(dialog).getByLabelText("Nombre del empaque"), "botella");
+  await user.selectOptions(within(dialog).getByLabelText("Unidad del empaque"), "ml");
+  await user.type(within(dialog).getByLabelText("¿Cuánto trae cada botella?"), "120");
+  await user.type(within(dialog).getByLabelText("¿Cuánto te cuesta cada botella?"), "6000");
+  await user.type(within(dialog).getByLabelText("Precio de venta por mililitro"), "80");
+  await user.type(within(dialog).getByLabelText("¿Cuánto tienes hoy? (en botellas)"), "12");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(enviado).toMatchObject({ contenido: "250", costo: "19000" });
+  // 12 botellas viajan como 12 presentaciones: los 1.440 ml los calcula el backend
+  expect(enviado).toMatchObject({
+    presentacion: "botella",
+    unidad: "ml",
+    contenido: "120",
+    costo: "6000",
+    precio_venta: "80",
+    cantidad_inicial: "12",
+    unidad_inicial: "presentacion",
+  });
 });
 
-it("el contenido llega vacío al crear y no deja guardar sin él", async () => {
+it("las preguntas cambian con el nombre del empaque: rollo", async () => {
+  mockItems([]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.selectOptions(
+    within(dialog).getByLabelText("¿Cómo lo compras?"),
+    "Empaque (botella, rollo, caja…)",
+  );
+  // Sin nombre todavía, se pregunta por «empaque»
+  expect(within(dialog).getByLabelText("¿Cuánto trae cada empaque?")).toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText("Nombre del empaque"), "rollo");
+
+  expect(within(dialog).getByLabelText("¿Cuánto trae cada rollo?")).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("¿Cuánto te cuesta cada rollo?")).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("¿Cuánto tienes hoy? (en rollos)")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("Lo que dice la etiqueta o la factura. Ej: 120 ml, 50 m, 25 kg"),
+  ).toBeInTheDocument();
+});
+
+it("por empaque, el nombre y cuánto trae llegan vacíos y no deja guardar sin ellos", async () => {
   let creados = 0;
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
@@ -2191,11 +2253,18 @@ it("el contenido llega vacío al crear y no deja guardar sin él", async () => {
   await user.click(await screen.findByRole("button", { name: "Crear producto" }));
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
-  const contenido = within(dialog).getByLabelText(/contenido/i);
+  await user.selectOptions(
+    within(dialog).getByLabelText("¿Cómo lo compras?"),
+    "Empaque (botella, rollo, caja…)",
+  );
+  const empaque = within(dialog).getByLabelText("Nombre del empaque");
+  const contenido = within(dialog).getByLabelText(/cuánto trae/i);
+  expect(empaque).toHaveValue("");
   expect(contenido).toHaveValue("");
-  await user.type(within(dialog).getByLabelText(/nombre/i), "Shampoo de frasco");
+  await user.type(within(dialog).getByLabelText("Nombre"), "Shampoo de frasco");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
+  expect(empaque).toBeRequired();
   expect(contenido).toBeRequired();
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   expect(creados).toBe(0);
@@ -2211,16 +2280,35 @@ it("la tabla muestra el costo como se escribió, con su contenido", async () => 
   ).toBeInTheDocument();
 });
 
-it("el drawer de editar precarga el contenido y el costo como se escribieron", async () => {
+it("un producto de antes con contenido distinto de 1 se edita por empaque, con el nombre vacío para completarlo", async () => {
+  let enviado: Record<string, unknown> = {};
   mockItems([{ ...SHAMPOO_250_ML, se_vende: true }]);
+  server.use(
+    http.patch(`${ITEMS_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...SHAMPOO_250_ML, se_vende: true, ...enviado });
+    }),
+  );
   const user = userEvent.setup();
 
   renderPage();
   await user.click(await screen.findByRole("button", { name: /editar/i }));
   await screen.findByRole("heading", { name: /editar producto/i });
 
-  expect(screen.getByLabelText(/contenido/i)).toHaveValue("250");
-  expect(screen.getByLabelText(/costo/i)).toHaveValue("19000.00");
+  const compra = screen.getByLabelText("¿Cómo lo compras?");
+  expect(compra).toHaveValue("empaque");
+  expect(compra).toBeDisabled();
+  expect(screen.getByLabelText("Unidad del empaque")).toHaveValue("ml");
+  expect(screen.getByLabelText("Unidad del empaque")).toBeDisabled();
+  expect(screen.getByLabelText("Nombre del empaque")).toHaveValue("");
+  expect(screen.getByLabelText("¿Cuánto trae cada empaque?")).toHaveValue("250");
+  expect(screen.getByLabelText(/cuánto te cuesta/i)).toHaveValue("19000.00");
+  await user.type(screen.getByLabelText("Nombre del empaque"), "frasco");
+  await user.click(screen.getByRole("button", { name: /guardar/i }));
+
+  await waitFor(() => expect(enviado).toHaveProperty("nombre"));
+  expect(enviado).toMatchObject({ presentacion: "frasco", contenido: "250" });
+  expect(enviado).not.toHaveProperty("unidad");
 });
 
 it("el costo de la línea de un insumo usa el costo de una unidad", async () => {
@@ -2575,7 +2663,6 @@ it("crear con la casilla marcada envía sin_codigo_fabricante true", async () =>
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/nombre/i), "Harina a granel");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.click(within(dialog).getByRole("checkbox", { name: "No trae código de barras" }));
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
@@ -2619,7 +2706,6 @@ it("si el backend rechaza el producto por no tener ni código ni casilla, el for
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/nombre/i), "Gaseosa");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
   expect(

@@ -1,5 +1,5 @@
 import { formatQuantity } from "../../shared/lib/formatters";
-import { unitSymbol } from "../../shared/lib/units";
+import { PRESENTATION, unitSymbol } from "../../shared/lib/units";
 
 // Cómo se escribe en pantalla el estado de una compra. En la base sigue siendo `emitido`/`anulado`;
 // solo cambia lo que el usuario lee. En femenino («la compra»), por eso no se comparte con recibos.
@@ -23,7 +23,7 @@ export function estadoColor(estado: string) {
 // "1 presentación". La línea no guarda cuánto traía cada presentación, solo cuántas fueron.
 // Lo usan el detalle (historia 8i) y el aviso de producto repetido al escanear (historia 8f).
 export function quantityLabel(cantidad: string, unidad: string) {
-  if (unidad === "presentacion") {
+  if (unidad === PRESENTATION) {
     return `${formatQuantity(cantidad)} ${Number(cantidad) === 1 ? "presentación" : "presentaciones"}`;
   }
   return `${formatQuantity(cantidad)} ${unitSymbol(unidad)}`;

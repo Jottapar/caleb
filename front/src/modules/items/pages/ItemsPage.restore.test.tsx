@@ -23,6 +23,7 @@ const HARINA = {
   nombre: "Harina de trigo",
   unidad: "kg",
   contenido: "1.0000",
+  presentacion: "",
   costo: "2000.00",
   costo_unidad: "2000.0000",
   precio_venta: "3500.00",

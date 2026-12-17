@@ -1,12 +1,40 @@
 import { Button, Checkbox, Field, HStack, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { ImageField, type PendingImage } from "../../../shared/components/ui/ImageField";
 import { useTaxes } from "../../taxes/hooks/useTaxes";
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
 import type { Item, ItemCreate, ItemUpdate } from "../types";
 import { ProductImage } from "./ProductImage";
-import { UNIT_FAMILIES, unitSymbol } from "../../../shared/lib/units";
+import {
+  PRESENTATION,
+  UNIT_FAMILIES,
+  unitSymbol,
+  unitWord,
+} from "../../../shared/lib/units";
+import { PACKAGE_SUGGESTIONS, pluralize } from "../packages";
+
+// El valor de «¿Cómo lo compras?» cuando se compra por empaque. Si no, el valor es la medida ("m").
+const BY_PACKAGE = "empaque";
+// Las medidas que se ofrecen, en el orden en que se le preguntan al usuario. El miligramo no está:
+// nadie compra por miligramo (decisión del 2026-12-17).
+const MEASURES = ["kg", "lb", "g", "l", "ml", "m", "cm", "und"];
+
+// "kg" → "Kilogramo (kg)"; la unidad suelta se dice así para que no se confunda con el empaque.
+function measureLabel(abreviatura: string) {
+  if (abreviatura === "und") {
+    return "Unidad suelta (und)";
+  }
+  const nombre = unitWord(abreviatura);
+  return `${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} (${unitSymbol(abreviatura)})`;
+}
+
+// Cómo se compra un producto que ya existe: por empaque si tiene nombre de empaque o su contenido
+// no es 1 (los de antes quedan sin nombre, para completarlo); si no, por su medida.
+function initialPurchaseMode(item: Item) {
+  const porEmpaque = item.presentacion !== "" || Number(item.contenido) !== 1;
+  return porEmpaque ? BY_PACKAGE : item.unidad;
+}
 
 type Props = (
   | { initialValues?: undefined; onSubmit: (data: ItemCreate, imagen: PendingImage) => void }
@@ -42,15 +70,21 @@ export function ItemForm({
   const [sinCodigoFabricante, setSinCodigoFabricante] = useState(
     initialValues?.sin_codigo_fabricante ?? false,
   );
-  // Al crear llega vacio a proposito: dejar un 1 invita a escribir el costo del frasco como si
-  // fuera el de una unidad. Al editar se muestra sin los ceros de sobra ("250.0000" → "250").
+  // «¿Cómo lo compras?»: BY_PACKAGE o la medida. Al crear arranca en la unidad suelta, la más simple.
+  const [compra, setCompra] = useState(
+    initialValues ? initialPurchaseMode(initialValues) : "und",
+  );
+  const [presentacion, setPresentacion] = useState(initialValues?.presentacion ?? "");
+  // «¿Cuánto trae cada…?», solo por empaque. Al crear llega vacío a propósito: dejar un 1 invita a
+  // escribir el costo del frasco como si fuera el de una unidad. Al editar se muestra sin los ceros
+  // de sobra ("250.0000" → "250").
   const [contenido, setContenido] = useState(
     initialValues ? String(Number(initialValues.contenido)) : "",
   );
+  const [unidadEmpaque, setUnidadEmpaque] = useState(initialValues?.unidad ?? "und");
   const [costo, setCosto] = useState(initialValues?.costo ?? "");
   const [precioVenta, setPrecioVenta] = useState(initialValues?.precio_venta ?? "");
   const [cantidadInicial, setCantidadInicial] = useState("");
-  const [unidad, setUnidad] = useState(initialValues?.unidad ?? "und");
   const [impuestoId, setImpuestoId] = useState(initialValues?.impuesto_id.toString() ?? "");
   // Al crear, el ítem lleva la marca de la pantalla: en Productos se vende, en Insumos es insumo.
   const creatingSupply = !initialValues && kind === "supplies";
@@ -60,35 +94,45 @@ export function ItemForm({
   const [pendingImage, setPendingImage] = useState<PendingImage>(null);
 
   const impuestoSeleccionado = impuestoId || taxes.data?.[0]?.id.toString() || "";
+  // Para que el campo del nombre ofrezca sus sugerencias, aunque haya dos formularios abiertos
+  const sugerenciasId = useId();
+
+  const porEmpaque = compra === BY_PACKAGE;
+  // La unidad del producto: la de «¿Cuánto trae…?» por empaque, la misma medida si no
+  const unidadProducto = porEmpaque ? unidadEmpaque : compra;
+  // Lo que se compra, para las preguntas: «cada botella», «en botellas», «cada metro», «en metros»
+  const nombreEmpaque = presentacion.trim() || "empaque";
+  const cadaUno = porEmpaque ? nombreEmpaque : unitWord(compra);
+  const enPlural = porEmpaque ? pluralize(nombreEmpaque) : unitWord(compra, true);
+  // Un producto viejo en una medida que ya no se ofrece (mg) se sigue viendo al editarlo
+  const medidas = MEASURES.includes(compra) || porEmpaque ? MEASURES : [...MEASURES, compra];
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (initialValues) {
-      onSubmit({
-        nombre,
-        contenido,
-        costo,
-        precio_venta: precioVenta,
-        impuesto_id: Number(impuestoSeleccionado),
-        se_vende: seVende,
-        es_insumo: esInsumo,
-        codigo_fabricante: codigoFabricante,
-        sin_codigo_fabricante: sinCodigoFabricante,
-      }, pendingImage);
-      return;
-    }
-    onSubmit({
+    // Por medida no se pregunta cuánto trae: es 1 de esa medida, y no hay empaque. El front no
+    // convierte nada: manda lo que se escribió y el backend hace las cuentas.
+    const comun = {
       nombre,
-      unidad,
-      contenido,
+      presentacion: porEmpaque ? presentacion : "",
+      contenido: porEmpaque ? contenido : "1",
       costo,
       precio_venta: precioVenta,
-      cantidad_inicial: cantidadInicial,
       impuesto_id: Number(impuestoSeleccionado),
       se_vende: seVende,
       es_insumo: esInsumo,
       codigo_fabricante: codigoFabricante,
       sin_codigo_fabricante: sinCodigoFabricante,
+    };
+    if (initialValues) {
+      onSubmit(comun, pendingImage);
+      return;
+    }
+    onSubmit({
+      ...comun,
+      unidad: unidadProducto,
+      // «¿Cuánto tienes hoy?» se escribe en empaques o en la medida (12 botellas, 30 metros)
+      cantidad_inicial: cantidadInicial,
+      unidad_inicial: porEmpaque ? PRESENTATION : compra,
     }, pendingImage);
   }
 
@@ -137,36 +181,81 @@ export function ItemForm({
         <Checkbox.Label>No trae código de barras</Checkbox.Label>
       </Checkbox.Root>
 
-      {/* La unidad no se edita nunca: cambiaría el significado de las existencias y del historial. */}
+      {/* Se pregunta como compra el usuario, no «unidad» y «contenido» (decisión del 2026-12-17).
+          No se edita: la unidad del producto cambiaría el significado de las existencias. */}
       <Field.Root disabled={!!initialValues}>
-        <Field.Label>Unidad</Field.Label>
+        <Field.Label>¿Cómo lo compras?</Field.Label>
         <NativeSelect.Root>
-          <NativeSelect.Field value={unidad} onChange={(event) => setUnidad(event.target.value)}>
-            {UNIT_FAMILIES.map(({ familia, unidades }) => (
-              <optgroup key={familia} label={familia}>
-                {unidades.map(({ abreviatura, simbolo, nombre }) => (
-                  <option key={abreviatura} value={abreviatura}>
-                    {nombre} ({simbolo})
-                  </option>
-                ))}
-              </optgroup>
-            ))}
+          <NativeSelect.Field value={compra} onChange={(event) => setCompra(event.target.value)}>
+            <optgroup label="Por empaque">
+              <option value={BY_PACKAGE}>Empaque (botella, rollo, caja…)</option>
+            </optgroup>
+            <optgroup label="Por medida">
+              {medidas.map((abreviatura) => (
+                <option key={abreviatura} value={abreviatura}>
+                  {measureLabel(abreviatura)}
+                </option>
+              ))}
+            </optgroup>
           </NativeSelect.Field>
         </NativeSelect.Root>
       </Field.Root>
 
-      {/* El costo se escribe como se compra: cuanto trae (250 ml) y lo que costo ($19.000) */}
-      <Field.Root required>
-        <Field.Label>Contenido ({unitSymbol(unidad)})</Field.Label>
-        <Input
-          inputMode="decimal"
-          value={contenido}
-          onChange={(event) => setContenido(sanitizeDecimal(event.target.value))}
-        />
-      </Field.Root>
+      {porEmpaque && (
+        <>
+          {/* Texto libre: las sugerencias solo ahorran escribir */}
+          <Field.Root required>
+            <Field.Label>Nombre del empaque</Field.Label>
+            <Input
+              value={presentacion}
+              // Lo que cabe en la columna; el backend también lo valida
+              maxLength={30}
+              list={sugerenciasId}
+              onChange={(event) => setPresentacion(event.target.value)}
+            />
+            <datalist id={sugerenciasId}>
+              {PACKAGE_SUGGESTIONS.map((sugerencia) => (
+                <option key={sugerencia} value={sugerencia} />
+              ))}
+            </datalist>
+          </Field.Root>
+
+          {/* El número y su unidad van en campos aparte: la unidad es la del producto */}
+          <HStack align="start">
+            <Field.Root required flex="1">
+              <Field.Label>¿Cuánto trae cada {nombreEmpaque}?</Field.Label>
+              <Input
+                inputMode="decimal"
+                value={contenido}
+                onChange={(event) => setContenido(sanitizeDecimal(event.target.value))}
+              />
+              <Field.HelperText>
+                Lo que dice la etiqueta o la factura. Ej: 120 ml, 50 m, 25 kg
+              </Field.HelperText>
+            </Field.Root>
+            <NativeSelect.Root width="32" mt="7" disabled={!!initialValues}>
+              <NativeSelect.Field
+                aria-label="Unidad del empaque"
+                value={unidadEmpaque}
+                onChange={(event) => setUnidadEmpaque(event.target.value)}
+              >
+                {UNIT_FAMILIES.map(({ familia, unidades }) => (
+                  <optgroup key={familia} label={familia}>
+                    {unidades.map(({ abreviatura, simbolo }) => (
+                      <option key={abreviatura} value={abreviatura}>
+                        {simbolo}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </NativeSelect.Field>
+            </NativeSelect.Root>
+          </HStack>
+        </>
+      )}
 
       <Field.Root>
-        <Field.Label>Costo</Field.Label>
+        <Field.Label>¿Cuánto te cuesta cada {cadaUno}?</Field.Label>
         <Input
           inputMode="decimal"
           value={costo}
@@ -174,8 +263,10 @@ export function ItemForm({
         />
       </Field.Root>
 
+      {/* El precio sigue en la unidad del producto: el recibo vende en ella (decisión del
+          2026-12-17). Vender por empaque está en Pendientes. */}
       <Field.Root>
-        <Field.Label>Precio de venta</Field.Label>
+        <Field.Label>Precio de venta por {unitWord(unidadProducto)}</Field.Label>
         <Input
           inputMode="decimal"
           value={precioVenta}
@@ -183,9 +274,10 @@ export function ItemForm({
         />
       </Field.Root>
 
+      {/* Sin «cuántas» ni «cuántos»: el nombre del empaque es libre y no se sabe su género */}
       {!initialValues && (
         <Field.Root>
-          <Field.Label>Cantidad inicial</Field.Label>
+          <Field.Label>¿Cuánto tienes hoy? (en {enPlural})</Field.Label>
           <Input
             inputMode="decimal"
             value={cantidadInicial}

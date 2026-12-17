@@ -13,7 +13,7 @@ import {
 import { useRef, useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
-import { unitsOfFamily } from "../../../shared/lib/units";
+import { PRESENTATION, unitsOfFamily } from "../../../shared/lib/units";
 import type { Item } from "../../items";
 import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
 import { quantityLabel } from "../purchaseInvoiceLabels";
@@ -25,9 +25,6 @@ import type {
 import { AssignManufacturerCodeDialog } from "./AssignManufacturerCodeDialog";
 import { NewItemDialog, type NewItemLine } from "./NewItemDialog";
 
-// La línea en presentaciones: «12 × Shampoo 250 ml» (decisión del 2026-12-12)
-const PRESENTATION = "presentacion";
-
 // Une una lista como en español, con el formateador del navegador:
 // ["2 ml", "12 presentaciones", "1 kg"] → "2 ml, 12 presentaciones y 1 kg"
 const listFormat = new Intl.ListFormat("es", { type: "conjunction" });
@@ -35,7 +32,20 @@ const listFormat = new Intl.ListFormat("es", { type: "conjunction" });
 // Lo que la línea necesita de un producto. Un ítem nuevo de la compra (historia 8g) todavía no
 // es un Item del backend, pero tiene esto: así el escaneo, el desplegable y el aviso de repetido
 // lo tratan igual que a cualquier otro.
-type LineProduct = Pick<Item, "id" | "nombre" | "unidad" | "codigo_fabricante">;
+type LineProduct = Pick<
+  Item,
+  "id" | "nombre" | "unidad" | "codigo_fabricante" | "contenido" | "presentacion"
+>;
+
+// Cómo se llama la opción de presentaciones de la línea (decisión del 2026-12-17): con el nombre
+// del empaque si el producto lo tiene («Botella»), y si no, «Presentación». Un producto por medida
+// (contenido 1 y sin empaque) no la ofrece: sería su misma unidad repetida. Devuelve null entonces.
+function presentationOption(product: LineProduct) {
+  if (product.presentacion) {
+    return `${product.presentacion.charAt(0).toUpperCase()}${product.presentacion.slice(1)}`;
+  }
+  return Number(product.contenido) === 1 ? null : "Presentación";
+}
 
 // Solo para mostrar mientras se arma la compra: el total que vale lo calcula el backend.
 // Redondea a centavos, como el backend redondea cada línea.
@@ -102,6 +112,8 @@ export function CreatePurchaseInvoiceDialog({
       nombre: nuevo.nombre,
       unidad: nuevo.unidad ?? "und",
       codigo_fabricante: nuevo.codigo_fabricante ?? "",
+      contenido: nuevo.contenido,
+      presentacion: nuevo.presentacion ?? "",
     })),
   ];
   const item = productos.find(
@@ -109,6 +121,7 @@ export function CreatePurchaseInvoiceDialog({
   );
   // La unidad arranca en la del producto; solo se ofrecen las de su familia y la presentación
   const unidadElegida = unidad || item?.unidad || "";
+  const opcionPresentacion = item ? presentationOption(item) : null;
 
   const subtotal = lineas.reduce((suma, linea) => suma + lineTotal(linea), 0);
   const total = subtotal + Number(impuestosTotal || 0);
@@ -155,22 +168,19 @@ export function CreatePurchaseInvoiceDialog({
     selectScanned(scanned);
   }
 
-  // El formulario ya trae la cantidad y el costo (decisión del 2026-12-17): el ítem nuevo entra
-  // directo al carrito, en presentaciones, y la línea queda vacía para el siguiente escaneo. El
-  // cursor lo pone en «Código de barras» el diálogo del formulario al cerrarse.
-  function handleNewItemSaved(
-    nuevo: PurchaseInvoiceNewItem,
-    { cantidad: presentaciones, costoUnitario: costo }: NewItemLine,
-  ) {
+  // El formulario ya trae la línea (decisiones del 2026-12-17): el ítem nuevo entra directo al
+  // carrito, en presentaciones si es por empaque o en su medida si no, y la línea queda vacía
+  // para el siguiente escaneo. El cursor lo pone en «Código de barras» el diálogo al cerrarse.
+  function handleNewItemSaved(nuevo: PurchaseInvoiceNewItem, linea: NewItemLine) {
     setNuevos([...nuevos, nuevo]);
     setLineas([
       ...lineas,
       {
         itemId: -(nuevos.length + 1),
         nombre: nuevo.nombre,
-        cantidad: presentaciones,
-        unidad: PRESENTATION,
-        costoUnitario: costo,
+        cantidad: linea.cantidad,
+        unidad: linea.unidad,
+        costoUnitario: linea.costoUnitario,
       },
     ]);
     setCodigoNoEncontrado("");
@@ -398,8 +408,10 @@ export function CreatePurchaseInvoiceDialog({
                               {unit.simbolo}
                             </option>
                           ))}
-                        {item && (
-                          <option value={PRESENTATION}>Presentación</option>
+                        {opcionPresentacion && (
+                          <option value={PRESENTATION}>
+                            {opcionPresentacion}
+                          </option>
                         )}
                       </NativeSelect.Field>
                     </NativeSelect.Root>

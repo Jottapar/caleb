@@ -75,6 +75,7 @@ const PRODUCTO = {
   nombre: "Pan",
   unidad: "und",
   contenido: "1.0000",
+  presentacion: "",
   costo: "2000.00",
   costo_unidad: "2000.0000",
   precio_venta: "5000.00",

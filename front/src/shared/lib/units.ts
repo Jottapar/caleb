@@ -64,3 +64,18 @@ export function convertQuantity(cantidad: number, de: string, a: string) {
   const destino = ALL_UNITS.find((unit) => unit.abreviatura === a);
   return origen && destino ? (cantidad * origen.valor) / destino.valor : cantidad;
 }
+
+// Una cantidad escrita en presentaciones: cuántas veces viene el contenido del producto («12 ×
+// Shampoo 250 ml»). No está en la lista de unidades: solo la aceptan la línea de compra y la
+// cantidad inicial de un producto, y el backend la convierte (decisiones del 2026-12-12 y 2026-12-17).
+export const PRESENTATION = "presentacion";
+
+// Cómo se nombra una unidad dentro de una frase: ("kg") → "kilogramo", ("kg", true) → "kilogramos".
+// Si la unidad no está en la lista, se devuelve la abreviatura tal cual.
+export function unitWord(abreviatura: string, plural = false) {
+  const unit = ALL_UNITS.find((candidate) => candidate.abreviatura === abreviatura);
+  if (!unit) {
+    return abreviatura;
+  }
+  return (plural ? unit.plural : unit.nombre).toLowerCase();
+}

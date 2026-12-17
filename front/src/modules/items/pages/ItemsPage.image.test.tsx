@@ -45,6 +45,7 @@ const HARINA = {
   nombre: "Harina de trigo",
   unidad: "kg",
   contenido: "1.0000",
+  presentacion: "",
   costo: "2000.00",
   costo_unidad: "2000.0000",
   precio_venta: "3500.00",
@@ -105,7 +106,6 @@ it("al crear un producto con imagen, la recorta y la sube despu√©s de crearlo", 
   const dialog = await screen.findByRole("dialog", { name: "Crear producto" });
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/^nombre/i), "Harina de trigo");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await chooseAndCrop(user, dialog);
   expect(within(dialog).getByRole("img", { name: "Vista previa de la imagen" })).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
@@ -141,7 +141,6 @@ it("si la imagen falla al crear, cierra la ventana y avisa que el producto se gu
   const dialog = await screen.findByRole("dialog", { name: "Crear producto" });
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/^nombre/i), "Harina de trigo");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await chooseAndCrop(user, dialog);
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
@@ -178,7 +177,6 @@ it("si la imagen falla al crear un insumo, el aviso dice que el insumo se guard√
   const dialog = await screen.findByRole("dialog", { name: "Crear insumo" });
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/^nombre/i), "Levadura");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await chooseAndCrop(user, dialog);
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 

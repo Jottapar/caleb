@@ -18,6 +18,7 @@ const SIN_IMPUESTO = { id: 1, nombre: "Sin impuesto", porcentaje: "0.00", activo
 const BASE = {
   unidad: "und",
   contenido: "1.0000",
+  presentacion: "",
   costo: "1000.00",
   costo_unidad: "1000.0000",
   precio_venta: "2000.00",
@@ -245,7 +246,6 @@ it("Crear insumo abre su ventana con También se vende sin marcar, envía solo l
     within(dialog).getByRole("checkbox", { name: "También se vende" }),
   ).not.toBeChecked();
   await user.type(within(dialog).getByLabelText(/nombre/i), "Levadura");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
   expect(await screen.findByText("Levadura")).toBeInTheDocument();
@@ -261,7 +261,6 @@ it("al marcar También se vende, el insumo se crea con las dos marcas", async ()
   const dialog = await screen.findByRole("dialog", { name: "Crear insumo" });
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/nombre/i), "Levadura");
-  await user.type(within(dialog).getByLabelText(/contenido/i), "1");
   await user.click(within(dialog).getByText("También se vende"));
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 

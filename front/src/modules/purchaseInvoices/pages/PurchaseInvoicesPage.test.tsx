@@ -29,6 +29,7 @@ const HARINA = {
   nombre: "Harina",
   unidad: "g",
   contenido: "1000.0000",
+  presentacion: "",
   costo: "3000.00",
   costo_unidad: "3.0000",
   precio_venta: "0.00",
@@ -243,6 +244,30 @@ it("la unidad ofrece las de la familia del producto y Presentación", async () =
     "Presentación",
   ]);
   expect(within(dialog).getByLabelText("Unidad")).toHaveValue("g");
+});
+
+it("la opción de presentaciones lleva el nombre del empaque, y no sale en un producto por medida", async () => {
+  mockBase();
+  server.use(
+    http.get(ITEMS_URL, () =>
+      HttpResponse.json([
+        { ...HARINA, id: 7, nombre: "Jabón", unidad: "ml", contenido: "120.0000", presentacion: "botella" },
+        { ...HARINA, id: 8, nombre: "Tela", unidad: "m", contenido: "1.0000", presentacion: "" },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  const opciones = () =>
+    within(within(dialog).getByLabelText("Unidad"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+  await user.selectOptions(within(dialog).getByLabelText("Producto o insumo"), "Jabón");
+  expect(opciones()).toEqual(["ml", "L", "Botella"]);
+  await user.selectOptions(within(dialog).getByLabelText("Producto o insumo"), "Tela");
+  // Por medida, «Presentación» sería otra vez el metro
+  expect(opciones()).toEqual(["cm", "m"]);
 });
 
 it("crea un proveedor desde la compra con el mismo formulario y queda elegido", async () => {
@@ -1078,6 +1103,7 @@ const ACEITE = {
   nombre: "Aceite",
   unidad: "ml",
   contenido: "1000.0000",
+  presentacion: "",
 };
 
 const VINAGRE_INACTIVO = {
@@ -1403,37 +1429,46 @@ async function openDialogForNewItems(user: ReturnType<typeof userEvent.setup>) {
   return openDialogWithBarcodes(user);
 }
 
-// Llena el formulario de Productos e Insumos y lo guarda. La cantidad inicial y el costo arman la
-// línea de la compra (decisión del 2026-12-17); sin ellos se dejan vacíos.
+// Llena el formulario de Productos e Insumos y lo guarda. Con `empaque`, se compra por empaque
+// y `contenido` es cuánto trae cada uno; sin él, por la medida `unidad`. Lo de hoy y el costo
+// arman la línea de la compra (decisiones del 2026-12-17); sin ellos se dejan vacíos.
 async function fillNewItemForm(
   user: ReturnType<typeof userEvent.setup>,
   form: HTMLElement,
   {
     nombre,
+    empaque,
     unidad,
     contenido,
-    cantidadInicial,
+    cantidad,
     costo,
   }: {
     nombre: string;
+    empaque?: string;
     unidad: string;
-    contenido: string;
-    cantidadInicial?: string;
+    contenido?: string;
+    cantidad?: string;
     costo?: string;
   },
 ) {
   await user.type(within(form).getByLabelText("Nombre"), nombre);
-  await user.selectOptions(within(form).getByLabelText("Unidad"), unidad);
-  await user.type(within(form).getByLabelText(/Contenido/), contenido);
-  if (costo) {
-    await user.type(within(form).getByLabelText("Costo"), costo);
-  }
-  await user.type(within(form).getByLabelText("Precio de venta"), "25000");
-  if (cantidadInicial) {
-    await user.type(
-      within(form).getByLabelText("Cantidad inicial"),
-      cantidadInicial,
+  if (empaque) {
+    await user.selectOptions(
+      within(form).getByLabelText("¿Cómo lo compras?"),
+      "empaque",
     );
+    await user.type(within(form).getByLabelText("Nombre del empaque"), empaque);
+    await user.selectOptions(within(form).getByLabelText("Unidad del empaque"), unidad);
+    await user.type(within(form).getByLabelText(/cuánto trae/i), contenido ?? "");
+  } else {
+    await user.selectOptions(within(form).getByLabelText("¿Cómo lo compras?"), unidad);
+  }
+  if (costo) {
+    await user.type(within(form).getByLabelText(/cuánto te cuesta/i), costo);
+  }
+  await user.type(within(form).getByLabelText(/precio de venta/i), "25000");
+  if (cantidad) {
+    await user.type(within(form).getByLabelText(/cuánto tienes hoy/i), cantidad);
   }
   await user.click(within(form).getByRole("button", { name: "Guardar" }));
 }
@@ -1453,7 +1488,7 @@ async function scanUnknownAndOpenNewProduct(
   return screen.findByRole("dialog", { name: "Crear nuevo producto" });
 }
 
-// Shampoo de 250 ml: 3.000 ml a $19.000 el frasco → «12 presentaciones a $19.000»
+// Shampoo en frascos de 250 ml: 12 frascos a $19.000 → «12 presentaciones a $19.000»
 async function scanUnknownAndCreateProduct(
   dialog: HTMLElement,
   user: ReturnType<typeof userEvent.setup>,
@@ -1461,9 +1496,10 @@ async function scanUnknownAndCreateProduct(
   const form = await scanUnknownAndOpenNewProduct(dialog, user);
   await fillNewItemForm(user, form, {
     nombre: "Shampoo",
+    empaque: "frasco",
     unidad: "ml",
     contenido: "250",
-    cantidadInicial: "3000",
+    cantidad: "12",
     costo: "19000",
   });
 }
@@ -1493,7 +1529,7 @@ function capturePurchase() {
   return captured;
 }
 
-it("en la compra, el formulario del producto nuevo tiene el código puesto, Cantidad inicial y Costo, y no la imagen", async () => {
+it("en la compra, el formulario del producto nuevo tiene el código puesto, lo de hoy y el costo, y no la imagen", async () => {
   const user = userEvent.setup();
   const dialog = await openDialogForNewItems(user);
 
@@ -1502,8 +1538,8 @@ it("en la compra, el formulario del producto nuevo tiene el código puesto, Cant
   expect(
     within(form).getByLabelText("Código de barras del fabricante"),
   ).toHaveValue(CODIGO_NUEVO);
-  expect(within(form).getByLabelText("Cantidad inicial")).toBeInTheDocument();
-  expect(within(form).getByLabelText("Costo")).toBeInTheDocument();
+  expect(within(form).getByLabelText(/cuánto tienes hoy/i)).toBeInTheDocument();
+  expect(within(form).getByLabelText(/cuánto te cuesta/i)).toBeInTheDocument();
   expect(within(form).queryByText("Imagen")).not.toBeInTheDocument();
 });
 
@@ -1532,45 +1568,45 @@ it("al guardar, el ítem entra al carrito como 12 presentaciones a su costo y el
   ).not.toBeInTheDocument();
 });
 
-it("Guardar no agrega la línea si falta la cantidad inicial o el costo", async () => {
+it("Guardar no agrega la línea si falta lo de hoy o el costo", async () => {
   const user = userEvent.setup();
   const dialog = await openDialogForNewItems(user);
 
   const form = await scanUnknownAndOpenNewProduct(dialog, user);
   await fillNewItemForm(user, form, {
     nombre: "Shampoo",
+    empaque: "frasco",
     unidad: "ml",
     contenido: "250",
-    cantidadInicial: "3000",
+    cantidad: "12",
   });
 
   expect(
     await within(form).findByText(
-      "En la compra, la cantidad inicial y el costo deben ser mayores que 0",
+      "En la compra, lo que tienes hoy y el costo deben ser mayores que 0",
     ),
   ).toBeInTheDocument();
   expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
 });
 
-it("si la cantidad inicial no da un número exacto de presentaciones, avisa y no agrega la línea", async () => {
+it("un ítem nuevo por medida entra al carrito en su unidad, no en presentaciones", async () => {
   const user = userEvent.setup();
   const dialog = await openDialogForNewItems(user);
 
   const form = await scanUnknownAndOpenNewProduct(dialog, user);
   await fillNewItemForm(user, form, {
-    nombre: "Shampoo",
-    unidad: "ml",
-    contenido: "300",
-    cantidadInicial: "1000",
-    costo: "19000",
+    nombre: "Tela antifluido",
+    unidad: "m",
+    cantidad: "30",
+    costo: "9000",
   });
 
-  expect(
-    await within(form).findByText(
-      "La cantidad inicial no da un número exacto de presentaciones de 300 ml",
-    ),
-  ).toBeInTheDocument();
-  expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Crear nuevo producto" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(within(dialog).getByRole("cell", { name: "30 m" })).toBeInTheDocument();
 });
 
 it("«Crear nuevo insumo», al lado de Producto o insumo, abre el formulario vacío y el insumo va marcado como insumo", async () => {
@@ -1591,9 +1627,8 @@ it("«Crear nuevo insumo», al lado de Producto o insumo, abre el formulario vac
   await user.click(within(form).getByText("No trae código de barras"));
   await fillNewItemForm(user, form, {
     nombre: "Azúcar",
-    unidad: "g",
-    contenido: "1000",
-    cantidadInicial: "5000",
+    unidad: "kg",
+    cantidad: "5",
     costo: "4000",
   });
   await user.click(
@@ -1608,9 +1643,16 @@ it("«Crear nuevo insumo», al lado de Producto o insumo, abre el formulario vac
         es_insumo: true,
         codigo_fabricante: "",
         sin_codigo_fabricante: true,
+        unidad: "kg",
+        contenido: "1",
+        presentacion: "",
       }),
     ]),
   );
+  // Por medida, la línea va en su unidad
+  expect(captured.body.lineas).toEqual([
+    { item_nuevo: 0, cantidad: "5", unidad: "kg", costo_unitario: "4000" },
+  ]);
 });
 
 it("registrar la compra envía el producto nuevo y la compra en la misma petición", async () => {
@@ -1636,6 +1678,7 @@ it("registrar la compra envía el producto nuevo y la compra en la misma petici�
           nombre: "Shampoo",
           impuesto_id: 1,
           unidad: "ml",
+          presentacion: "frasco",
           contenido: "250",
           costo: "19000",
           precio_venta: "25000",

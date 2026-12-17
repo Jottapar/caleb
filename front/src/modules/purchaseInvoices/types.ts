@@ -30,7 +30,8 @@ export type PurchaseInvoiceItem = {
 
 // Un producto o insumo creado desde la compra (historia 8g): se guarda con la compra, en la
 // misma petición. No lleva cantidad inicial: lo que entra es la cantidad de la línea.
-export type PurchaseInvoiceNewItem = Omit<ItemCreate, "cantidad_inicial">;
+// Lo que se tiene hoy no viaja con el ítem: va en la línea de la compra
+export type PurchaseInvoiceNewItem = Omit<ItemCreate, "cantidad_inicial" | "unidad_inicial">;
 
 // Una línea del carrito de la compra, tal como se escribió (cantidad y costo en la unidad de la
 // línea). La conversión a la unidad del producto la hace el backend.
