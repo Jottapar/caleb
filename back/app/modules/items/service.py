@@ -13,7 +13,7 @@ from app.core.images import (
 )
 from app.core.mixins import utc_now
 from app.core.storage import Storage
-from app.core.units import UNITS
+from app.core.units import UNITS, fits_item_unit, to_item_unit
 from app.modules.companies.models import Company
 from app.modules.items.models import FOUR_DECIMALS, InventoryMovement, Item
 from app.modules.items.schemas import ItemBase, ItemRead, ItemUpdate, StockMovementLine
@@ -21,6 +21,9 @@ from app.modules.taxes.models import Tax
 from app.modules.technical_sheets.messages import in_use_message
 from app.modules.technical_sheets.models import TechnicalSheet, TechnicalSheetItemLine
 from app.modules.technical_sheets.queries import active_sheets
+
+# Lo que cabe en `items.presentacion`: mas largo, la base lo rechazaria con un error 500
+MAX_PRESENTATION_LENGTH = 30
 
 
 def _validate_item(nombre: str, se_vende: bool, es_insumo: bool) -> None:
@@ -35,6 +38,22 @@ def _validate_content(contenido: Decimal | None) -> None:
     # el costo de una unidad dividiria por cero. Al editar puede llegar null.
     if contenido is None or contenido.quantize(FOUR_DECIMALS, rounding=ROUND_HALF_UP) <= 0:
         raise BusinessError("El contenido debe ser mayor a cero")
+
+
+def _validate_presentation(presentacion: str) -> None:
+    """El nombre del empaque ya sin espacios en los extremos. Vacio es valido: se compra por medida."""
+    if len(presentacion) > MAX_PRESENTATION_LENGTH:
+        raise BusinessError(
+            f"El nombre del empaque no puede pasar de {MAX_PRESENTATION_LENGTH} caracteres"
+        )
+
+
+def _validate_initial_unit(unidad_inicial: str, unidad: str) -> None:
+    """La cantidad inicial viene en presentaciones o en la familia del producto, como la compra."""
+    if not fits_item_unit(unidad_inicial, unidad):
+        raise BusinessError(
+            f"La cantidad inicial no puede ir en «{unidad_inicial}» si el producto esta en {unidad}"
+        )
 
 
 def _validate_unit(unidad: str) -> None:
@@ -156,6 +175,7 @@ def validate_new_item(session: Session, empresa_id: int, data: ItemBase) -> None
     _validate_item(data.nombre, data.se_vende, data.es_insumo)
     _validate_content(data.contenido)
     _validate_unit(data.unidad)
+    _validate_presentation(data.presentacion.strip())
     _validate_tax(session, data.impuesto_id, empresa_id)
     codigo_fabricante = data.codigo_fabricante.strip()
     _validate_code_or_box(codigo_fabricante, data.sin_codigo_fabricante)
@@ -166,9 +186,10 @@ def add_new_item(session: Session, empresa_id: int, data: ItemBase) -> Item:
     """Agrega a la sesion un producto ya validado con `validate_new_item`, con su codigo `P`, y
     le da id (`flush`). No hace `commit`: lo hace quien llama, cuando todo lo demas esta listo."""
     item = Item(
-        **data.model_dump(exclude={"codigo_fabricante"}),
-        # Se guarda sin los espacios de los extremos (historia 3v)
+        **data.model_dump(exclude={"codigo_fabricante", "presentacion"}),
+        # Se guardan sin los espacios de los extremos (historia 3v)
         codigo_fabricante=data.codigo_fabricante.strip(),
+        presentacion=data.presentacion.strip(),
         empresa_id=empresa_id,
         # Lo genera siempre Caleb (historia 3t): nadie lo escribe
         codigo=_generate_code(session, empresa_id),
@@ -184,7 +205,9 @@ def create_item(
     nombre: str,
     impuesto_id: int,
     contenido: Decimal,
+    unidad_inicial: str,
     unidad: str = "und",
+    presentacion: str = "",
     costo: Decimal = Decimal(0),
     precio_venta: Decimal = Decimal(0),
     se_vende: bool = True,
@@ -198,6 +221,7 @@ def create_item(
         impuesto_id=impuesto_id,
         contenido=contenido,
         unidad=unidad,
+        presentacion=presentacion,
         costo=costo,
         precio_venta=precio_venta,
         se_vende=se_vende,
@@ -206,6 +230,7 @@ def create_item(
         sin_codigo_fabricante=sin_codigo_fabricante,
     )
     validate_new_item(session, empresa_id, data)
+    _validate_initial_unit(unidad_inicial, unidad)
     item = add_new_item(session, empresa_id, data)
 
     if cantidad_inicial > 0:
@@ -214,7 +239,9 @@ def create_item(
                 empresa_id=empresa_id,
                 item_id=item.id,
                 tipo="entrada",
-                cantidad=cantidad_inicial,
+                # Se escribe como se compra (12 botellas) y entra en la unidad del producto
+                # (1.440 ml), con la misma cuenta de la linea de compra.
+                cantidad=to_item_unit(cantidad_inicial, unidad_inicial, item.unidad, item.contenido),
                 costo_unitario=item.costo_unidad_redondeado,
                 origen="ajuste_manual",
                 origen_id=item.id,
@@ -270,6 +297,9 @@ def update_item(session: Session, item_id: int, data: ItemUpdate, empresa_id: in
     )
     if "contenido" in cambios:
         _validate_content(cambios["contenido"])
+    if "presentacion" in cambios:
+        cambios["presentacion"] = cambios["presentacion"].strip()
+        _validate_presentation(cambios["presentacion"])
     if "codigo_fabricante" in cambios:
         cambios["codigo_fabricante"] = cambios["codigo_fabricante"].strip()
         _validate_manufacturer_code(session, cambios["codigo_fabricante"], empresa_id, item.id)

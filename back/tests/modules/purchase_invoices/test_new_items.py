@@ -277,3 +277,48 @@ def test_create_purchase_invoice_rejects_new_item_without_a_line(logged_in_clien
         "Cada producto nuevo debe ir en al menos una linea de la compra",
         items_antes=1,
     )
+
+
+def test_new_item_bought_by_package_saves_its_name_and_12_bottles_enter_as_ml(
+    logged_in_client, session
+):
+    # Decision del 2026-12-17: el nombre del empaque viaja con el producto nuevo
+    proveedor_id = _create_proveedor(logged_in_client)
+    jabon = _new_item(session, nombre="Jabon liquido", presentacion="botella", contenido="120")
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            [_new_line(cantidad="12", unidad="presentacion", costo_unitario="6000")],
+            items_nuevos=[jabon],
+        ),
+    )
+
+    assert response.status_code == 201
+    [creado] = _items(logged_in_client)
+    assert creado["presentacion"] == "botella"
+    assert Decimal(creado["existencias"]) == Decimal("1440")
+
+
+def test_create_purchase_invoice_rejects_new_item_with_package_name_longer_than_30(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            [_new_line(cantidad="1", unidad="presentacion")],
+            items_nuevos=[_new_item(session, presentacion="b" * 31)],
+        ),
+    )
+
+    _assert_nothing_saved(
+        logged_in_client,
+        session,
+        response,
+        "El nombre del empaque no puede pasar de 30 caracteres",
+        items_antes=0,
+    )

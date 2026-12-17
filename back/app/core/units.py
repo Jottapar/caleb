@@ -39,3 +39,26 @@ def convert(cantidad: Decimal, de: str, a: str) -> Decimal:
     Quien la llama ya valido que las dos unidades son de la misma familia.
     """
     return cantidad * UNITS[de].value / UNITS[a].value
+
+
+# La cantidad escrita en presentaciones: cuantas veces viene el contenido del producto («12 x
+# Shampoo 250 ml»). No esta en la lista de unidades: solo la aceptan la linea de compra y la
+# cantidad inicial de un producto (decisiones del 2026-12-12 y del 2026-12-17).
+PRESENTATION = "presentacion"
+
+
+def fits_item_unit(unidad: str, item_unidad: str) -> bool:
+    """True si una cantidad escrita en `unidad` se puede pasar a la unidad del producto: viene en
+    presentaciones o en una unidad de su misma familia ("presentacion" o "g" para una harina en kg)."""
+    return unidad == PRESENTATION or same_family(unidad, item_unidad)
+
+
+def to_item_unit(cantidad: Decimal, unidad: str, item_unidad: str, contenido: Decimal) -> Decimal:
+    """La cantidad en la unidad del producto: 12 presentaciones de un shampoo de 250 ml son
+    3.000 ml; 50 kg de una harina en g son 50.000 g.
+
+    Quien la llama ya valido la unidad con `fits_item_unit`.
+    """
+    if unidad == PRESENTATION:
+        return cantidad * contenido
+    return convert(cantidad, unidad, item_unidad)

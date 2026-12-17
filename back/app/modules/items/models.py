@@ -30,6 +30,9 @@ class Item(AuditMixin, table=True):
     unidad: str = Field(max_length=20, default="und")
     # Cuanto trae el producto, en su unidad (un frasco de 250 ml). Mayor a cero (lo valida el servicio).
     contenido: Decimal = Field(sa_type=Numeric(14, 4), default=1)
+    # El nombre del empaque con que se compra (botella, rollo): solo para mostrar texto («12
+    # botellas»), no entra en ningun calculo. '' = se compra por medida (decision del 2026-12-17).
+    presentacion: str = Field(max_length=30, default="")
     # Lo que cuesta el contenido, tal como lo escribio el usuario ($19.000 los 250 ml)
     costo: Decimal = Field(sa_type=Numeric(14, 2), default=0)
     precio_venta: Decimal = Field(sa_type=Numeric(14, 2), default=0)

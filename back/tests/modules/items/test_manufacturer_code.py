@@ -21,7 +21,7 @@ def _sin_impuesto_id(session) -> int:
 
 
 def _create(logged_in_client, session, **extra):
-    body = {"nombre": "Gaseosa", "contenido": "1", "impuesto_id": _sin_impuesto_id(session), **extra}
+    body = {"nombre": "Gaseosa", "contenido": "1", "unidad_inicial": extra.get("unidad", "und"), "impuesto_id": _sin_impuesto_id(session), **extra}
     return logged_in_client.post(URL, json=body, headers=_csrf_headers(logged_in_client))
 
 
@@ -144,6 +144,7 @@ def test_manufacturer_code_of_another_company_is_accepted(logged_in_client, sess
         nombre="Gaseosa ajena",
         impuesto_id=impuesto.id,
         contenido=Decimal(1),
+        unidad_inicial="und",
         codigo_fabricante="7702004003508",
     )
 

@@ -11,6 +11,8 @@ class ItemBase(SQLModel):
     impuesto_id: int
     contenido: Decimal
     unidad: str = "und"
+    # El nombre del empaque (botella, rollo); '' si se compra por medida. Solo texto.
+    presentacion: str = ""
     costo: Decimal = Decimal(0)
     precio_venta: Decimal = Decimal(0)
     se_vende: bool = True
@@ -21,11 +23,16 @@ class ItemBase(SQLModel):
 
 class ItemCreate(ItemBase):
     cantidad_inicial: Decimal = Decimal(0)
+    # En que viene la cantidad inicial: "presentacion" (12 botellas) o una unidad de la familia
+    # del producto. Obligatoria, tambien con cantidad 0: la API no la supone (decision del 2026-12-17).
+    unidad_inicial: str
 
 
 class ItemUpdate(SQLModel):
     nombre: str | None = None
     contenido: Decimal | None = None
+    # Sin `| None`, como el codigo: un null se rechaza (422) y, si no llega, no cambia.
+    presentacion: str = ""
     costo: Decimal | None = None
     precio_venta: Decimal | None = None
     impuesto_id: int | None = None
@@ -59,6 +66,7 @@ class ItemRead(SQLModel):
     nombre: str
     unidad: str
     contenido: Decimal
+    presentacion: str
     costo: Decimal
     # El costo de una unidad (costo / contenido), con 4 decimales. Calculado, no guardado.
     costo_unidad: Decimal

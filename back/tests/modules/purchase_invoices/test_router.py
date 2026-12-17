@@ -64,6 +64,7 @@ def _create_item(logged_in_client, session, **overrides) -> dict:
         "sin_codigo_fabricante": "codigo_fabricante" not in overrides,
     }
     payload.update(overrides)
+    payload.setdefault("unidad_inicial", payload.get("unidad", "und"))
     response = logged_in_client.post(ITEMS_URL, json=payload, headers=_csrf_headers(logged_in_client))
     return response.json()
 
@@ -538,6 +539,7 @@ def _other_company_item(logged_in_client, session) -> int:
         nombre="Item Ajeno",
         impuesto_id=otro_impuesto.id,
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     ).id
 
@@ -700,6 +702,7 @@ def test_list_purchase_invoices_returns_only_current_company(logged_in_client, s
         nombre="Item Ajeno",
         impuesto_id=otro_impuesto.id,
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     )
     purchase_invoices_service.create_purchase_invoice(
@@ -929,6 +932,7 @@ def test_cancel_purchase_invoice_from_other_company_returns_404(logged_in_client
         nombre="Item Ajeno",
         impuesto_id=otro_impuesto.id,
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     )
     ajena = purchase_invoices_service.create_purchase_invoice(

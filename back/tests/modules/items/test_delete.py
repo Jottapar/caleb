@@ -24,7 +24,7 @@ def _sin_impuesto_id(session) -> int:
 
 
 def _create_item(logged_in_client, session, **extra) -> dict:
-    body = {"nombre": "Harina", "contenido": "1", "impuesto_id": _sin_impuesto_id(session), "sin_codigo_fabricante": "codigo_fabricante" not in extra, **extra}
+    body = {"nombre": "Harina", "contenido": "1", "unidad_inicial": extra.get("unidad", "und"), "impuesto_id": _sin_impuesto_id(session), "sin_codigo_fabricante": "codigo_fabricante" not in extra, **extra}
     return logged_in_client.post(URL, json=body, headers=_csrf_headers(logged_in_client)).json()
 
 

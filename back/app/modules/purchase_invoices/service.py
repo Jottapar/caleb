@@ -6,7 +6,7 @@ from sqlmodel import Session, select
 from app.core.dates import today_in_colombia
 from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
-from app.core.units import convert, same_family
+from app.core.units import fits_item_unit, to_item_unit
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item
 from app.modules.items.schemas import ItemBase
@@ -24,8 +24,6 @@ from app.modules.purchase_invoices.schemas import (
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
-# La linea se puede escribir en presentaciones: "12 x Shampoo 250 ml" (decision del 2026-12-12)
-PRESENTATION = "presentacion"
 # Prefijo del consecutivo que pone Caleb cuando la factura no trae numero (decision del 2026-12-14)
 FCC_PREFIX = "FCC"
 VALID_CONDITIONS = {"contado", "credito"}
@@ -34,18 +32,9 @@ MAX_NUMBER_LENGTH = 30
 MAX_NOTES_LENGTH = 255
 
 
-
 def _round_cost(costo: Decimal) -> Decimal:
     """El costo de una unidad del producto lleva 4 decimales, como en el movimiento (historia 3s)."""
     return costo.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-
-
-def _in_item_unit(cantidad: Decimal, unidad: str, item: Item) -> Decimal:
-    """La cantidad de la linea en la unidad del producto. 12 presentaciones de un shampoo de
-    250 ml son 3.000 ml; 50 kg de una harina en g son 50.000 g."""
-    if unidad == PRESENTATION:
-        return cantidad * item.contenido
-    return convert(cantidad, unidad, item.unidad)
 
 
 def _next_fcc(session: Session, empresa_id: int) -> str:
@@ -174,7 +163,8 @@ def create_purchase_invoice(
             producto = data.items_nuevos[linea.item_nuevo]
         else:
             raise BusinessError("Una linea apunta a un producto nuevo que no viene en la compra")
-        if linea.unidad != PRESENTATION and not same_family(linea.unidad, producto.unidad):
+        # La linea puede ir en presentaciones (decision del 2026-12-12) o en la familia del producto
+        if not fits_item_unit(linea.unidad, producto.unidad):
             raise BusinessError(
                 f"La unidad «{linea.unidad}» no sirve para {producto.nombre}, "
                 f"que esta en {producto.unidad}"
@@ -230,11 +220,12 @@ def create_purchase_invoice(
                 empresa_id=empresa_id,
                 item_id=item.id,
                 tipo="entrada",
-                cantidad=_in_item_unit(linea.cantidad, linea.unidad, item),
+                cantidad=to_item_unit(linea.cantidad, linea.unidad, item.unidad, item.contenido),
                 # Lo que costo 1 unidad del producto (1 g, 1 ml) en esta compra: $7.777 la lb
                 # son $15,554 el g. Se redondea solo al final.
                 costo_unitario=_round_cost(
-                    linea.costo_unitario / _in_item_unit(Decimal(1), linea.unidad, item)
+                    linea.costo_unitario
+                    / to_item_unit(Decimal(1), linea.unidad, item.unidad, item.contenido)
                 ),
                 origen="compra",
                 origen_id=invoice.id,

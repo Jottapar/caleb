@@ -68,6 +68,7 @@ def _create_item(logged_in_client, session, **overrides) -> dict:
         "sin_codigo_fabricante": "codigo_fabricante" not in overrides,
     }
     payload.update(overrides)
+    payload.setdefault("unidad_inicial", payload.get("unidad", "und"))
     response = logged_in_client.post(ITEMS_URL, json=payload, headers=_csrf_headers(logged_in_client))
     return response.json()
 
@@ -205,6 +206,7 @@ def test_list_receipts_returns_only_current_company_with_number(logged_in_client
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -300,6 +302,7 @@ def test_create_receipt_rejects_item_from_other_company(logged_in_client, sessio
         nombre="Item Ajeno",
         impuesto_id=otro_impuesto.id,
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     )
 
@@ -355,6 +358,7 @@ def test_get_receipt_from_other_company_returns_404(logged_in_client, session):
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -463,6 +467,7 @@ def test_cancel_receipt_from_other_company_returns_404(logged_in_client, session
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -615,6 +620,7 @@ def test_accounts_receivable_returns_only_current_company(logged_in_client, sess
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -2183,6 +2189,7 @@ def test_register_payment_returns_404_for_other_company_receipt(logged_in_client
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -2353,6 +2360,7 @@ def test_change_due_date_returns_404_for_other_company_receipt(
         precio_venta=Decimal("1000"),
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
+        unidad_inicial="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
