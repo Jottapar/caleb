@@ -1677,6 +1677,30 @@ it("agregar de nuevo un servicio que ya está en la ficha reemplaza su cantidad"
 
 // --- Unidad de medida (historia 3j) ---
 
+// La ayuda de «¿Cómo lo compras?» (historia 8c): el tinte se crea por tubo, no por caja
+const AYUDA_COMPRA =
+  "Elige lo que cuentas al recibirlo (tubo, botella, huevo), no la caja en que llega";
+
+it("al crear, «¿Cómo lo compras?» dice que se elige lo que se cuenta al recibirlo, y al editar no", async () => {
+  mockItems([HARINA]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(
+    await screen.findByRole("button", { name: "Crear producto" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText(AYUDA_COMPRA)).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+
+  await user.click(screen.getByRole("button", { name: /editar/i }));
+  const drawer = await screen.findByRole("dialog");
+  expect(within(drawer).queryByText(AYUDA_COMPRA)).not.toBeInTheDocument();
+});
+
 it("«¿Cómo lo compras?» ofrece el empaque y las medidas, sin miligramo, con la unidad suelta por defecto", async () => {
   mockItems([]);
   const user = userEvent.setup();

@@ -219,6 +219,13 @@ export function ItemForm({
             </optgroup>
           </NativeSelect.Field>
         </NativeSelect.Root>
+        {/* Para que el tinte se cree por tubo y no por caja: así la caja de 12 y los tubos sueltos
+            entran al mismo producto (historia 8c). Al editar no se puede cambiar, así que no va. */}
+        {!initialValues && (
+          <Field.HelperText>
+            Elige lo que cuentas al recibirlo (tubo, botella, huevo), no la caja en que llega
+          </Field.HelperText>
+        )}
       </Field.Root>
 
       {porEmpaque && (
