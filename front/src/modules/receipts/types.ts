@@ -80,5 +80,7 @@ export type ReceiptCartLine = {
   id: number;
   nombre: string;
   cantidad: string;
+  // La unidad de venta del producto al agregarlo ("presentacion", "m"); "" en una ficha (historia 3y)
+  unidad: string;
   precio: string; // → "5000.00": antes de impuesto; empieza con el precio de venta y se puede cambiar
 };

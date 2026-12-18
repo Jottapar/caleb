@@ -56,6 +56,7 @@ def _producto(session, empresa_id: int, codigo: str, eliminado: bool = False) ->
         empresa_id=empresa_id,
         codigo=codigo,
         nombre=f"Producto {codigo}",
+        unidad_venta="und",
         impuesto_id=_impuesto_id(session, empresa_id),
         deleted_at=utc_now() if eliminado else None,
     )

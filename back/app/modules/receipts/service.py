@@ -6,7 +6,7 @@ from sqlmodel import Session, select
 from app.core.dates import today_in_colombia
 from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
-from app.core.units import convert
+from app.core.units import convert, to_item_unit
 from app.modules.banks.models import Bank
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item
@@ -181,9 +181,18 @@ def create_receipt(
             raise BusinessError("La cantidad de cada linea debe ser mayor a cero")
         _validate_price(linea.precio_unitario)
         item = _get_item_for_line(session, linea.item_id, empresa_id)
+        # El recibo vende en la unidad de venta (historia 3y). Si cambio mientras se armaba el
+        # carrito, un precio escrito por botella no se cobra por ml. Otra unidad es la 3m.
+        if linea.unidad != item.unidad_venta:
+            raise BusinessError(
+                f"{item.nombre} se vende en «{item.unidad_venta}»: "
+                f"la linea no puede ir en «{linea.unidad}»"
+            )
         tax = session.get(Tax, item.impuesto_id)
         items_by_line.append((linea, item, tax))
-        demanda[item.id] = demanda.get(item.id, Decimal(0)) + linea.cantidad
+        # Las existencias estan en la unidad del producto: 3 botellas de 240 ml piden 720 ml
+        necesario = to_item_unit(linea.cantidad, linea.unidad, item.unidad, item.contenido)
+        demanda[item.id] = demanda.get(item.id, Decimal(0)) + necesario
 
     sheets_by_line = []
     for linea in lineas_fichas:
@@ -225,9 +234,11 @@ def create_receipt(
                 item_id=item.id,
                 descripcion=item.nombre,
                 cantidad=linea.cantidad,
+                unidad=linea.unidad,
                 precio_unitario=linea.precio_unitario,
-                # El costo de una unidad del producto en este momento (historia 4j)
-                costo_unitario=item.costo_unidad_redondeado,
+                # El costo de una unidad de venta en este momento (historias 4j y 3y): el de una
+                # botella si se vende por botella, para que el margen compare lo mismo
+                costo_unitario=item.costo_unidad_venta,
                 impuesto_porcentaje=tax.porcentaje,
                 total_linea=total_linea,
             )
@@ -237,7 +248,8 @@ def create_receipt(
                 empresa_id=empresa_id,
                 item_id=item.id,
                 tipo="salida",
-                cantidad=linea.cantidad,
+                # Las existencias van en la unidad del producto: 1 botella de 240 ml son 240 ml
+                cantidad=to_item_unit(linea.cantidad, linea.unidad, item.unidad, item.contenido),
                 costo_unitario=item.costo_unidad_redondeado,
                 origen="recibo",
                 origen_id=receipt.id,

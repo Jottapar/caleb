@@ -19,6 +19,17 @@ export function formatCop(value: string) {
   return `${copFormat.format(Number(value))} COP`;
 }
 
+// Hasta dos decimales, solo si hace falta: las existencias en botellas o rollos (historia 3y)
+const twoDecimalsFormat = new Intl.NumberFormat("es-CO", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+// "11.04" → "11,04"  |  "12.00" → "12"
+export function formatUpToTwoDecimals(value: string) {
+  return twoDecimalsFormat.format(Number(value));
+}
+
 // "10.0000" → "10"  |  "10.5000" → "10,5"
 export function formatStock(value: string) {
   return stockFormat.format(Number(value));

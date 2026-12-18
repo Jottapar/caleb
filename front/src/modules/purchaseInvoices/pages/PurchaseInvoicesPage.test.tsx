@@ -32,13 +32,15 @@ const HARINA = {
   presentacion: "",
   costo: "3000.00",
   costo_unidad: "3.0000",
+  unidad_venta: "g",
+  costo_unidad_venta: "3.0000",
   precio_venta: "0.00",
   impuesto_id: 1,
   se_vende: false,
   es_insumo: true,
   activo: true,
   imagen_ruta: "",
-  existencias: "0.0000",
+  existencias: "0.0000", existencias_compra: "0.0000", existencias_venta: "0.0000",
 };
 
 const COMPRA = {
@@ -1681,6 +1683,8 @@ it("registrar la compra env√≠a el producto nuevo y la compra en la misma petici√
           presentacion: "frasco",
           contenido: "250",
           costo: "19000",
+          // Se vende como se compra: por frasco (historia 3y)
+          unidad_venta: "presentacion",
           precio_venta: "25000",
           se_vende: true,
           es_insumo: false,

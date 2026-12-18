@@ -65,6 +65,7 @@ def _create_item(logged_in_client, session, **overrides) -> dict:
     }
     payload.update(overrides)
     payload.setdefault("unidad_inicial", payload.get("unidad", "und"))
+    payload.setdefault("unidad_venta", payload.get("unidad", "und"))
     response = logged_in_client.post(ITEMS_URL, json=payload, headers=_csrf_headers(logged_in_client))
     return response.json()
 
@@ -540,6 +541,7 @@ def _other_company_item(logged_in_client, session) -> int:
         impuesto_id=otro_impuesto.id,
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     ).id
 
@@ -703,6 +705,7 @@ def test_list_purchase_invoices_returns_only_current_company(logged_in_client, s
         impuesto_id=otro_impuesto.id,
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
     purchase_invoices_service.create_purchase_invoice(
@@ -864,7 +867,7 @@ def _sell(logged_in_client, cliente_id, item, cantidad):
         json={
             "tercero_id": cliente_id,
             "condicion": "contado",
-            "lineas": [{"item_id": item["id"], "cantidad": cantidad, "precio_unitario": "5000"}],
+            "lineas": [{"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": cantidad, "precio_unitario": "5000"}],
         },
         headers=_csrf_headers(logged_in_client),
     )
@@ -933,6 +936,7 @@ def test_cancel_purchase_invoice_from_other_company_returns_404(logged_in_client
         impuesto_id=otro_impuesto.id,
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
     ajena = purchase_invoices_service.create_purchase_invoice(

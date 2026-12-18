@@ -78,12 +78,14 @@ const PRODUCTO = {
   presentacion: "",
   costo: "2000.00",
   costo_unidad: "2000.0000",
+  unidad_venta: "und",
+  costo_unidad_venta: "2000.0000",
   precio_venta: "5000.00",
   impuesto_id: 1,
   se_vende: true,
   es_insumo: false,
   activo: true,
-  existencias: "10.0000",
+  existencias: "10.0000", existencias_compra: "10.0000", existencias_venta: "10.0000",
 };
 
 const RECIBO = {
@@ -806,7 +808,7 @@ it("escribir el código de un producto y dar Enter lo agrega al carrito con cant
 
   const fila = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr");
   expect(fila).not.toBeNull();
-  expect(within(fila as HTMLElement).getByRole("cell", { name: "1" })).toBeInTheDocument();
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "1 und" })).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Código")).toHaveValue("");
 });
 
@@ -828,7 +830,7 @@ it("escanear el código del fabricante de un producto lo agrega al carrito con c
 
   const fila = within(dialog).getByRole("cell", { name: "Gaseosa" }).closest("tr");
   expect(fila).not.toBeNull();
-  expect(within(fila as HTMLElement).getByRole("cell", { name: "1" })).toBeInTheDocument();
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "1 und" })).toBeInTheDocument();
 });
 
 it("dar Enter con el campo Código vacío no agrega nada", async () => {
@@ -883,14 +885,14 @@ it("escanear dos veces el mismo producto deja una sola línea con cantidad 2, y 
   // Una sola fila de Pan, con 2
   expect(within(dialog).getAllByRole("cell", { name: "Pan" })).toHaveLength(1);
   const fila = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr");
-  expect(within(fila as HTMLElement).getByRole("cell", { name: "2" })).toBeInTheDocument();
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "2 und" })).toBeInTheDocument();
 
   await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
   await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
 
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Crear Recibo" })).not.toBeInTheDocument());
   expect(body.lineas).toEqual([
-    { item_id: 1, cantidad: "2", precio_unitario: "5000.00" },
+    { item_id: 1, cantidad: "2", unidad: "und", precio_unitario: "5000.00" },
   ]);
 });
 
@@ -1659,7 +1661,7 @@ it("al crear el recibo se envía el precio cambiado de cada línea", async () =>
   await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
 
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Crear Recibo" })).not.toBeInTheDocument());
-  expect(body.lineas).toEqual([{ item_id: 1, cantidad: "2", precio_unitario: "4000" }]);
+  expect(body.lineas).toEqual([{ item_id: 1, cantidad: "2", unidad: "und", precio_unitario: "4000" }]);
   expect(body.lineas_fichas).toEqual([
     { ficha_tecnica_id: 1, cantidad: "1", precio_unitario: "0" },
   ]);
@@ -1679,7 +1681,7 @@ it("al escanear un producto que ya está en el carrito, suma 1 y conserva el pre
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
 
   const fila = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr");
-  expect(within(fila as HTMLElement).getByRole("cell", { name: "2" })).toBeInTheDocument();
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "2 und" })).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Precio de Pan")).toHaveValue("4500");
 });
 
@@ -1766,6 +1768,7 @@ const CAMISA = {
   nombre: "Camisa",
   costo: "32600.00",
   costo_unidad: "32600.0000",
+  costo_unidad_venta: "32600.0000",
   precio_venta: "50000.00",
   impuesto_id: 2,
 };
@@ -2277,4 +2280,91 @@ it("la tabla de Recibos no ofrece Resumen de pago", async () => {
   const row = await screen.findByRole("row", { name: /R-0001/ });
   expect(within(row).getByRole("button", { name: "Ver" })).toBeInTheDocument();
   expect(within(row).queryByRole("button", { name: "Resumen de pago" })).not.toBeInTheDocument();
+});
+
+// --- Vender en la unidad de venta (historia 3y) ---
+
+// Jabón por botella de 240 ml: cuesta $25.000 la botella y se vende a $50.000; hay 12 botellas
+const JABON = {
+  ...PRODUCTO,
+  id: 40,
+  codigo: "P0040",
+  nombre: "Jabón líquido",
+  unidad: "ml",
+  contenido: "240.0000",
+  presentacion: "botella",
+  costo: "25000.00",
+  costo_unidad: "104.1667",
+  unidad_venta: "presentacion",
+  costo_unidad_venta: "25000.0000",
+  precio_venta: "50000.00",
+  existencias: "2880.0000", existencias_compra: "2880.0000", existencias_venta: "2880.0000",
+};
+
+it("escanear el jabón agrega 1 botella a su precio, con el costo de una botella y su margen", async () => {
+  mockBase();
+  // Un server.use posterior tiene prioridad sobre el producto de mockBase
+  server.use(http.get(ITEMS_URL, () => HttpResponse.json([JABON])));
+  const user = userEvent.setup();
+  const dialog = await openCreateDialog(user);
+
+  await user.type(within(dialog).getByLabelText("Código"), "P0040{Enter}");
+
+  const fila = within(dialog).getByRole("cell", { name: "Jabón líquido" }).closest("tr");
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "1 botella" })).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Precio de Jabón líquido")).toHaveValue("50000.00");
+  expect(within(dialog).getByLabelText("Costo unitario de Jabón líquido")).toHaveTextContent("25000.0000");
+  expect(within(dialog).getByLabelText("Margen de Jabón líquido")).toHaveTextContent("50.00 %");
+});
+
+it("la línea de producto se envía con su unidad de venta", async () => {
+  let body: Record<string, unknown> = {};
+  mockBase([
+    http.post(RECEIPTS_URL, async ({ request }) => {
+      body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(RECIBO, { status: 201 });
+    }),
+  ]);
+  server.use(http.get(ITEMS_URL, () => HttpResponse.json([JABON])));
+  const user = userEvent.setup();
+  const dialog = await openCreateDialog(user);
+
+  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await user.type(within(dialog).getByLabelText("Código"), "P0040{Enter}");
+  await user.type(within(dialog).getByLabelText("Código"), "P0040{Enter}");
+  await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
+  await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
+
+  await waitFor(() =>
+    expect(body.lineas).toEqual([
+      { item_id: 40, cantidad: "2", unidad: "presentacion", precio_unitario: "50000.00" },
+    ]),
+  );
+});
+
+// Tela por rollo de 27 m que se vende por metro
+const TELA = {
+  ...PRODUCTO,
+  id: 41,
+  codigo: "P0041",
+  nombre: "Tela Polo Chambray",
+  unidad: "m",
+  contenido: "27.0000",
+  presentacion: "rollo",
+  unidad_venta: "m",
+  precio_venta: "25000.00",
+};
+
+it("al lado de Cantidad dice en qué se vende el producto elegido, para saber qué número escribir", async () => {
+  mockBase();
+  server.use(http.get(ITEMS_URL, () => HttpResponse.json([JABON, TELA])));
+  const user = userEvent.setup();
+  const dialog = await openCreateDialog(user);
+  const cantidad = within(dialog).getByLabelText("Cantidad");
+
+  await user.selectOptions(within(dialog).getByLabelText("Producto"), "Tela Polo Chambray");
+  expect(within(cantidad.parentElement as HTMLElement).getByText("m")).toBeInTheDocument();
+
+  await user.selectOptions(within(dialog).getByLabelText("Producto"), "Jabón líquido");
+  expect(within(cantidad.parentElement as HTMLElement).getByText("botellas")).toBeInTheDocument();
 });

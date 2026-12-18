@@ -62,3 +62,12 @@ def to_item_unit(cantidad: Decimal, unidad: str, item_unidad: str, contenido: De
     if unidad == PRESENTATION:
         return cantidad * contenido
     return convert(cantidad, unidad, item_unidad)
+
+
+def from_item_unit(cantidad: Decimal, unidad: str, item_unidad: str, contenido: Decimal) -> Decimal:
+    """Lo contrario de `to_item_unit`: una cantidad en la unidad del producto, dicha en `unidad`.
+    2.880 ml de un shampoo de 240 ml son 12 presentaciones; 100 m son 2 rollos de 50 m.
+
+    No redondea: quien la llama redondea el resultado que muestra.
+    """
+    return cantidad / to_item_unit(Decimal(1), unidad, item_unidad, contenido)

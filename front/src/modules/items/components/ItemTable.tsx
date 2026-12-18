@@ -1,9 +1,10 @@
 import { Box, Button, HStack, Table, Text } from "@chakra-ui/react";
 
-import { formatCop, formatStock } from "../../../shared/lib/formatters";
+import { formatCop, formatStock, formatUpToTwoDecimals } from "../../../shared/lib/formatters";
 import type { Item, ProductRow } from "../types";
 import type { LabelData } from "./ProductLabelsDialog";
 import { ProductImage } from "./ProductImage";
+import { purchaseUnitLabel, saleUnitLabel } from "../packages";
 import { unitSymbol } from "../../../shared/lib/units";
 import type { TechnicalSheet } from "../../technicalSheets";
 
@@ -36,7 +37,8 @@ export function ItemTable({
           <Table.ColumnHeader>Nombre</Table.ColumnHeader>
           <Table.ColumnHeader>Costo</Table.ColumnHeader>
           <Table.ColumnHeader>Precio de venta</Table.ColumnHeader>
-          <Table.ColumnHeader>Existencias</Table.ColumnHeader>
+          <Table.ColumnHeader>Existencias (compra)</Table.ColumnHeader>
+          <Table.ColumnHeader>Existencias (venta)</Table.ColumnHeader>
           <Table.ColumnHeader></Table.ColumnHeader>
         </Table.Row>
       </Table.Header>
@@ -82,6 +84,8 @@ export function ItemTable({
               </Table.Cell>
               <Table.Cell>{formatCop(row.sheet.costo)}</Table.Cell>
               <Table.Cell>{formatCop(row.sheet.precio_venta)}</Table.Cell>
+              {/* Una ficha no tiene existencias: ni de compra ni de venta */}
+              <Table.Cell color="fg.muted">—</Table.Cell>
               <Table.Cell color="fg.muted">—</Table.Cell>
               <Table.Cell>
                 <Button
@@ -145,8 +149,18 @@ export function ItemTable({
                 {unitSymbol(row.item.unidad)}
               </Table.Cell>
               <Table.Cell>{formatCop(row.item.precio_venta)}</Table.Cell>
+              {/* En lo que se compra (2 rollos) y en lo que se vende (100 m): las calcula el backend */}
               <Table.Cell>
-                {formatStock(row.item.existencias)} {unitSymbol(row.item.unidad)}
+                {formatUpToTwoDecimals(row.item.existencias_compra)}{" "}
+                {purchaseUnitLabel(row.item, Number(row.item.existencias_compra) !== 1)}
+              </Table.Cell>
+              <Table.Cell>
+                {row.item.se_vende
+                  ? `${formatUpToTwoDecimals(row.item.existencias_venta)} ${saleUnitLabel(
+                      row.item,
+                      Number(row.item.existencias_venta) !== 1,
+                    )}`
+                  : "—"}
               </Table.Cell>
               <Table.Cell>
                 <Button
@@ -160,11 +174,11 @@ export function ItemTable({
                   size="sm"
                   variant="ghost"
                   onClick={() =>
-                    // El precio de venta esta en la unidad del producto: 3.500 COP / kg
+                    // El precio va por su unidad de venta: 3.500 COP / kg, 50.000 COP / botella
                     onLabels({
                       nombre: row.item.nombre,
                       codigo: row.item.codigo,
-                      precio: `${formatCop(row.item.precio_venta)} / ${unitSymbol(row.item.unidad)}`,
+                      precio: `${formatCop(row.item.precio_venta)} / ${saleUnitLabel(row.item)}`,
                       codigoFabricante: row.item.codigo_fabricante,
                     })
                   }

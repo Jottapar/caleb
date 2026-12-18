@@ -48,13 +48,15 @@ const HARINA = {
   presentacion: "",
   costo: "2000.00",
   costo_unidad: "2000.0000",
+  unidad_venta: "kg",
+  costo_unidad_venta: "2000.0000",
   precio_venta: "3500.00",
   impuesto_id: 1,
   se_vende: true,
   es_insumo: false,
   activo: true,
   imagen_ruta: "",
-  existencias: "10.0000",
+  existencias: "10.0000", existencias_compra: "10.0000", existencias_venta: "10.0000",
 };
 
 beforeEach(() => {

@@ -69,6 +69,7 @@ def _create_item(logged_in_client, session, **overrides) -> dict:
     }
     payload.update(overrides)
     payload.setdefault("unidad_inicial", payload.get("unidad", "und"))
+    payload.setdefault("unidad_venta", payload.get("unidad", "und"))
     response = logged_in_client.post(ITEMS_URL, json=payload, headers=_csrf_headers(logged_in_client))
     return response.json()
 
@@ -82,7 +83,7 @@ def test_create_receipt_returns_201_with_generated_number_and_totals(logged_in_c
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -105,7 +106,7 @@ def test_create_receipt_decreases_item_stock(logged_in_client, session):
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -127,7 +128,7 @@ def test_create_receipt_registers_automatic_payment_for_full_total(logged_in_cli
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -162,7 +163,7 @@ def test_create_receipt_rejects_item_not_marked_for_sale(logged_in_client, sessi
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -181,7 +182,7 @@ def test_create_receipt_rejects_quantity_greater_than_available_stock(logged_in_
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "5", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "5", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -207,6 +208,7 @@ def test_list_receipts_returns_only_current_company_with_number(logged_in_client
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -221,6 +223,7 @@ def test_list_receipts_returns_only_current_company_with_number(logged_in_client
         lineas=[
             ReceiptItemLineCreate(
                 item_id=ajeno_item.id,
+                unidad=ajeno_item.unidad_venta,
                 cantidad=Decimal("1"),
                 precio_unitario=ajeno_item.precio_venta,
             )
@@ -234,7 +237,7 @@ def test_list_receipts_returns_only_current_company_with_number(logged_in_client
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -256,7 +259,7 @@ def test_create_receipt_rejects_unknown_third_party(logged_in_client, session):
         json={
             "tercero_id": 99999,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -278,7 +281,7 @@ def test_create_receipt_rejects_third_party_of_type_proveedor(logged_in_client, 
         json={
             "tercero_id": proveedor["id"],
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -303,6 +306,7 @@ def test_create_receipt_rejects_item_from_other_company(logged_in_client, sessio
         impuesto_id=otro_impuesto.id,
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
 
@@ -311,7 +315,7 @@ def test_create_receipt_rejects_item_from_other_company(logged_in_client, sessio
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": ajeno_item.id, "cantidad": "1", "precio_unitario": str(ajeno_item.precio_venta)}
+                {"item_id": ajeno_item.id, "unidad": ajeno_item.unidad_venta, "cantidad": "1", "precio_unitario": str(ajeno_item.precio_venta)}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -328,7 +332,7 @@ def test_get_receipt_returns_detail_with_lines(logged_in_client, session):
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -359,6 +363,7 @@ def test_get_receipt_from_other_company_returns_404(logged_in_client, session):
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -373,6 +378,7 @@ def test_get_receipt_from_other_company_returns_404(logged_in_client, session):
         lineas=[
             ReceiptItemLineCreate(
                 item_id=ajeno_item.id,
+                unidad=ajeno_item.unidad_venta,
                 cantidad=Decimal("1"),
                 precio_unitario=ajeno_item.precio_venta,
             )
@@ -390,7 +396,7 @@ def test_create_receipt_requires_authentication(client):
         json={
             "tercero_id": 1,
             "lineas": [
-                {"item_id": 1, "cantidad": "1", "precio_unitario": "1000"}
+                {"item_id": 1, "unidad": "und", "cantidad": "1", "precio_unitario": "1000"}
             ],
         },
     )
@@ -406,7 +412,7 @@ def test_cancel_receipt_reverts_stock_and_cancels_payment(logged_in_client, sess
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -437,7 +443,7 @@ def test_cancel_receipt_already_cancelled_rejects(logged_in_client, session):
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -468,6 +474,7 @@ def test_cancel_receipt_from_other_company_returns_404(logged_in_client, session
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -482,6 +489,7 @@ def test_cancel_receipt_from_other_company_returns_404(logged_in_client, session
         lineas=[
             ReceiptItemLineCreate(
                 item_id=ajeno_item.id,
+                unidad=ajeno_item.unidad_venta,
                 cantidad=Decimal("1"),
                 precio_unitario=ajeno_item.precio_venta,
             )
@@ -512,7 +520,7 @@ def test_create_credit_receipt_does_not_register_payment(logged_in_client, sessi
             "condicion": "credito",
             "fecha_vencimiento": "2026-12-01",
             "lineas": [
-                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -541,7 +549,7 @@ def test_create_credit_receipt_requires_fecha_vencimiento(logged_in_client, sess
             "tercero_id": cliente_id,
             "condicion": "credito",
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -560,7 +568,7 @@ def test_create_contado_receipt_has_zero_balance(logged_in_client, session):
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -577,7 +585,7 @@ def test_accounts_receivable_lists_only_credit_receipts(logged_in_client, sessio
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -589,7 +597,7 @@ def test_accounts_receivable_lists_only_credit_receipts(logged_in_client, sessio
             "condicion": "credito",
             "fecha_vencimiento": "2026-12-01",
             "lineas": [
-                {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -621,6 +629,7 @@ def test_accounts_receivable_returns_only_current_company(logged_in_client, sess
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -637,6 +646,7 @@ def test_accounts_receivable_returns_only_current_company(logged_in_client, sess
         lineas=[
             ReceiptItemLineCreate(
                 item_id=ajeno_item.id,
+                unidad=ajeno_item.unidad_venta,
                 cantidad=Decimal("1"),
                 precio_unitario=ajeno_item.precio_venta,
             )
@@ -670,7 +680,7 @@ def test_credit_receipt_in_accounts_receivable_returns_zero_paid_and_full_balanc
             "tercero_id": cliente_id,
             "condicion": "credito",
             "fecha_vencimiento": "2026-12-01",
-            "lineas": [{"item_id": item["id"], "cantidad": "2", "precio_unitario": "5000"}],
+            "lineas": [{"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": "5000"}],
         },
         headers=_csrf_headers(logged_in_client),
     )
@@ -692,7 +702,7 @@ def test_cash_receipt_returns_paid_equal_to_total(logged_in_client, session):
         URL,
         json={
             "tercero_id": cliente_id,
-            "lineas": [{"item_id": item["id"], "cantidad": "2", "precio_unitario": "5000"}],
+            "lineas": [{"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": "5000"}],
         },
         headers=_csrf_headers(logged_in_client),
     )
@@ -708,7 +718,7 @@ def test_cancelled_receipt_does_not_count_cancelled_payments_as_paid(logged_in_c
         URL,
         json={
             "tercero_id": cliente_id,
-            "lineas": [{"item_id": item["id"], "cantidad": "2", "precio_unitario": "5000"}],
+            "lineas": [{"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": "5000"}],
         },
         headers=_csrf_headers(logged_in_client),
     ).json()
@@ -732,7 +742,7 @@ def test_accounts_receivable_returns_active_payments_oldest_first_with_remaining
             "tercero_id": cliente_id,
             "condicion": "credito",
             "fecha_vencimiento": "2026-12-31",
-            "lineas": [{"item_id": item["id"], "cantidad": "2", "precio_unitario": "5000"}],
+            "lineas": [{"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": "5000"}],
         },
         headers=_csrf_headers(logged_in_client),
     ).json()
@@ -859,7 +869,7 @@ def test_receipt_can_mix_items_and_sheets(logged_in_client, session):
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": pan["id"], "cantidad": "2", "precio_unitario": pan["precio_venta"]}],
+        lineas=[{"item_id": pan["id"], "unidad": pan["unidad_venta"], "cantidad": "2", "precio_unitario": pan["precio_venta"]}],
         lineas_fichas=[
             {"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": ficha["precio_venta"]}
         ],
@@ -912,7 +922,7 @@ def test_stock_is_validated_adding_up_the_whole_receipt(logged_in_client, sessio
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": gel["id"], "cantidad": "6", "precio_unitario": gel["precio_venta"]}],
+        lineas=[{"item_id": gel["id"], "unidad": gel["unidad_venta"], "cantidad": "6", "precio_unitario": gel["precio_venta"]}],
         lineas_fichas=[
             {"ficha_tecnica_id": ficha["id"], "cantidad": "6", "precio_unitario": ficha["precio_venta"]}
         ],
@@ -953,7 +963,7 @@ def test_receipt_rejects_an_inactive_item(logged_in_client, session):
         logged_in_client,
         cliente_id,
         lineas=[
-            {"item_id": pan["id"], "cantidad": "1", "precio_unitario": pan["precio_venta"]}
+            {"item_id": pan["id"], "unidad": pan["unidad_venta"], "cantidad": "1", "precio_unitario": pan["precio_venta"]}
         ],
     )
 
@@ -1065,7 +1075,7 @@ def _credit_receipt(logged_in_client, session, cantidad="3") -> dict:
             "condicion": "credito",
             "fecha_vencimiento": "2026-12-01",
             "lineas": [
-                {"item_id": item["id"], "cantidad": cantidad, "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": cantidad, "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -1119,7 +1129,7 @@ def test_a_receipt_and_its_cancellation_save_each_user_as_author_of_the_stock_mo
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -1164,7 +1174,7 @@ def _receipt_with_item_and_sheet(logged_in_client, session) -> dict:
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": pan["id"], "cantidad": "2", "precio_unitario": pan["precio_venta"]}],
+        lineas=[{"item_id": pan["id"], "unidad": pan["unidad_venta"], "cantidad": "2", "precio_unitario": pan["precio_venta"]}],
         lineas_fichas=[
             {"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": ficha["precio_venta"]}
         ],
@@ -1245,7 +1255,7 @@ def _cash_receipt(logged_in_client, session) -> dict:
         logged_in_client,
         cliente_id,
         lineas=[
-            {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+            {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
         ],
     )
     assert response.status_code == 201, response.json()
@@ -1315,7 +1325,7 @@ def test_delete_third_party_with_receipts_returns_204(logged_in_client, session)
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -1340,7 +1350,7 @@ def test_create_receipt_rejects_deleted_client(logged_in_client, session):
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -1357,7 +1367,7 @@ def test_receipt_still_shows_client_name_after_deleting_the_client(logged_in_cli
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -1386,7 +1396,7 @@ def test_create_receipt_accepts_a_restored_client(logged_in_client, session):
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -1476,7 +1486,7 @@ def test_receipt_rejects_a_deleted_item(logged_in_client, session):
         logged_in_client,
         cliente_id,
         lineas=[
-            {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
         ],
     )
 
@@ -1491,7 +1501,7 @@ def test_receipt_of_a_deleted_item_still_shows_its_name_and_data(logged_in_clien
         logged_in_client,
         cliente_id,
         lineas=[
-            {"item_id": item["id"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
+            {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": item["precio_venta"]}
         ],
     ).json()
     _delete_item(logged_in_client, item["id"])
@@ -1580,7 +1590,7 @@ def test_selling_a_parent_sheet_rejects_when_the_whole_receipt_needs_more_than_t
         logged_in_client,
         cliente_id,
         lineas=[
-            {"item_id": tomate["id"], "cantidad": "0.95", "precio_unitario": tomate["precio_venta"]}
+            {"item_id": tomate["id"], "unidad": tomate["unidad_venta"], "cantidad": "0.95", "precio_unitario": tomate["precio_venta"]}
         ],
         lineas_fichas=[
             {"ficha_tecnica_id": hamburguesa["id"], "cantidad": "10", "precio_unitario": hamburguesa["precio_venta"]}
@@ -1645,7 +1655,7 @@ def test_selling_a_product_saves_the_exit_with_the_cost_of_one_unit(logged_in_cl
         logged_in_client,
         cliente_id,
         lineas=[
-            {"item_id": shampoo["id"], "cantidad": "300", "precio_unitario": shampoo["precio_venta"]}
+            {"item_id": shampoo["id"], "unidad": shampoo["unidad_venta"], "cantidad": "300", "precio_unitario": shampoo["precio_venta"]}
         ],
     )
 
@@ -1734,7 +1744,7 @@ def test_create_receipt_uses_the_price_of_the_line_for_the_totals(logged_in_clie
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": item["id"], "cantidad": "2", "precio_unitario": "4000"}],
+        lineas=[{"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "2", "precio_unitario": "4000"}],
     )
 
     assert response.status_code == 201
@@ -1781,7 +1791,7 @@ def test_selling_at_another_price_keeps_the_price_of_the_product_and_the_sheet(
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": item["id"], "cantidad": "1", "precio_unitario": "4000"}],
+        lineas=[{"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": "4000"}],
         lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": "20000"}],
     )
 
@@ -1799,7 +1809,7 @@ def test_create_receipt_accepts_a_price_of_zero(logged_in_client, session):
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": item["id"], "cantidad": "1", "precio_unitario": "0"}],
+        lineas=[{"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": "0"}],
     )
 
     assert response.status_code == 201
@@ -1812,7 +1822,7 @@ def test_create_receipt_rejects_a_negative_price_and_writes_nothing(logged_in_cl
     ficha = _create_sheet(logged_in_client, session, [(_gel(logged_in_client, session), 1)])
 
     for linea in [
-        {"lineas": [{"item_id": item["id"], "cantidad": "1", "precio_unitario": "-1"}]},
+        {"lineas": [{"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": "-1"}]},
         {"lineas_fichas": [{"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": "-1"}]},
     ]:
         response = _post_receipt(logged_in_client, cliente_id, **linea)
@@ -1847,7 +1857,7 @@ def test_receipt_line_of_a_product_copies_its_unit_cost(logged_in_client, sessio
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": shampoo["id"], "cantidad": "10", "precio_unitario": "100"}],
+        lineas=[{"item_id": shampoo["id"], "unidad": shampoo["unidad_venta"], "cantidad": "10", "precio_unitario": "100"}],
     )
 
     assert response.status_code == 201
@@ -1891,7 +1901,7 @@ def test_receipt_keeps_its_cost_when_the_product_and_sheet_costs_change_later(
     recibo = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": pan["id"], "cantidad": "1", "precio_unitario": "5000"}],
+        lineas=[{"item_id": pan["id"], "unidad": pan["unidad_venta"], "cantidad": "1", "precio_unitario": "5000"}],
         lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": "25000"}],
     ).json()
 
@@ -1918,8 +1928,8 @@ def test_receipt_returns_the_margin_of_each_line_and_of_the_total(logged_in_clie
         logged_in_client,
         cliente_id,
         lineas=[
-            {"item_id": camisa["id"], "cantidad": "1", "precio_unitario": "50000"},
-            {"item_id": pan["id"], "cantidad": "1", "precio_unitario": "5000"},
+            {"item_id": camisa["id"], "unidad": camisa["unidad_venta"], "cantidad": "1", "precio_unitario": "50000"},
+            {"item_id": pan["id"], "unidad": pan["unidad_venta"], "cantidad": "1", "precio_unitario": "5000"},
         ],
         lineas_fichas=[{"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": "12000"}],
     )
@@ -1945,7 +1955,7 @@ def test_margin_is_empty_when_the_price_is_zero(logged_in_client, session):
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": pan["id"], "cantidad": "1", "precio_unitario": "0"}],
+        lineas=[{"item_id": pan["id"], "unidad": pan["unidad_venta"], "cantidad": "1", "precio_unitario": "0"}],
     )
 
     assert response.status_code == 201
@@ -1962,7 +1972,7 @@ def test_receipt_is_created_when_a_line_is_sold_below_its_cost(logged_in_client,
     response = _post_receipt(
         logged_in_client,
         cliente_id,
-        lineas=[{"item_id": pan["id"], "cantidad": "1", "precio_unitario": "1500"}],
+        lineas=[{"item_id": pan["id"], "unidad": pan["unidad_venta"], "cantidad": "1", "precio_unitario": "1500"}],
     )
 
     assert response.status_code == 201
@@ -1978,7 +1988,7 @@ def _create_receipt_for(logged_in_client, session, cliente_id) -> dict:
         json={
             "tercero_id": cliente_id,
             "lineas": [
-                {"item_id": item["id"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),
@@ -2190,6 +2200,7 @@ def test_register_payment_returns_404_for_other_company_receipt(logged_in_client
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -2205,7 +2216,8 @@ def test_register_payment_returns_404_for_other_company_receipt(logged_in_client
         fecha_vencimiento=date(2026, 12, 1),
         lineas=[
             ReceiptItemLineCreate(
-                item_id=ajeno_item.id, cantidad=Decimal("1"), precio_unitario=Decimal("1000")
+                item_id=ajeno_item.id,
+                unidad=ajeno_item.unidad_venta, cantidad=Decimal("1"), precio_unitario=Decimal("1000")
             )
         ],
     )
@@ -2361,6 +2373,7 @@ def test_change_due_date_returns_404_for_other_company_receipt(
         cantidad_inicial=Decimal("5"),
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
     ajeno_tercero = third_parties_service.create_third_party(
@@ -2376,7 +2389,8 @@ def test_change_due_date_returns_404_for_other_company_receipt(
         fecha_vencimiento=date(2026, 12, 1),
         lineas=[
             ReceiptItemLineCreate(
-                item_id=ajeno_item.id, cantidad=Decimal("1"), precio_unitario=Decimal("1000")
+                item_id=ajeno_item.id,
+                unidad=ajeno_item.unidad_venta, cantidad=Decimal("1"), precio_unitario=Decimal("1000")
             )
         ],
     )
@@ -2534,7 +2548,7 @@ def _credit_receipt_with_account(logged_in_client, session) -> dict:
             "condicion": "credito",
             "fecha_vencimiento": "2026-12-01",
             "lineas": [
-                {"item_id": item["id"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "3", "precio_unitario": item["precio_venta"]}
             ],
         },
         headers=_csrf_headers(logged_in_client),

@@ -14,6 +14,8 @@ class ItemBase(SQLModel):
     # El nombre del empaque (botella, rollo); '' si se compra por medida. Solo texto.
     presentacion: str = ""
     costo: Decimal = Decimal(0)
+    # Como se vende: "presentacion" o una unidad de la familia (historia 3y). El precio va por ella.
+    unidad_venta: str
     precio_venta: Decimal = Decimal(0)
     se_vende: bool = True
     es_insumo: bool = False
@@ -34,6 +36,8 @@ class ItemUpdate(SQLModel):
     # Sin `| None`, como el codigo: un null se rechaza (422) y, si no llega, no cambia.
     presentacion: str = ""
     costo: Decimal | None = None
+    # Sin `| None`: un null se rechaza (422). Si no llega, no cambia (historia 3y).
+    unidad_venta: str = ""
     precio_venta: Decimal | None = None
     impuesto_id: int | None = None
     se_vende: bool | None = None
@@ -70,6 +74,9 @@ class ItemRead(SQLModel):
     costo: Decimal
     # El costo de una unidad (costo / contenido), con 4 decimales. Calculado, no guardado.
     costo_unidad: Decimal
+    unidad_venta: str
+    # El costo de una unidad de venta (una botella), con 4 decimales. Calculado, no guardado (3y).
+    costo_unidad_venta: Decimal
     precio_venta: Decimal
     impuesto_id: int
     se_vende: bool
@@ -79,3 +86,7 @@ class ItemRead(SQLModel):
     # version en la URL de la miniatura, para que el navegador no muestre la vieja guardada en cache.
     imagen_ruta: str
     existencias: Decimal
+    # Las existencias en lo que se compra (12 botellas, 2 rollos) y en lo que se vende (100 m),
+    # con dos decimales. Calculadas, no guardadas (historia 3y).
+    existencias_compra: Decimal
+    existencias_venta: Decimal

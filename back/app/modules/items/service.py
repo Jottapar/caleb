@@ -13,7 +13,7 @@ from app.core.images import (
 )
 from app.core.mixins import utc_now
 from app.core.storage import Storage
-from app.core.units import UNITS, fits_item_unit, to_item_unit
+from app.core.units import PRESENTATION, UNITS, fits_item_unit, from_item_unit, to_item_unit
 from app.modules.companies.models import Company
 from app.modules.items.models import FOUR_DECIMALS, InventoryMovement, Item
 from app.modules.items.schemas import ItemBase, ItemRead, ItemUpdate, StockMovementLine
@@ -54,6 +54,12 @@ def _validate_initial_unit(unidad_inicial: str, unidad: str) -> None:
         raise BusinessError(
             f"La cantidad inicial no puede ir en «{unidad_inicial}» si el producto esta en {unidad}"
         )
+
+
+def _validate_sale_unit(unidad_venta: str, unidad: str) -> None:
+    """Se vende por su empaque o en una unidad de su familia (historia 3y)."""
+    if not fits_item_unit(unidad_venta, unidad):
+        raise BusinessError(f"El producto no se puede vender en «{unidad_venta}» si esta en {unidad}")
 
 
 def _validate_unit(unidad: str) -> None:
@@ -161,11 +167,22 @@ def get_stock(session: Session, item_id: int) -> Decimal:
     return total if total is not None else Decimal(0)
 
 
+def _stock_in(existencias: Decimal, unidad: str, item: Item) -> Decimal:
+    """Las existencias dichas en otra unidad, con dos decimales: 2.650 ml son 11,04 botellas."""
+    en_unidad = from_item_unit(existencias, unidad, item.unidad, item.contenido)
+    return en_unidad.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _with_stock(session: Session, item: Item) -> ItemRead:
+    existencias = get_stock(session, item.id)
+    compra = PRESENTATION if item.se_compra_por_empaque else item.unidad
     return ItemRead(
         **item.model_dump(),
         costo_unidad=item.costo_unidad_redondeado,
-        existencias=get_stock(session, item.id),
+        costo_unidad_venta=item.costo_unidad_venta,
+        existencias=existencias,
+        existencias_compra=_stock_in(existencias, compra, item),
+        existencias_venta=_stock_in(existencias, item.unidad_venta, item),
     )
 
 
@@ -175,6 +192,7 @@ def validate_new_item(session: Session, empresa_id: int, data: ItemBase) -> None
     _validate_item(data.nombre, data.se_vende, data.es_insumo)
     _validate_content(data.contenido)
     _validate_unit(data.unidad)
+    _validate_sale_unit(data.unidad_venta, data.unidad)
     _validate_presentation(data.presentacion.strip())
     _validate_tax(session, data.impuesto_id, empresa_id)
     codigo_fabricante = data.codigo_fabricante.strip()
@@ -206,6 +224,7 @@ def create_item(
     impuesto_id: int,
     contenido: Decimal,
     unidad_inicial: str,
+    unidad_venta: str,
     unidad: str = "und",
     presentacion: str = "",
     costo: Decimal = Decimal(0),
@@ -223,6 +242,7 @@ def create_item(
         unidad=unidad,
         presentacion=presentacion,
         costo=costo,
+        unidad_venta=unidad_venta,
         precio_venta=precio_venta,
         se_vende=se_vende,
         es_insumo=es_insumo,
@@ -297,6 +317,8 @@ def update_item(session: Session, item_id: int, data: ItemUpdate, empresa_id: in
     )
     if "contenido" in cambios:
         _validate_content(cambios["contenido"])
+    if "unidad_venta" in cambios:
+        _validate_sale_unit(cambios["unidad_venta"], item.unidad)
     if "presentacion" in cambios:
         cambios["presentacion"] = cambios["presentacion"].strip()
         _validate_presentation(cambios["presentacion"])

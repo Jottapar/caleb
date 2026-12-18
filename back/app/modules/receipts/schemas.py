@@ -7,6 +7,8 @@ from sqlmodel import SQLModel
 class ReceiptItemLineCreate(SQLModel):
     item_id: int
     cantidad: Decimal
+    # La unidad de venta del producto: "presentacion" (botellas) o una de su familia (historia 3y)
+    unidad: str
     # El precio con que se vende, antes de impuesto (historia 4e)
     precio_unitario: Decimal
 
@@ -50,6 +52,7 @@ class ReceiptItemLineRead(SQLModel):
     item_id: int
     descripcion: str
     cantidad: Decimal
+    unidad: str
     precio_unitario: Decimal
     costo_unitario: Decimal
     costo_total: Decimal  # costo_unitario x cantidad, calculado (historia 4j)

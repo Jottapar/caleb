@@ -5,6 +5,7 @@ from sqlalchemy import DateTime, Numeric
 from sqlmodel import Field, SQLModel
 
 from app.core.mixins import AuditMixin, utc_now
+from app.core.units import to_item_unit
 
 
 FOUR_DECIMALS = Decimal("0.0001")
@@ -35,6 +36,9 @@ class Item(AuditMixin, table=True):
     presentacion: str = Field(max_length=30, default="")
     # Lo que cuesta el contenido, tal como lo escribio el usuario ($19.000 los 250 ml)
     costo: Decimal = Field(sa_type=Numeric(14, 2), default=0)
+    # Como se vende (historia 3y): "presentacion" (su empaque) o una unidad de la familia de `unidad`.
+    unidad_venta: str = Field(max_length=20)
+    # El precio de una `unidad_venta`, tal como lo escribio el usuario ($50.000 la botella)
     precio_venta: Decimal = Field(sa_type=Numeric(14, 2), default=0)
     impuesto_id: int = Field(foreign_key="impuestos.id")
     se_vende: bool = Field(default=True)
@@ -59,6 +63,22 @@ class Item(AuditMixin, table=True):
         Redondea la mitad hacia arriba, como Postgres, para que la pantalla y el movimiento
         digan lo mismo. Los calculos (el costo de una ficha) usan `costo_unidad`, sin redondear."""
         return self.costo_unidad.quantize(FOUR_DECIMALS, rounding=ROUND_HALF_UP)
+
+    @property
+    def se_compra_por_empaque(self) -> bool:
+        """Por empaque si tiene nombre de empaque o su contenido no es 1; si no, por su medida.
+        La misma regla del formulario (decision del 2026-12-17)."""
+        return self.presentacion != "" or self.contenido != 1
+
+    @property
+    def costo_unidad_venta(self) -> Decimal:
+        """El costo de una `unidad_venta` con 4 decimales (historia 3y): el de una botella ($25.000)
+        o el de una libra de una harina en kg ($2.000). Es el que copia la linea del recibo, para
+        que el margen compare precio y costo de lo mismo. Se calcula, no se guarda."""
+        por_unidad_venta = to_item_unit(Decimal(1), self.unidad_venta, self.unidad, self.contenido)
+        return (self.costo_unidad * por_unidad_venta).quantize(
+            FOUR_DECIMALS, rounding=ROUND_HALF_UP
+        )
 
 
 class InventoryMovement(AuditMixin, table=True):

@@ -21,14 +21,16 @@ const BASE = {
   presentacion: "",
   costo: "1000.00",
   costo_unidad: "1000.0000",
+  unidad_venta: "und",
+  costo_unidad_venta: "1000.0000",
   precio_venta: "2000.00",
   impuesto_id: 1,
   activo: true,
   imagen_ruta: "",
 };
-const PAN = { ...BASE, id: 1, codigo: "P-1", nombre: "Pan", se_vende: true, es_insumo: false, existencias: "3.0000" };
-const HARINA = { ...BASE, id: 2, codigo: "P-2", nombre: "Harina", se_vende: false, es_insumo: true, existencias: "5.0000" };
-const AGUA = { ...BASE, id: 3, codigo: "P-3", nombre: "Agua", se_vende: true, es_insumo: true, existencias: "7.0000" };
+const PAN = { ...BASE, id: 1, codigo: "P-1", nombre: "Pan", se_vende: true, es_insumo: false, existencias: "3.0000", existencias_compra: "3.0000", existencias_venta: "3.0000" };
+const HARINA = { ...BASE, id: 2, codigo: "P-2", nombre: "Harina", se_vende: false, es_insumo: true, existencias: "5.0000", existencias_compra: "5.0000", existencias_venta: "5.0000" };
+const AGUA = { ...BASE, id: 3, codigo: "P-3", nombre: "Agua", se_vende: true, es_insumo: true, existencias: "7.0000", existencias_compra: "7.0000", existencias_venta: "7.0000" };
 
 const FICHA = {
   id: 1,
@@ -174,7 +176,7 @@ it("el carrito de Insumos solo ofrece insumos, y al confirmar la tabla muestra l
       };
       // Harina tenía 5 y se le suman 4: el servidor responde 9
       items = items.map((item) =>
-        item.id === lineas[0].item_id ? { ...item, existencias: "9.0000" } : item,
+        item.id === lineas[0].item_id ? { ...item, existencias: "9.0000", existencias_compra: "9.0000", existencias_venta: "9.0000" } : item,
       );
       return HttpResponse.json(items);
     }),
@@ -226,7 +228,7 @@ function mockCreate(inicial: unknown[]) {
     http.get(ITEMS_URL, () => HttpResponse.json(items)),
     http.post(ITEMS_URL, async ({ request }) => {
       enviado.body = (await request.json()) as Record<string, unknown>;
-      const creado = { ...BASE, id: 99, codigo: "P-99", existencias: "0", ...enviado.body };
+      const creado = { ...BASE, id: 99, codigo: "P-99", existencias: "0", existencias_compra: "0", existencias_venta: "0", ...enviado.body };
       items = [...items, creado];
       return HttpResponse.json(creado, { status: 201 });
     }),
@@ -416,4 +418,15 @@ it("un insumo con código del fabricante también ofrece sus dos etiquetas, sepa
     "Código de barras P-2",
     "Código de barras 7702004003508",
   ]);
+});
+
+it("en Insumos, un insumo que no se vende muestra «—» en las existencias de venta", async () => {
+  // Harina solo es insumo: no tiene existencias de venta que mostrar
+  mockItems([{ ...HARINA, existencias_compra: "5.00", existencias_venta: "5.00" }]);
+
+  renderPage();
+
+  const fila = (await screen.findByRole("cell", { name: "Harina" })).closest("tr") as HTMLElement;
+  expect(within(fila).getByRole("cell", { name: "5 und" })).toBeInTheDocument();
+  expect(within(fila).getByRole("cell", { name: "—" })).toBeInTheDocument();
 });

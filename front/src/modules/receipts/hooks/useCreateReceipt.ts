@@ -28,6 +28,8 @@ export function useCreateReceipt() {
             .map((linea) => ({
               item_id: linea.id,
               cantidad: linea.cantidad,
+              // El backend la rechaza si el producto ya se vende en otra (historia 3y)
+              unidad: linea.unidad,
               precio_unitario: linea.precio,
             })),
           lineas_fichas: lineas

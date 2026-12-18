@@ -38,6 +38,7 @@ def _post(logged_in_client, session, **overrides):
         "sin_codigo_fabricante": True,
         "cantidad_inicial": "0",
         "unidad_inicial": "presentacion",
+        "unidad_venta": "presentacion",
     }
     body.update(overrides)
     return logged_in_client.post(URL, json=body, headers=_csrf_headers(logged_in_client))
@@ -90,6 +91,7 @@ def test_create_item_bought_by_measure_has_no_package_and_content_one(
         costo="9000",
         cantidad_inicial="30",
         unidad_inicial="m",
+        unidad_venta="m",
     )
 
     assert response.status_code == 201
@@ -112,6 +114,7 @@ def test_create_item_with_initial_quantity_in_another_unit_of_its_family(
         costo="150000",
         cantidad_inicial="500",
         unidad_inicial="g",
+        unidad_venta="g",
     )
 
     assert response.status_code == 201

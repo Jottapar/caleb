@@ -50,13 +50,15 @@ const GEL = {
   presentacion: "",
   costo: "1000.00",
   costo_unidad: "1000.0000",
+  unidad_venta: "und",
+  costo_unidad_venta: "1000.0000",
   precio_venta: "0.00",
   impuesto_id: 1,
   se_vende: false,
   es_insumo: true,
   activo: true,
   imagen_ruta: "",
-  existencias: "10.0000",
+  existencias: "10.0000", existencias_compra: "10.0000", existencias_venta: "10.0000",
 };
 
 const FICHA = {

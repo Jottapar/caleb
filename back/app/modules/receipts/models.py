@@ -38,6 +38,9 @@ class ReceiptItemLine(AuditMixin, table=True):
     item_id: int = Field(foreign_key="items.id")
     descripcion: str = Field(max_length=150)
     cantidad: Decimal = Field(sa_type=Numeric(14, 4))
+    # En que se vendio: la unidad de venta del producto, "presentacion" o una de su familia
+    # (historia 3y). El precio y el costo de la linea van por esta unidad.
+    unidad: str = Field(max_length=20)
     precio_unitario: Decimal = Field(sa_type=Numeric(14, 2))
     # Copia del costo de una unidad al vender, con 4 decimales (historia 4j). El margen se calcula.
     costo_unitario: Decimal = Field(sa_type=Numeric(14, 4), default=0)

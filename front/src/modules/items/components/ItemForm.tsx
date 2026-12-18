@@ -10,9 +10,10 @@ import {
   PRESENTATION,
   UNIT_FAMILIES,
   unitSymbol,
+  unitsOfFamily,
   unitWord,
 } from "../../../shared/lib/units";
-import { PACKAGE_SUGGESTIONS, pluralize } from "../packages";
+import { boughtByPackage, PACKAGE_SUGGESTIONS, pluralize } from "../packages";
 
 // El valor de «¿Cómo lo compras?» cuando se compra por empaque. Si no, el valor es la medida ("m").
 const BY_PACKAGE = "empaque";
@@ -29,11 +30,9 @@ function measureLabel(abreviatura: string) {
   return `${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} (${unitSymbol(abreviatura)})`;
 }
 
-// Cómo se compra un producto que ya existe: por empaque si tiene nombre de empaque o su contenido
-// no es 1 (los de antes quedan sin nombre, para completarlo); si no, por su medida.
+// Cómo se compra un producto que ya existe: por empaque, o por su medida
 function initialPurchaseMode(item: Item) {
-  const porEmpaque = item.presentacion !== "" || Number(item.contenido) !== 1;
-  return porEmpaque ? BY_PACKAGE : item.unidad;
+  return boughtByPackage(item) ? BY_PACKAGE : item.unidad;
 }
 
 type Props = (
@@ -83,6 +82,9 @@ export function ItemForm({
   );
   const [unidadEmpaque, setUnidadEmpaque] = useState(initialValues?.unidad ?? "und");
   const [costo, setCosto] = useState(initialValues?.costo ?? "");
+  // «¿Cómo lo vendes?» (historia 3y). Vacío = igual a como se compra, y así sigue a «¿Cómo lo
+  // compras?» mientras el usuario no elija otra cosa. Al editar, la que tiene el producto.
+  const [ventaElegida, setVentaElegida] = useState(initialValues?.unidad_venta ?? "");
   const [precioVenta, setPrecioVenta] = useState(initialValues?.precio_venta ?? "");
   const [cantidadInicial, setCantidadInicial] = useState("");
   const [impuestoId, setImpuestoId] = useState(initialValues?.impuesto_id.toString() ?? "");
@@ -104,6 +106,23 @@ export function ItemForm({
   const nombreEmpaque = presentacion.trim() || "empaque";
   const cadaUno = porEmpaque ? nombreEmpaque : unitWord(compra);
   const enPlural = porEmpaque ? pluralize(nombreEmpaque) : unitWord(compra, true);
+  // Cómo se puede vender: por su empaque, o en cualquier unidad de su familia salvo el miligramo
+  // (como al comprar). Arranca igual a como se compra; si la elegida ya no sirve (cambió la unidad
+  // del empaque), vuelve a esa.
+  const ventas = [
+    ...(porEmpaque ? [PRESENTATION] : []),
+    ...unitsOfFamily(unidadProducto)
+      .map(({ abreviatura }) => abreviatura)
+      .filter((abreviatura) => abreviatura !== "mg" || unidadProducto === "mg"),
+  ];
+  const unidadVenta = ventas.includes(ventaElegida)
+    ? ventaElegida
+    : porEmpaque
+      ? PRESENTATION
+      : compra;
+  // «Por botella», «Por metro»: lo mismo en la opción y en el precio
+  const nombreVenta = (venta: string) =>
+    venta === PRESENTATION ? nombreEmpaque : unitWord(venta);
   // Un producto viejo en una medida que ya no se ofrece (mg) se sigue viendo al editarlo
   const medidas = MEASURES.includes(compra) || porEmpaque ? MEASURES : [...MEASURES, compra];
 
@@ -116,6 +135,7 @@ export function ItemForm({
       presentacion: porEmpaque ? presentacion : "",
       contenido: porEmpaque ? contenido : "1",
       costo,
+      unidad_venta: unidadVenta,
       precio_venta: precioVenta,
       impuesto_id: Number(impuestoSeleccionado),
       se_vende: seVende,
@@ -263,10 +283,26 @@ export function ItemForm({
         />
       </Field.Root>
 
-      {/* El precio sigue en la unidad del producto: el recibo vende en ella (decisión del
-          2026-12-17). Vender por empaque está en Pendientes. */}
+      {/* No siempre se vende como se compra: la tela se compra por rollo y se vende por metro.
+          El precio va por lo que se elija aquí, y el recibo vende en eso (historia 3y). */}
       <Field.Root>
-        <Field.Label>Precio de venta por {unitWord(unidadProducto)}</Field.Label>
+        <Field.Label>¿Cómo lo vendes?</Field.Label>
+        <NativeSelect.Root>
+          <NativeSelect.Field
+            value={unidadVenta}
+            onChange={(event) => setVentaElegida(event.target.value)}
+          >
+            {ventas.map((venta) => (
+              <option key={venta} value={venta}>
+                Por {nombreVenta(venta)}
+              </option>
+            ))}
+          </NativeSelect.Field>
+        </NativeSelect.Root>
+      </Field.Root>
+
+      <Field.Root>
+        <Field.Label>Precio de venta por {nombreVenta(unidadVenta)}</Field.Label>
         <Input
           inputMode="decimal"
           value={precioVenta}

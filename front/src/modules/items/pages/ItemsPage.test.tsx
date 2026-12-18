@@ -47,12 +47,14 @@ it("muestra la lista de productos con sus existencias", async () => {
           presentacion: "",
           costo: "2000.00",
           costo_unidad: "2000.0000",
+          unidad_venta: "und",
+          costo_unidad_venta: "2000.0000",
           precio_venta: "3500.00",
           impuesto_id: 1,
           se_vende: true,
           es_insumo: false,
           activo: true,
-          existencias: "10.0000",
+          existencias: "10.0000", existencias_compra: "10.0000", existencias_venta: "10.0000",
         },
       ]),
     ),
@@ -65,7 +67,8 @@ it("muestra la lista de productos con sus existencias", async () => {
   // El costo va con su contenido, como se escribió (historia 3s).
   expect(screen.getByRole("cell", { name: /^2\.000\sCOP · 1 und$/ })).toBeInTheDocument();
   expect(screen.getByText(/^3\.500\sCOP$/)).toBeInTheDocument();
-  expect(screen.getByRole("cell", { name: "10 und" })).toBeInTheDocument();
+  // En compra y en venta: se compra y se vende por unidad (historia 3y)
+  expect(screen.getAllByRole("cell", { name: "10 und" })).toHaveLength(2);
 });
 
 it("registra un producto y aparece en la lista", async () => {
@@ -83,11 +86,13 @@ it("registra un producto y aparece en la lista", async () => {
         presentacion: "",
         costo: "0.00",
         costo_unidad: "0.0000",
+        unidad_venta: "und",
+        costo_unidad_venta: "0.0000",
         precio_venta: "0.00",
         se_vende: true,
         es_insumo: false,
         activo: true,
-        existencias: "0.0000",
+        existencias: "0.0000", existencias_compra: "0.0000", existencias_venta: "0.0000",
         ...data,
       };
       items = [creado];
@@ -223,12 +228,14 @@ const HARINA = {
   presentacion: "",
   costo: "2000.00",
   costo_unidad: "2000.0000",
+  unidad_venta: "und",
+  costo_unidad_venta: "2000.0000",
   precio_venta: "3500.00",
   impuesto_id: 1,
   se_vende: true,
   es_insumo: false,
   activo: true,
-  existencias: "10.0000",
+  existencias: "10.0000", existencias_compra: "10.0000", existencias_venta: "10.0000",
 };
 
 it("abre el drawer con los datos del producto al hacer click en Editar", async () => {
@@ -487,12 +494,14 @@ const AZUCAR = {
   presentacion: "",
   costo: "1000.00",
   costo_unidad: "1000.0000",
+  unidad_venta: "und",
+  costo_unidad_venta: "1000.0000",
   precio_venta: "2000.00",
   impuesto_id: 1,
   se_vende: true,
   es_insumo: false,
   activo: true,
-  existencias: "0",
+  existencias: "0", existencias_compra: "0", existencias_venta: "0",
 };
 
 it("agrega una línea al carrito al elegir un producto y una cantidad", async () => {
@@ -588,11 +597,13 @@ it("actualiza las existencias de todas las líneas al confirmar", async () => {
         if (!linea) {
           return item;
         }
+        // En und, las existencias de compra y de venta son las mismas (historia 3y)
+        const existencias = (Number(item.existencias) + Number(linea.cantidad)).toFixed(4);
         return {
           ...item,
-          existencias: (
-            Number(item.existencias) + Number(linea.cantidad)
-          ).toFixed(4),
+          existencias,
+          existencias_compra: existencias,
+          existencias_venta: existencias,
         };
       });
       return HttpResponse.json(items);
@@ -615,7 +626,8 @@ it("actualiza las existencias de todas las líneas al confirmar", async () => {
     within(dialog).getByRole("button", { name: "Actualizar existencias" }),
   );
 
-  expect(await screen.findByText("15 und")).toBeInTheDocument();
+  // En compra y en venta (historia 3y)
+  expect(await screen.findAllByText("15 und")).toHaveLength(2);
 });
 
 it("si falla la actualización, el carrito sigue con sus líneas y muestra el error", async () => {
@@ -1058,6 +1070,7 @@ const SHAMPOO = {
   nombre: "Shampoo",
   costo: "1000.00",
   costo_unidad: "1000.0000",
+  costo_unidad_venta: "1000.0000",
   se_vende: false,
   es_insumo: true,
 };
@@ -1068,6 +1081,7 @@ const GEL = {
   nombre: "Gel",
   costo: "500.00",
   costo_unidad: "500.0000",
+  costo_unidad_venta: "500.0000",
   se_vende: true,
   es_insumo: true,
 };
@@ -1078,6 +1092,7 @@ const PAN = {
   nombre: "Pan",
   costo: "300.00",
   costo_unidad: "300.0000",
+  costo_unidad_venta: "300.0000",
   se_vende: true,
   es_insumo: false,
 };
@@ -1126,7 +1141,8 @@ it("muestra las fichas técnicas en la tabla de productos con su código F, cost
   expect(within(fila).getByText("F-0001")).toBeInTheDocument();
   expect(within(fila).getByText(/^8\.100\sCOP$/)).toBeInTheDocument();
   expect(within(fila).getByText(/^25\.000\sCOP$/)).toBeInTheDocument();
-  expect(within(fila).getByText("—")).toBeInTheDocument();
+  // Sin existencias de compra ni de venta (historia 3y)
+  expect(within(fila).getAllByText("—")).toHaveLength(2);
 });
 
 it("el filtro Fichas técnicas muestra solo las fichas", async () => {
@@ -1764,7 +1780,7 @@ it("al editar un producto por medida, cómo se compra se ve bloqueado y no se en
 });
 
 it("la tabla muestra la unidad abreviada junto a las existencias", async () => {
-  mockItems([{ ...HARINA, unidad: "kg", existencias: "12.5000" }]);
+  mockItems([{ ...HARINA, unidad: "kg", existencias: "12.5000", existencias_compra: "12.5000", existencias_venta: "12.5000" }]);
 
   renderPage();
 
@@ -1792,7 +1808,7 @@ it("agregar existencias muestra la unidad con su nombre junto a la cantidad y ab
 });
 
 it("la tabla muestra los litros con L mayúscula", async () => {
-  mockItems([{ ...HARINA, nombre: "Leche entera", unidad: "l", existencias: "2.0000" }]);
+  mockItems([{ ...HARINA, nombre: "Leche entera", unidad: "l", existencias: "2.0000", existencias_compra: "2.0000", existencias_venta: "2.0000" }]);
 
   renderPage();
 
@@ -1809,6 +1825,8 @@ const HARINA_KG = {
   unidad: "kg",
   costo: "4000.00",
   costo_unidad: "4000.0000",
+  unidad_venta: "kg",
+  costo_unidad_venta: "4000.0000",
   se_vende: false,
   es_insumo: true,
 };
@@ -2092,7 +2110,7 @@ async function openLabelsDialog(user: ReturnType<typeof userEvent.setup>, nombre
 }
 
 it("las etiquetas muestran nombre, código y precio con unidad, tantas como copias pida", async () => {
-  mockItems([{ ...HARINA, unidad: "kg" }]);
+  mockItems([{ ...HARINA, unidad: "kg", unidad_venta: "kg" }]);
   const user = userEvent.setup();
 
   renderPage();
@@ -2168,6 +2186,8 @@ const SHAMPOO_250_ML = {
   presentacion: "",
   costo: "19000.00",
   costo_unidad: "76.0000",
+  unidad_venta: "ml",
+  costo_unidad_venta: "76.0000",
   se_vende: false,
   es_insumo: true,
 };
@@ -2197,7 +2217,7 @@ it("por empaque, las preguntas dicen el nombre del empaque y lo de hoy va en pre
   await user.selectOptions(within(dialog).getByLabelText("Unidad del empaque"), "ml");
   await user.type(within(dialog).getByLabelText("¿Cuánto trae cada botella?"), "120");
   await user.type(within(dialog).getByLabelText("¿Cuánto te cuesta cada botella?"), "6000");
-  await user.type(within(dialog).getByLabelText("Precio de venta por mililitro"), "80");
+  await user.type(within(dialog).getByLabelText("Precio de venta por botella"), "12000");
   await user.type(within(dialog).getByLabelText("¿Cuánto tienes hoy? (en botellas)"), "12");
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
 
@@ -2208,7 +2228,8 @@ it("por empaque, las preguntas dicen el nombre del empaque y lo de hoy va en pre
     unidad: "ml",
     contenido: "120",
     costo: "6000",
-    precio_venta: "80",
+    unidad_venta: "presentacion",
+    precio_venta: "12000",
     cantidad_inicial: "12",
     unidad_inicial: "presentacion",
   });
@@ -2805,4 +2826,204 @@ it("la etiqueta de una ficha técnica sigue con un solo campo Copias", async () 
     within(dialog).queryByLabelText("Copias con código del fabricante"),
   ).not.toBeInTheDocument();
   expect(codigosDeEtiquetas(dialog)).toEqual(["Código de barras F-0001"]);
+});
+
+// --- Cómo se vende (historia 3y) ---
+
+// Jabón por botella de 240 ml: cuesta $25.000 la botella y se vende a $50.000 la botella
+const JABON = {
+  ...HARINA,
+  id: 40,
+  codigo: "P0040",
+  nombre: "Jabón líquido",
+  unidad: "ml",
+  contenido: "240.0000",
+  presentacion: "botella",
+  costo: "25000.00",
+  costo_unidad: "104.1667",
+  unidad_venta: "presentacion",
+  costo_unidad_venta: "25000.0000",
+  precio_venta: "50000.00",
+};
+
+async function openCreateWithPackage(
+  user: ReturnType<typeof userEvent.setup>,
+  empaque: string,
+  unidad: string,
+) {
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  await user.selectOptions(within(dialog).getByLabelText("¿Cómo lo compras?"), "empaque");
+  await user.type(within(dialog).getByLabelText("Nombre del empaque"), empaque);
+  await user.selectOptions(within(dialog).getByLabelText("Unidad del empaque"), unidad);
+  return dialog;
+}
+
+function capturePost() {
+  const captured: { body: Record<string, unknown> } = { body: {} };
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    http.post(ITEMS_URL, async ({ request }) => {
+      captured.body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...JABON, ...captured.body }, { status: 201 });
+    }),
+  );
+  return captured;
+}
+
+it("«¿Cómo lo vendes?» arranca igual a como se compra", async () => {
+  mockItems([]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openCreateWithPackage(user, "botella", "ml");
+  const venta = within(dialog).getByLabelText("¿Cómo lo vendes?");
+  expect(venta).toHaveValue("presentacion");
+  expect(within(venta).getByRole("option", { selected: true })).toHaveTextContent("Por botella");
+
+  await user.selectOptions(within(dialog).getByLabelText("¿Cómo lo compras?"), "Metro (m)");
+  expect(within(dialog).getByLabelText("¿Cómo lo vendes?")).toHaveValue("m");
+});
+
+it("«¿Cómo lo vendes?» ofrece el empaque y las unidades de su familia", async () => {
+  mockItems([]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openCreateWithPackage(user, "botella", "ml");
+
+  const opciones = within(within(dialog).getByLabelText("¿Cómo lo vendes?"))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+  expect(opciones).toEqual(["Por botella", "Por mililitro", "Por litro"]);
+});
+
+it("vendido por botella, el precio dice «por botella» y se envía la unidad de venta en presentaciones", async () => {
+  const captured = capturePost();
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openCreateWithPackage(user, "botella", "ml");
+  await user.type(within(dialog).getByLabelText("Nombre"), "Jabón líquido");
+  await user.type(within(dialog).getByLabelText("¿Cuánto trae cada botella?"), "240");
+  await user.type(within(dialog).getByLabelText("¿Cuánto te cuesta cada botella?"), "25000");
+  await user.type(within(dialog).getByLabelText("Precio de venta por botella"), "50000");
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  await waitFor(() =>
+    expect(captured.body).toMatchObject({
+      unidad: "ml",
+      contenido: "240",
+      unidad_venta: "presentacion",
+      precio_venta: "50000",
+    }),
+  );
+});
+
+it("la tela comprada por rollo y vendida por metro envía la unidad de venta en metros", async () => {
+  const captured = capturePost();
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openCreateWithPackage(user, "rollo", "m");
+  await user.type(within(dialog).getByLabelText("Nombre"), "Tela antifluido");
+  await user.type(within(dialog).getByLabelText("¿Cuánto trae cada rollo?"), "50");
+  await user.selectOptions(within(dialog).getByLabelText("¿Cómo lo vendes?"), "Por metro");
+  await user.type(within(dialog).getByLabelText("Precio de venta por metro"), "15000");
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+
+  await waitFor(() =>
+    expect(captured.body).toMatchObject({
+      unidad: "m",
+      presentacion: "rollo",
+      unidad_venta: "m",
+      precio_venta: "15000",
+    }),
+  );
+});
+
+it("al editar un producto de antes, «¿Cómo lo vendes?» está en su unidad y se puede cambiar", async () => {
+  let enviado: Record<string, unknown> = {};
+  // Un producto de antes de la 3y: se vende por ml, a su precio por ml
+  const VIEJO = { ...JABON, unidad_venta: "ml", precio_venta: "210.00" };
+  mockItems([VIEJO]);
+  server.use(
+    http.patch(`${ITEMS_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...VIEJO, ...enviado });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: /editar/i }));
+  await screen.findByRole("heading", { name: /editar producto/i });
+  expect(screen.getByLabelText("¿Cómo lo vendes?")).toHaveValue("ml");
+  expect(screen.getByLabelText("Precio de venta por mililitro")).toHaveValue("210.00");
+
+  await user.selectOptions(screen.getByLabelText("¿Cómo lo vendes?"), "Por botella");
+  await user.clear(screen.getByLabelText("Precio de venta por botella"));
+  await user.type(screen.getByLabelText("Precio de venta por botella"), "50000");
+  await user.click(screen.getByRole("button", { name: /guardar/i }));
+
+  await waitFor(() => expect(enviado).toHaveProperty("nombre"));
+  expect(enviado).toMatchObject({ unidad_venta: "presentacion", precio_venta: "50000" });
+});
+
+it("la etiqueta muestra el precio por botella", async () => {
+  mockItems([{ ...JABON, se_vende: true }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openLabelsDialog(user, "Jabón líquido");
+
+  expect(within(dialog).getByText(/^50\.000\sCOP \/ botella$/)).toBeInTheDocument();
+});
+
+// --- Existencias en compra y en venta (historia 3y) ---
+
+it("la tabla de Productos muestra las existencias en lo que se compra y en lo que se vende", async () => {
+  // Tela: se compra por rollo de 50 m y se vende por metro; hay 2 rollos = 100 m
+  mockItems([
+    {
+      ...JABON,
+      id: 41,
+      codigo: "P0041",
+      nombre: "Tela antifluido",
+      unidad: "m",
+      contenido: "50.0000",
+      presentacion: "rollo",
+      unidad_venta: "m",
+      se_vende: true,
+      existencias: "100.0000",
+      existencias_compra: "2.00",
+      existencias_venta: "100.00",
+    },
+  ]);
+
+  renderPage();
+
+  expect(await screen.findByRole("columnheader", { name: "Existencias (compra)" })).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "Existencias (venta)" })).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "2 rollos" })).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "100 m" })).toBeInTheDocument();
+});
+
+it("las existencias que no dan exacto se ven con dos decimales", async () => {
+  // 2.650 ml en botellas de 240 ml
+  mockItems([
+    {
+      ...JABON,
+      se_vende: true,
+      existencias: "2650.0000",
+      existencias_compra: "11.04",
+      existencias_venta: "11.04",
+    },
+  ]);
+
+  renderPage();
+
+  expect(await screen.findAllByRole("cell", { name: "11,04 botellas" })).toHaveLength(2);
 });

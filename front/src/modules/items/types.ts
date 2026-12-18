@@ -17,6 +17,11 @@ export type Item = {
   costo: string;
   // El costo de una unidad (1 ml = $76): lo calcula el backend, el front nunca divide
   costo_unidad: string;
+  // Cómo se vende (historia 3y): "presentacion" (su empaque) o una unidad de su familia ("m")
+  unidad_venta: string;
+  // El costo de una unidad de venta (una botella = "25000.0000"): lo calcula el backend
+  costo_unidad_venta: string;
+  // El precio de una unidad de venta, como se escribió ($50.000 la botella)
   precio_venta: string;
   impuesto_id: number;
   se_vende: boolean;
@@ -25,6 +30,10 @@ export type Item = {
   // La ruta de la imagen ('' si no tiene). Cambia con cada imagen nueva: es la version de la miniatura.
   imagen_ruta: string;
   existencias: string;
+  // Las existencias en lo que se compra ("2.00" rollos) y en lo que se vende ("100.00" m), con
+  // dos decimales: las calcula el backend (historia 3y)
+  existencias_compra: string;
+  existencias_venta: string;
 };
 
 export type ItemCreate = {
@@ -34,6 +43,7 @@ export type ItemCreate = {
   presentacion?: string;
   contenido: string;
   costo?: string;
+  unidad_venta?: string;
   precio_venta?: string;
   cantidad_inicial?: string;
   // En qué viene la cantidad inicial: "presentacion" (12 botellas) o una unidad de la familia ("m").
@@ -50,6 +60,7 @@ export type ItemUpdate = {
   presentacion?: string;
   contenido?: string;
   costo?: string;
+  unidad_venta?: string;
   precio_venta?: string;
   impuesto_id?: number;
   se_vende?: boolean;

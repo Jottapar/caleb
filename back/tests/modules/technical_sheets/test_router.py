@@ -49,6 +49,7 @@ def _insumo(
         es_insumo=es_insumo,
         contenido=Decimal(1),
         unidad_inicial=unidad,
+        unidad_venta=unidad,
         sin_codigo_fabricante=True,
     )
 
@@ -239,6 +240,7 @@ def test_create_sheet_rejects_supply_from_another_company(logged_in_client, sess
         es_insumo=True,
         contenido=Decimal(1),
         unidad_inicial="und",
+        unidad_venta="und",
         sin_codigo_fabricante=True,
     )
 
@@ -1197,6 +1199,7 @@ def test_sheet_cost_uses_the_cost_of_one_unit_of_the_supply(logged_in_client, se
         unidad="ml",
         contenido=Decimal("250"),
         unidad_inicial="ml",
+        unidad_venta="ml",
         costo=Decimal("19000"),
         se_vende=False,
         es_insumo=True,

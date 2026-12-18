@@ -36,6 +36,8 @@ def _new_item(session, **overrides) -> dict:
         "sin_codigo_fabricante": True,
     }
     payload.update(overrides)
+    # Se vende en su unidad, como los productos de antes de la 3y, salvo que el test diga otra
+    payload.setdefault("unidad_venta", payload["unidad"])
     return payload
 
 
@@ -322,3 +324,31 @@ def test_create_purchase_invoice_rejects_new_item_with_package_name_longer_than_
         "El nombre del empaque no puede pasar de 30 caracteres",
         items_antes=0,
     )
+
+
+def test_new_item_from_purchase_saves_its_sale_unit(logged_in_client, session):
+    # Historia 3y: el producto nuevo de la compra tambien dice como se vende
+    proveedor_id = _create_proveedor(logged_in_client)
+    jabon = _new_item(
+        session,
+        nombre="Jabon liquido",
+        presentacion="botella",
+        contenido="240",
+        costo="25000",
+        unidad_venta="presentacion",
+        precio_venta="50000",
+    )
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            [_new_line(cantidad="12", unidad="presentacion", costo_unitario="25000")],
+            items_nuevos=[jabon],
+        ),
+    )
+
+    assert response.status_code == 201
+    [creado] = _items(logged_in_client)
+    assert creado["unidad_venta"] == "presentacion"
+    assert Decimal(creado["precio_venta"]) == Decimal("50000")

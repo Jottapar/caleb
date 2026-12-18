@@ -20,6 +20,7 @@ import type { TechnicalSheet } from "../../technicalSheets";
 import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
 import { formatMargin, margin, round2 } from "../margin";
 import type { ReceiptCartLine } from "../types";
+import { saleUnitLabel } from "../../items";
 
 type Props = {
   thirdParties: ThirdParty[];
@@ -70,6 +71,9 @@ export function CreateReceiptDialog({
       kind: "item" as const,
       id: item.id,
       nombre: item.nombre,
+      unidad: item.unidad_venta,
+      // Lo que se dice al lado de Cantidad: «botellas», «m»
+      unidadLabel: saleUnitLabel(item, true),
       precio: item.precio_venta,
       label: item.nombre,
     })),
@@ -78,6 +82,9 @@ export function CreateReceiptDialog({
       kind: "sheet" as const,
       id: sheet.id,
       nombre: sheet.nombre,
+      unidad: "",
+      // Una ficha se vende por unidades: no hace falta decirlo
+      unidadLabel: "",
       precio: sheet.precio_venta,
       label: `${sheet.nombre} (ficha ${sheet.codigo})`,
     })),
@@ -141,12 +148,14 @@ export function CreateReceiptDialog({
           kind: "item" as const,
           id: item.id,
           nombre: item.nombre,
+          unidad: item.unidad_venta,
           precio: item.precio_venta,
         }
       : sheet && {
           kind: "sheet" as const,
           id: sheet.id,
           nombre: sheet.nombre,
+          unidad: "",
           precio: sheet.precio_venta,
         };
     if (encontrado) {
@@ -177,6 +186,7 @@ export function CreateReceiptDialog({
       id: selected.id,
       nombre: selected.nombre,
       cantidad,
+      unidad: selected.unidad,
       precio: selected.precio,
     });
     setCantidad("");
@@ -191,8 +201,9 @@ export function CreateReceiptDialog({
       linea.kind === "sheet"
         ? sheets.find((s) => s.id === linea.id)
         : undefined;
-    // El costo de una unidad con 4 decimales, el mismo que copia el backend al crear el recibo
-    const costoUnitario = item?.costo_unidad ?? sheet?.costo_unidad ?? "0";
+    // El costo de una unidad de venta (una botella) con 4 decimales, el mismo que copia el backend
+    // al crear el recibo (historia 3y). En una ficha, su costo.
+    const costoUnitario = item?.costo_unidad_venta ?? sheet?.costo_unidad ?? "0";
     const impuestoId = item?.impuesto_id ?? sheet?.impuesto_id;
     const porcentaje = Number(
       taxes.find((tax) => tax.id === impuestoId)?.porcentaje ?? 0,
@@ -202,6 +213,8 @@ export function CreateReceiptDialog({
     const totalLinea = round2(cantidad * precio);
     return {
       linea,
+      // «1 botella», «2 m»: la cantidad en su unidad de venta. Una ficha no tiene unidad.
+      unidad: item ? saleUnitLabel(item, Number(linea.cantidad) !== 1) : "",
       costoUnitario,
       costoTotal: round2(cantidad * Number(costoUnitario)),
       margen: margin(precio, Number(costoUnitario)),
@@ -369,10 +382,13 @@ export function CreateReceiptDialog({
                   </Field.Root>
                   <Field.Root required flex="1">
                     <Field.Label>Cantidad</Field.Label>
-                    <Input
-                      value={cantidad}
-                      onChange={(event) => setCantidad(event.target.value)}
-                    />
+                    {/* En qué se vende lo elegido, para saber qué número escribir: 2 m, 1 botella */}
+                    <InputGroup endElement={selected?.unidadLabel || undefined}>
+                      <Input
+                        value={cantidad}
+                        onChange={(event) => setCantidad(event.target.value)}
+                      />
+                    </InputGroup>
                   </Field.Root>
                   <Button type="button" onClick={handleAddLine}>
                     Agregar
@@ -432,7 +448,7 @@ export function CreateReceiptDialog({
                           <Table.Row key={`${linea.kind}-${linea.id}`}>
                             <Table.Cell>{linea.nombre}</Table.Cell>
                             <Table.Cell>
-                              {formatQuantity(linea.cantidad)}
+                              {`${formatQuantity(linea.cantidad)} ${calculo.unidad}`.trim()}
                             </Table.Cell>
                             <Table.Cell>
                               {/* Solo Colombia, solo COP: se dice al lado para que no quede duda */}
