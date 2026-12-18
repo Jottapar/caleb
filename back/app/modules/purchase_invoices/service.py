@@ -6,9 +6,9 @@ from sqlmodel import Session, select
 from app.core.dates import today_in_colombia
 from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
-from app.core.units import fits_item_unit, to_item_unit
+from app.core.units import PRESENTATION, to_item_unit
 from app.modules.items import service as items_service
-from app.modules.items.models import InventoryMovement, Item
+from app.modules.items.models import InventoryMovement, Item, bought_by_package
 from app.modules.items.schemas import ItemBase
 from app.modules.purchase_invoices.models import (
     AccountPayablePayment,
@@ -163,11 +163,16 @@ def create_purchase_invoice(
             producto = data.items_nuevos[linea.item_nuevo]
         else:
             raise BusinessError("Una linea apunta a un producto nuevo que no viene en la compra")
-        # La linea puede ir en presentaciones (decision del 2026-12-12) o en la familia del producto
-        if not fits_item_unit(linea.unidad, producto.unidad):
+        # La linea va fija en como se compra el producto, sin elegir unidad (historia 8c)
+        presentacion = producto.presentacion.strip()
+        if bought_by_package(presentacion, producto.contenido):
+            unidad_compra, como_se_compra = PRESENTATION, presentacion or PRESENTATION
+        else:
+            unidad_compra, como_se_compra = producto.unidad, producto.unidad
+        if linea.unidad != unidad_compra:
             raise BusinessError(
-                f"La unidad «{linea.unidad}» no sirve para {producto.nombre}, "
-                f"que esta en {producto.unidad}"
+                f"{producto.nombre} se compra por {como_se_compra}; "
+                f"la linea no puede ir en «{linea.unidad}»"
             )
         products_by_line.append((linea, producto))
 
@@ -231,6 +236,11 @@ def create_purchase_invoice(
                 origen_id=invoice.id,
             )
         )
+        # El producto toma el ultimo costo de compra (historia 8c). La linea va en como se compra,
+        # asi que su costo ya es el del empaque (o la medida): se copia tal cual. Las lineas se
+        # recorren en orden, asi que si el producto viene en varias, gana la ultima.
+        item.costo = linea.costo_unitario
+        session.add(item)
         subtotal += total_linea
 
     invoice.subtotal = subtotal

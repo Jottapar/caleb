@@ -13,8 +13,8 @@ import {
 import { useRef, useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
-import { PRESENTATION, unitsOfFamily } from "../../../shared/lib/units";
-import type { Item } from "../../items";
+import { PRESENTATION } from "../../../shared/lib/units";
+import { boughtByPackage, purchaseUnitLabel, type Item } from "../../items";
 import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
 import { quantityLabel } from "../purchaseInvoiceLabels";
 import type {
@@ -37,14 +37,10 @@ type LineProduct = Pick<
   "id" | "nombre" | "unidad" | "codigo_fabricante" | "contenido" | "presentacion"
 >;
 
-// Cómo se llama la opción de presentaciones de la línea (decisión del 2026-12-17): con el nombre
-// del empaque si el producto lo tiene («Botella»), y si no, «Presentación». Un producto por medida
-// (contenido 1 y sin empaque) no la ofrece: sería su misma unidad repetida. Devuelve null entonces.
-function presentationOption(product: LineProduct) {
-  if (product.presentacion) {
-    return `${product.presentacion.charAt(0).toUpperCase()}${product.presentacion.slice(1)}`;
-  }
-  return Number(product.contenido) === 1 ? null : "Presentación";
+// La línea va fija en cómo se compra el producto (historia 8c): en presentaciones si se compra
+// por empaque («12 botellas»), o en su unidad si se compra por medida («25 kg»). No se elige.
+function purchaseUnit(product: LineProduct) {
+  return boughtByPackage(product) ? PRESENTATION : product.unidad;
 }
 
 // Solo para mostrar mientras se arma la compra: el total que vale lo calcula el backend.
@@ -93,7 +89,6 @@ export function CreatePurchaseInvoiceDialog({
   // Lo que se está escribiendo para agregar una línea al carrito
   const [itemId, setItemId] = useState("");
   const [cantidad, setCantidad] = useState("");
-  const [unidad, setUnidad] = useState("");
   const [costoUnitario, setCostoUnitario] = useState("");
   // Lo que escribe el lector (historia 8f) y el aviso del último código que no encontró nada
   const [codigo, setCodigo] = useState("");
@@ -119,16 +114,12 @@ export function CreatePurchaseInvoiceDialog({
   const item = productos.find(
     (candidate) => candidate.id.toString() === itemId,
   );
-  // La unidad arranca en la del producto; solo se ofrecen las de su familia y la presentación
-  const unidadElegida = unidad || item?.unidad || "";
-  const opcionPresentacion = item ? presentationOption(item) : null;
 
   const subtotal = lineas.reduce((suma, linea) => suma + lineTotal(linea), 0);
   const total = subtotal + Number(impuestosTotal || 0);
 
   function handleItemChange(nuevoId: string) {
     setItemId(nuevoId);
-    setUnidad("");
     // Ya se eligió un producto: el aviso de un código que no existía no aplica
     setCodigoNoEncontrado("");
   }
@@ -152,7 +143,6 @@ export function CreatePurchaseInvoiceDialog({
     // producto, que no se llenan solos) y se cierra la pregunta de un repetido anterior.
     setCodigo("");
     setItemId("");
-    setUnidad("");
     setCantidad("");
     setCostoUnitario("");
     setRepetido(null);
@@ -185,7 +175,6 @@ export function CreatePurchaseInvoiceDialog({
     ]);
     setCodigoNoEncontrado("");
     setItemId("");
-    setUnidad("");
     setCantidad("");
     setCostoUnitario("");
     setCreatingItem(null);
@@ -230,14 +219,13 @@ export function CreatePurchaseInvoiceDialog({
         itemId: item.id,
         nombre: item.nombre,
         cantidad,
-        unidad: unidadElegida,
+        unidad: purchaseUnit(item),
         costoUnitario,
       },
     ]);
     // La línea queda vacía para la siguiente, sin avisos de un escaneo anterior
     setCodigoNoEncontrado("");
     setItemId("");
-    setUnidad("");
     setCantidad("");
     setCostoUnitario("");
   }
@@ -376,7 +364,12 @@ export function CreatePurchaseInvoiceDialog({
                     </NativeSelect.Root>
                   </Field.Root>
                   <Field.Root>
-                    <Field.Label>Cantidad</Field.Label>
+                    {/* «Cantidad (botellas)», «Cantidad (kg)»; sin producto, «Cantidad» */}
+                    <Field.Label>
+                      {item
+                        ? `Cantidad (${purchaseUnitLabel(item, true)})`
+                        : "Cantidad"}
+                    </Field.Label>
                     <Input
                       ref={cantidadRef}
                       inputMode="decimal"
@@ -393,31 +386,12 @@ export function CreatePurchaseInvoiceDialog({
                     />
                   </Field.Root>
                   <Field.Root>
-                    <Field.Label>Unidad</Field.Label>
-                    <NativeSelect.Root>
-                      <NativeSelect.Field
-                        value={unidadElegida}
-                        onChange={(event) => setUnidad(event.target.value)}
-                      >
-                        {item &&
-                          unitsOfFamily(item.unidad).map((unit) => (
-                            <option
-                              key={unit.abreviatura}
-                              value={unit.abreviatura}
-                            >
-                              {unit.simbolo}
-                            </option>
-                          ))}
-                        {opcionPresentacion && (
-                          <option value={PRESENTATION}>
-                            {opcionPresentacion}
-                          </option>
-                        )}
-                      </NativeSelect.Field>
-                    </NativeSelect.Root>
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label>Costo unitario</Field.Label>
+                    {/* «Costo por botella», «Costo por kg»; sin producto, «Costo unitario» */}
+                    <Field.Label>
+                      {item
+                        ? `Costo por ${purchaseUnitLabel(item)}`
+                        : "Costo unitario"}
+                    </Field.Label>
                     <Input
                       ref={costoRef}
                       inputMode="decimal"

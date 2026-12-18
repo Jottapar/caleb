@@ -11,6 +11,13 @@ from app.core.units import to_item_unit
 FOUR_DECIMALS = Decimal("0.0001")
 
 
+def bought_by_package(presentacion: str, contenido: Decimal) -> bool:
+    """Por empaque si tiene nombre de empaque o su contenido no es 1; si no, por su medida.
+    La misma regla del formulario (decision del 2026-12-17). Recibe los datos y no el Item para
+    servir tambien al producto nuevo de una compra, que todavia no esta guardado (historia 8c)."""
+    return presentacion != "" or contenido != 1
+
+
 class Item(AuditMixin, table=True):
     """Un producto del inventario de una empresa. `se_vende`/`es_insumo` los valida el servicio."""
 
@@ -66,9 +73,7 @@ class Item(AuditMixin, table=True):
 
     @property
     def se_compra_por_empaque(self) -> bool:
-        """Por empaque si tiene nombre de empaque o su contenido no es 1; si no, por su medida.
-        La misma regla del formulario (decision del 2026-12-17)."""
-        return self.presentacion != "" or self.contenido != 1
+        return bought_by_package(self.presentacion, self.contenido)
 
     @property
     def costo_unidad_venta(self) -> Decimal:

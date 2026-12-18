@@ -101,7 +101,7 @@ def test_create_purchase_invoice_with_two_lines_of_same_new_item_creates_it_once
             proveedor_id,
             [
                 _new_line(cantidad="2", unidad="presentacion", costo_unitario="19500"),  # 500 ml
-                _new_line(cantidad="1", unidad="l", costo_unitario="76000"),  # 1.000 ml
+                _new_line(cantidad="4", unidad="presentacion", costo_unitario="19000"),  # 1.000 ml
             ],
             items_nuevos=[_new_item(session)],
         ),
@@ -352,3 +352,44 @@ def test_new_item_from_purchase_saves_its_sale_unit(logged_in_client, session):
     [creado] = _items(logged_in_client)
     assert creado["unidad_venta"] == "presentacion"
     assert Decimal(creado["precio_venta"]) == Decimal("50000")
+
+
+def test_rejects_new_item_line_not_in_how_it_is_bought(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+
+    response = _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            # El shampoo nuevo se compra por botella de 250 ml: la linea no puede ir en ml
+            [_new_line(cantidad="3000", unidad="ml", costo_unitario="76")],
+            items_nuevos=[_new_item(session, presentacion="botella")],
+        ),
+    )
+
+    _assert_nothing_saved(
+        logged_in_client,
+        session,
+        response,
+        "Shampoo se compra por botella; la linea no puede ir en «ml»",
+        items_antes=0,
+    )
+
+
+def test_new_item_takes_cost_of_its_last_line(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+
+    _post(
+        logged_in_client,
+        _purchase(
+            proveedor_id,
+            [
+                _new_line(cantidad="12", unidad="presentacion", costo_unitario="19000"),
+                _new_line(cantidad="6", unidad="presentacion", costo_unitario="20000"),
+            ],
+            # El formulario dijo $19.000; la ultima linea de la compra dice $20.000
+            items_nuevos=[_new_item(session, costo="19000")],
+        ),
+    )
+
+    assert Decimal(_items(logged_in_client)[0]["costo"]) == Decimal("20000")

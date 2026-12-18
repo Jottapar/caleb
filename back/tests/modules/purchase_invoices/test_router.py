@@ -128,10 +128,11 @@ def _stock(logged_in_client, nombre) -> Decimal:
     return Decimal(existencias[nombre])
 
 
-def test_create_purchase_invoice_increases_stock_converting_family_units(logged_in_client, session):
+def test_create_purchase_invoice_increases_stock_by_measure(logged_in_client, session):
     proveedor_id = _create_proveedor(logged_in_client)
+    # Se compra por kilo: la linea va en kg
     harina = _create_item(
-        logged_in_client, session, nombre="Harina", unidad="g", contenido="1000", costo="3000"
+        logged_in_client, session, nombre="Harina", unidad="kg", contenido="1", costo="3000"
     )
 
     logged_in_client.post(
@@ -140,7 +141,7 @@ def test_create_purchase_invoice_increases_stock_converting_family_units(logged_
         headers=_csrf_headers(logged_in_client),
     )
 
-    assert _stock(logged_in_client, "Harina") == Decimal("50000")
+    assert _stock(logged_in_client, "Harina") == Decimal("50")
 
 
 def test_create_purchase_invoice_increases_stock_by_presentations(logged_in_client, session):
@@ -183,8 +184,8 @@ def test_create_purchase_invoice_records_inventory_cost_per_product_unit(logged_
         json=_purchase(
             proveedor_id,
             [
-                # 1 lb = 500 g: $7.777 / 500 = $15,554 el gramo
-                _line(azucar, cantidad="2", unidad="lb", costo_unitario="7777"),
+                # 1 bolsa = 1.000 g: $15.554 / 1.000 = $15,554 el gramo
+                _line(azucar, cantidad="2", unidad="presentacion", costo_unitario="15554"),
                 # 1 presentacion = 250 ml: $19.050 / 250 = $76,2 el ml
                 _line(shampoo, cantidad="12", unidad="presentacion", costo_unitario="19050"),
             ],
@@ -194,6 +195,63 @@ def test_create_purchase_invoice_records_inventory_cost_per_product_unit(logged_
 
     assert _movement_cost(session, azucar) == Decimal("15.5540")
     assert _movement_cost(session, shampoo) == Decimal("76.2000")
+
+
+def _cost(logged_in_client, nombre) -> Decimal:
+    costos = {
+        producto["nombre"]: producto["costo"] for producto in logged_in_client.get(ITEMS_URL).json()
+    }
+    return Decimal(costos[nombre])
+
+
+def test_purchase_sets_product_cost_to_line_cost(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    shampoo = _create_item(
+        logged_in_client,
+        session,
+        nombre="Shampoo",
+        unidad="ml",
+        contenido="250",
+        presentacion="botella",
+        costo="19000",
+    )
+
+    logged_in_client.post(
+        URL,
+        json=_purchase(
+            proveedor_id, [_line(shampoo, cantidad="12", unidad="presentacion", costo_unitario="21000")]
+        ),
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert _cost(logged_in_client, "Shampoo") == Decimal("21000")
+
+
+def test_purchase_with_two_lines_of_same_product_keeps_last_line_cost(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    shampoo = _create_item(
+        logged_in_client,
+        session,
+        nombre="Shampoo",
+        unidad="ml",
+        contenido="250",
+        presentacion="botella",
+        costo="19000",
+    )
+
+    logged_in_client.post(
+        URL,
+        json=_purchase(
+            proveedor_id,
+            [
+                _line(shampoo, cantidad="12", unidad="presentacion", costo_unitario="22000"),
+                _line(shampoo, cantidad="6", unidad="presentacion", costo_unitario="21000"),
+            ],
+        ),
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert _cost(logged_in_client, "Shampoo") == Decimal("21000")
 
 
 def test_create_purchase_invoice_generates_fcc_consecutive_when_number_is_empty(
@@ -338,19 +396,43 @@ def test_rejects_empty_lines(logged_in_client, session):
     _assert_rejected(session, response, 422, "La compra debe tener al menos una linea")
 
 
-def test_rejects_unit_of_another_family(logged_in_client, session):
+@pytest.mark.parametrize(
+    ("producto", "unidad", "message"),
+    [
+        # Por empaque: la linea va en botellas, no en ml
+        (
+            {"nombre": "Shampoo", "unidad": "ml", "contenido": "250", "presentacion": "botella"},
+            "ml",
+            "Shampoo se compra por botella; la linea no puede ir en «ml»",
+        ),
+        # Por medida: la harina por kilo va en kg, aunque la factura diga gramos
+        (
+            {"nombre": "Harina", "unidad": "kg", "contenido": "1"},
+            "g",
+            "Harina se compra por kg; la linea no puede ir en «g»",
+        ),
+        # Un producto de antes, por empaque pero sin nombre de empaque
+        (
+            {"nombre": "Aceite", "unidad": "ml", "contenido": "1000"},
+            "l",
+            "Aceite se compra por presentacion; la linea no puede ir en «l»",
+        ),
+    ],
+)
+def test_rejects_line_not_in_how_the_product_is_bought(
+    logged_in_client, session, producto, unidad, message
+):
     proveedor_id = _create_proveedor(logged_in_client)
-    harina = _create_item(logged_in_client, session, nombre="Harina", unidad="g", contenido="1000")
+    item = _create_item(logged_in_client, session, **producto)
 
     response = logged_in_client.post(
         URL,
-        json=_purchase(proveedor_id, [_line(harina, unidad="l")]),
+        json=_purchase(proveedor_id, [_line(item, cantidad="2", unidad=unidad)]),
         headers=_csrf_headers(logged_in_client),
     )
 
-    _assert_rejected(
-        session, response, 422, "La unidad «l» no sirve para Harina, que esta en g"
-    )
+    _assert_rejected(session, response, 422, message)
+    assert _stock(logged_in_client, producto["nombre"]) == Decimal("0")
 
 
 @pytest.mark.parametrize("cantidad", ["0", "-1"])
@@ -827,7 +909,10 @@ def test_cancel_purchase_invoice_reverts_stock(logged_in_client, session):
     compra = _register(
         logged_in_client,
         proveedor_id,
-        [_line(harina, cantidad="50", unidad="kg"), _line(shampoo, cantidad="12", unidad="presentacion")],
+        [
+            _line(harina, cantidad="50", unidad="presentacion"),  # 50 x 1.000 g
+            _line(shampoo, cantidad="12", unidad="presentacion"),
+        ],
     )
     assert _stock(logged_in_client, "Harina") == Decimal("50000")
 

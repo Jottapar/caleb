@@ -27,13 +27,14 @@ const HARINA = {
   codigo: "P0001",
   codigo_fabricante: "",
   nombre: "Harina",
-  unidad: "g",
-  contenido: "1000.0000",
+  // Se compra por kilo (por medida): la línea de la compra va en kg (historia 8c)
+  unidad: "kg",
+  contenido: "1.0000",
   presentacion: "",
   costo: "3000.00",
-  costo_unidad: "3.0000",
-  unidad_venta: "g",
-  costo_unidad_venta: "3.0000",
+  costo_unidad: "3000.0000",
+  unidad_venta: "kg",
+  costo_unidad_venta: "3000.0000",
   precio_venta: "0.00",
   impuesto_id: 1,
   se_vende: false,
@@ -110,9 +111,8 @@ it("registra una compra eligiendo proveedor, agregando una línea y escribiendo 
     within(dialog).getByLabelText("Producto o insumo"),
     "Harina",
   );
-  await user.type(within(dialog).getByLabelText("Cantidad"), "50");
-  await user.selectOptions(within(dialog).getByLabelText("Unidad"), "kg");
-  await user.type(within(dialog).getByLabelText("Costo unitario"), "3000");
+  await user.type(within(dialog).getByLabelText(/^Cantidad/), "50");
+  await user.type(within(dialog).getByLabelText(/^Costo/), "3000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.type(within(dialog).getByLabelText("Impuesto"), "28500");
   await user.click(
@@ -148,9 +148,8 @@ it("muestra el total de cada línea y el subtotal, el impuesto y el total de la 
     within(dialog).getByLabelText("Producto o insumo"),
     "Harina",
   );
-  await user.type(within(dialog).getByLabelText("Cantidad"), "50");
-  await user.selectOptions(within(dialog).getByLabelText("Unidad"), "kg");
-  await user.type(within(dialog).getByLabelText("Costo unitario"), "3000");
+  await user.type(within(dialog).getByLabelText(/^Cantidad/), "50");
+  await user.type(within(dialog).getByLabelText(/^Costo/), "3000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.type(within(dialog).getByLabelText("Impuesto"), "28500");
 
@@ -224,52 +223,89 @@ it("el desplegable de proveedores ofrece solo los activos, y el de ítems solo p
   ]);
 });
 
-it("la unidad ofrece las de la familia del producto y Presentación", async () => {
+// Un jabón que se compra por botella de 120 ml (historia 8c)
+const JABON = {
+  ...HARINA,
+  id: 7,
+  nombre: "Jabón",
+  unidad: "ml",
+  contenido: "120.0000",
+  presentacion: "botella",
+};
+
+it("un producto por botella pide «Cantidad (botellas)» y «Costo por botella», no deja elegir unidad y la línea va en presentaciones", async () => {
+  let body: Record<string, unknown> = {};
   mockBase();
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([JABON])),
+    http.post(PURCHASE_INVOICES_URL, async ({ request }) => {
+      body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(COMPRA, { status: 201 });
+    }),
+  );
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
   await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Harina",
+    within(dialog).getByLabelText("Proveedor"),
+    "Distribuidora Uno",
   );
-  const unidades = within(within(dialog).getByLabelText("Unidad")).getAllByRole(
-    "option",
+  await user.selectOptions(within(dialog).getByLabelText("Condición"), "contado");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Producto o insumo"),
+    "Jabón",
   );
 
-  // Harina está en gramos: la familia del peso, más la presentación (sus 1.000 g)
-  expect(unidades.map((option) => option.textContent)).toEqual([
-    "mg",
-    "g",
-    "kg",
-    "lb",
-    "Presentación",
-  ]);
-  expect(within(dialog).getByLabelText("Unidad")).toHaveValue("g");
+  expect(within(dialog).queryByLabelText("Unidad")).not.toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText("Cantidad (botellas)"), "12");
+  await user.type(within(dialog).getByLabelText("Costo por botella"), "6000");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+  await user.click(
+    within(dialog).getByRole("button", { name: "Registrar compra" }),
+  );
+
+  await waitFor(() =>
+    expect(body.lineas).toEqual([
+      { item_id: 7, cantidad: "12", unidad: "presentacion", costo_unitario: "6000" },
+    ]),
+  );
 });
 
-it("la opción de presentaciones lleva el nombre del empaque, y no sale en un producto por medida", async () => {
+it("un producto por kilo pide «Cantidad (kg)» y «Costo por kg» y la línea va en kg", async () => {
+  let body: Record<string, unknown> = {};
   mockBase();
   server.use(
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([
-        { ...HARINA, id: 7, nombre: "Jabón", unidad: "ml", contenido: "120.0000", presentacion: "botella" },
-        { ...HARINA, id: 8, nombre: "Tela", unidad: "m", contenido: "1.0000", presentacion: "" },
-      ]),
-    ),
+    http.post(PURCHASE_INVOICES_URL, async ({ request }) => {
+      body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(COMPRA, { status: 201 });
+    }),
   );
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
-  const opciones = () =>
-    within(within(dialog).getByLabelText("Unidad"))
-      .getAllByRole("option")
-      .map((option) => option.textContent);
-  await user.selectOptions(within(dialog).getByLabelText("Producto o insumo"), "Jabón");
-  expect(opciones()).toEqual(["ml", "L", "Botella"]);
-  await user.selectOptions(within(dialog).getByLabelText("Producto o insumo"), "Tela");
-  // Por medida, «Presentación» sería otra vez el metro
-  expect(opciones()).toEqual(["cm", "m"]);
+  await user.selectOptions(
+    within(dialog).getByLabelText("Proveedor"),
+    "Distribuidora Uno",
+  );
+  await user.selectOptions(within(dialog).getByLabelText("Condición"), "contado");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Producto o insumo"),
+    "Harina",
+  );
+
+  expect(within(dialog).queryByLabelText("Unidad")).not.toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText("Cantidad (kg)"), "25");
+  await user.type(within(dialog).getByLabelText("Costo por kg"), "3000");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+  await user.click(
+    within(dialog).getByRole("button", { name: "Registrar compra" }),
+  );
+
+  await waitFor(() =>
+    expect(body.lineas).toEqual([
+      { item_id: 1, cantidad: "25", unidad: "kg", costo_unitario: "3000" },
+    ]),
+  );
 });
 
 it("crea un proveedor desde la compra con el mismo formulario y queda elegido", async () => {
@@ -358,8 +394,8 @@ async function fillMinimalPurchase(
     within(dialog).getByLabelText("Producto o insumo"),
     "Harina",
   );
-  await user.type(within(dialog).getByLabelText("Cantidad"), "1");
-  await user.type(within(dialog).getByLabelText("Costo unitario"), "3000");
+  await user.type(within(dialog).getByLabelText(/^Cantidad/), "1");
+  await user.type(within(dialog).getByLabelText(/^Costo/), "3000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
 }
 
@@ -1154,7 +1190,7 @@ async function scanAndAdd(
   await user.keyboard(`${costo}{Enter}`);
 }
 
-it("al escanear un código del fabricante, el producto queda elegido con su unidad y el cursor en Cantidad, sin agregar nada ni enviar la compra", async () => {
+it("al escanear un código del fabricante, el producto queda elegido en cómo se compra y el cursor en Cantidad, sin agregar nada ni enviar la compra", async () => {
   let posted = false;
   const user = userEvent.setup();
   const dialog = await openDialogWithBarcodes(user);
@@ -1168,8 +1204,7 @@ it("al escanear un código del fabricante, el producto queda elegido con su unid
   await scan(dialog, user, "7702004003508");
 
   expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("2");
-  expect(within(dialog).getByLabelText("Unidad")).toHaveValue("ml");
-  expect(within(dialog).getByLabelText("Cantidad")).toHaveFocus();
+  expect(within(dialog).getByLabelText("Cantidad (presentaciones)")).toHaveFocus();
   expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
   expect(posted).toBe(false);
 });
@@ -1181,7 +1216,7 @@ it("el Enter de Cantidad pasa el cursor a Costo unitario", async () => {
   await scan(dialog, user, "7702004003508");
   await user.keyboard("2{Enter}");
 
-  expect(within(dialog).getByLabelText("Costo unitario")).toHaveFocus();
+  expect(within(dialog).getByLabelText(/^Costo/)).toHaveFocus();
   expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
 });
 
@@ -1197,8 +1232,8 @@ it("el Enter de Costo unitario agrega la línea, la deja vacía y devuelve el cu
   expect(within(filas[1]).getByText("Aceite")).toBeInTheDocument();
   expect(within(filas[1]).getByText("10.000 COP")).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
-  expect(within(dialog).getByLabelText("Cantidad")).toHaveValue("");
-  expect(within(dialog).getByLabelText("Costo unitario")).toHaveValue("");
+  expect(within(dialog).getByLabelText(/^Cantidad/)).toHaveValue("");
+  expect(within(dialog).getByLabelText(/^Costo/)).toHaveValue("");
   expect(within(dialog).getByLabelText("Código de barras")).toHaveFocus();
 });
 
@@ -1208,14 +1243,14 @@ it("el Enter de Costo unitario no agrega si falta la cantidad o el costo", async
 
   // Sin cantidad
   await scan(dialog, user, "7702004003508");
-  await user.click(within(dialog).getByLabelText("Costo unitario"));
+  await user.click(within(dialog).getByLabelText(/^Costo/));
   await user.keyboard("5000{Enter}");
   expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
 
   // Sin costo
-  await user.clear(within(dialog).getByLabelText("Costo unitario"));
-  await user.type(within(dialog).getByLabelText("Cantidad"), "2");
-  await user.click(within(dialog).getByLabelText("Costo unitario"));
+  await user.clear(within(dialog).getByLabelText(/^Costo/));
+  await user.type(within(dialog).getByLabelText(/^Cantidad/), "2");
+  await user.click(within(dialog).getByLabelText(/^Costo/));
   await user.keyboard("{Enter}");
   expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
 });
@@ -1268,23 +1303,19 @@ it("escanear un producto que ya está en el carrito pregunta con las cantidades 
   const dialog = await openDialogWithBarcodes(user);
 
   await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
-  // Una segunda línea del mismo producto, elegida a mano y en presentaciones
+  // Una segunda línea del mismo producto, elegida a mano
   await user.selectOptions(
     within(dialog).getByLabelText("Producto o insumo"),
     "Aceite",
   );
-  await user.type(within(dialog).getByLabelText("Cantidad"), "12");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Unidad"),
-    "Presentación",
-  );
-  await user.type(within(dialog).getByLabelText("Costo unitario"), "9000");
+  await user.type(within(dialog).getByLabelText(/^Cantidad/), "12");
+  await user.type(within(dialog).getByLabelText(/^Costo/), "9000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await scan(dialog, user, "7702004003508");
 
   expect(
     within(dialog).getByText(
-      "Aceite ya está en el carrito con 2 ml y 12 presentaciones. ¿Quieres agregarlo otra vez?",
+      "Aceite ya está en el carrito con 2 presentaciones y 12 presentaciones. ¿Quieres agregarlo otra vez?",
     ),
   ).toBeInTheDocument();
   expect(
@@ -1306,7 +1337,7 @@ it("con Sí queda elegido, el cursor en Cantidad y se agrega como línea nueva",
   await user.click(within(dialog).getByRole("button", { name: "Sí" }));
 
   expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("2");
-  expect(within(dialog).getByLabelText("Cantidad")).toHaveFocus();
+  expect(within(dialog).getByLabelText(/^Cantidad/)).toHaveFocus();
   expect(
     within(dialog).queryByText(/ya está en el carrito/),
   ).not.toBeInTheDocument();
@@ -1365,13 +1396,13 @@ it("escanear deja la línea vacía: no arrastra la cantidad ni el costo de una l
     within(dialog).getByLabelText("Producto o insumo"),
     "Harina",
   );
-  await user.type(within(dialog).getByLabelText("Cantidad"), "5");
-  await user.type(within(dialog).getByLabelText("Costo unitario"), "78000");
+  await user.type(within(dialog).getByLabelText(/^Cantidad/), "5");
+  await user.type(within(dialog).getByLabelText(/^Costo/), "78000");
   await scan(dialog, user, "7702004003508");
 
   expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("2");
-  expect(within(dialog).getByLabelText("Cantidad")).toHaveValue("");
-  expect(within(dialog).getByLabelText("Costo unitario")).toHaveValue("");
+  expect(within(dialog).getByLabelText(/^Cantidad/)).toHaveValue("");
+  expect(within(dialog).getByLabelText(/^Costo/)).toHaveValue("");
 });
 
 it("el aviso de código no encontrado se quita al elegir el producto en el desplegable", async () => {
@@ -1389,28 +1420,25 @@ it("el aviso de código no encontrado se quita al elegir el producto en el despl
   ).not.toBeInTheDocument();
 });
 
-it("la tabla del carrito muestra la cantidad con su unidad: 2 ml y 12 presentaciones", async () => {
+it("la tabla del carrito muestra la cantidad con su unidad: 2 presentaciones y 25 kg", async () => {
   const user = userEvent.setup();
   const dialog = await openDialogWithBarcodes(user);
 
+  // Aceite se compra por empaque; Harina, por kilo
   await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
   await user.selectOptions(
     within(dialog).getByLabelText("Producto o insumo"),
-    "Aceite",
+    "Harina",
   );
-  await user.type(within(dialog).getByLabelText("Cantidad"), "12");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Unidad"),
-    "Presentación",
-  );
-  await user.type(within(dialog).getByLabelText("Costo unitario"), "9000");
+  await user.type(within(dialog).getByLabelText(/^Cantidad/), "25");
+  await user.type(within(dialog).getByLabelText(/^Costo/), "3000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
 
   expect(
-    within(dialog).getByRole("cell", { name: "2 ml" }),
+    within(dialog).getByRole("cell", { name: "2 presentaciones" }),
   ).toBeInTheDocument();
   expect(
-    within(dialog).getByRole("cell", { name: "12 presentaciones" }),
+    within(dialog).getByRole("cell", { name: "25 kg" }),
   ).toBeInTheDocument();
 });
 
@@ -1732,7 +1760,12 @@ it("escanear el código de un ítem nuevo que ya está en el carrito pregunta; c
         unidad: "presentacion",
         costo_unitario: "19000",
       },
-      { item_nuevo: 0, cantidad: "3", unidad: "ml", costo_unitario: "4000" },
+      {
+        item_nuevo: 0,
+        cantidad: "3",
+        unidad: "presentacion",
+        costo_unitario: "4000",
+      },
     ]),
   );
   expect(captured.body.items_nuevos).toHaveLength(1);
@@ -1846,7 +1879,7 @@ it("«Asignar a un producto que ya tengo» ofrece solo los productos e insumos a
   ]);
 });
 
-it("al asignar, guarda el código y quita la casilla en su propia petición; el producto queda elegido con su unidad y el cursor en Cantidad", async () => {
+it("al asignar, guarda el código y quita la casilla en su propia petición; el producto queda elegido en cómo se compra y el cursor en Cantidad", async () => {
   let body: Record<string, unknown> = {};
   let posted = false;
   const user = userEvent.setup();
@@ -1885,8 +1918,7 @@ it("al asignar, guarda el código y quita la casilla en su propia petición; el 
     sin_codigo_fabricante: false,
   });
   expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("5");
-  expect(within(dialog).getByLabelText("Unidad")).toHaveValue("g");
-  expect(within(dialog).getByLabelText("Cantidad")).toHaveFocus();
+  expect(within(dialog).getByLabelText("Cantidad (kg)")).toHaveFocus();
   expect(
     within(dialog).queryByText(/No hay ningún producto activo/),
   ).not.toBeInTheDocument();
