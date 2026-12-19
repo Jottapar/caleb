@@ -510,3 +510,100 @@ def test_update_lines_rejects_line_not_in_how_the_product_is_bought(logged_in_cl
     assert response.status_code == 422
     assert response.json()["message"] == "Harina se compra por kg; la linea no puede ir en «g»"
     assert _stock(logged_in_client, "Harina") == Decimal("0")
+
+
+def _pan_and_cheese_purchase(logged_in_client, session) -> tuple[dict, dict, dict]:
+    """Una compra de 10 panes a $1.000 y 2 quesos a $1.500; devuelve (compra, pan, queso)."""
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+    queso = _create_item(logged_in_client, session, nombre="Queso")
+    compra = _register(
+        logged_in_client,
+        proveedor_id,
+        [
+            _line(pan, cantidad="10", costo_unitario="1000"),
+            _line(queso, cantidad="2", costo_unitario="1500"),
+        ],
+    )
+    return compra, pan, queso
+
+
+def test_update_lines_keeps_unchanged_line_of_inactive_product(logged_in_client, session):
+    compra, pan, queso = _pan_and_cheese_purchase(logged_in_client, session)
+    # Despues de la compra, el queso se desactivo
+    logged_in_client.patch(
+        f"{ITEMS_URL}/{queso['id']}", json={"activo": False}, headers=_csrf_headers(logged_in_client)
+    )
+
+    # Solo cambia el pan; la linea del queso llega igual, como la manda el formulario
+    response = _update(
+        logged_in_client,
+        compra["id"],
+        lineas=[
+            _line(pan, cantidad="6", costo_unitario="1000"),
+            _line(queso, cantidad="2", costo_unitario="1500"),
+        ],
+        impuestos_total="0",
+    )
+
+    assert response.status_code == 200
+    assert _lines(response.json()) == [
+        ("Pan", Decimal("6"), Decimal("1000"), Decimal("6000")),
+        ("Queso", Decimal("2"), Decimal("1500"), Decimal("3000")),
+    ]
+    assert _stock(logged_in_client, "Pan") == Decimal("6")
+
+
+def test_update_lines_keeps_unchanged_line_of_deleted_product(logged_in_client, session):
+    compra, pan, queso = _pan_and_cheese_purchase(logged_in_client, session)
+    # Despues de la compra, el queso cambio de nombre y se elimino
+    logged_in_client.patch(
+        f"{ITEMS_URL}/{queso['id']}",
+        json={"nombre": "Queso campesino"},
+        headers=_csrf_headers(logged_in_client),
+    )
+    logged_in_client.delete(f"{ITEMS_URL}/{queso['id']}", headers=_csrf_headers(logged_in_client))
+
+    response = _update(
+        logged_in_client,
+        compra["id"],
+        lineas=[
+            _line(pan, cantidad="6", costo_unitario="1000"),
+            _line(queso, cantidad="2", costo_unitario="1500"),
+        ],
+        impuestos_total="0",
+    )
+
+    assert response.status_code == 200
+    # La linea del queso conserva el nombre que copio al comprar
+    assert _lines(response.json()) == [
+        ("Pan", Decimal("6"), Decimal("1000"), Decimal("6000")),
+        ("Queso", Decimal("2"), Decimal("1500"), Decimal("3000")),
+    ]
+
+
+@pytest.mark.parametrize("campo", ["notas", "impuestos_total", "tercero_id", "condicion", "lineas"])
+def test_update_rejects_explicit_nulls(logged_in_client, session, campo):
+    compra, _, _ = _pan_and_cheese_purchase(logged_in_client, session)
+
+    # La API no completa datos: un null no es "no cambiar", se rechaza
+    response = _update(logged_in_client, compra["id"], **{campo: None})
+
+    assert response.status_code == 422
+    assert response.json()["message"] == f"El campo {campo} no puede ser nulo"
+
+
+@pytest.mark.parametrize("referencia", ["solo_nuevo", "los_dos"])
+def test_update_lines_rejects_new_item_reference(logged_in_client, session, referencia):
+    compra, pan, _ = _pan_and_cheese_purchase(logged_in_client, session)
+    # Crear un producto desde la compra (8g) es solo al registrar, no al corregir
+    linea = {"item_nuevo": 0, "cantidad": "1", "unidad": "und", "costo_unitario": "1000"}
+    if referencia == "los_dos":
+        linea["item_id"] = pan["id"]
+
+    response = _update(logged_in_client, compra["id"], lineas=[linea], impuestos_total="0")
+
+    assert response.status_code == 422
+    assert response.json()["message"] == (
+        "Al corregir, cada linea debe traer un producto que ya existe"
+    )

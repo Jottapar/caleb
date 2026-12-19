@@ -359,10 +359,18 @@ def update_purchase_invoice(
     if invoice.estado != "emitido":
         raise BusinessError("Solo se puede editar una compra activa")
     cambios = data.model_dump(exclude_unset=True)
+    # Un null explicito no es "no cambiar": la API no completa datos que faltan, asi que se rechaza.
+    # El vencimiento si puede llegar vacio: a contado no se mira, y a credito lo exige la condicion.
+    for campo, valor in cambios.items():
+        if valor is None and campo != "fecha_vencimiento":
+            raise BusinessError(f"El campo {campo} no puede ser nulo")
     if len(cambios.get("notas", "")) > MAX_NOTES_LENGTH:
         raise BusinessError(f"Las notas no pueden tener mas de {MAX_NOTES_LENGTH} caracteres")
     if cambios.get("lineas") == []:
         raise BusinessError("La compra debe tener al menos una linea")
+    # Crear un producto desde la compra (8g) es solo al registrar
+    if any(linea.item_id is None or linea.item_nuevo is not None for linea in data.lineas or []):
+        raise BusinessError("Al corregir, cada linea debe traer un producto que ya existe")
     if cambios.get("impuestos_total", 0) < 0:
         raise BusinessError("El impuesto de la compra no puede ser negativo")
     if "condicion" in cambios or "fecha_vencimiento" in cambios:
@@ -423,6 +431,17 @@ def update_purchase_invoice(
     session.add(invoice)
     session.commit()
     return _with_lines(session, invoice)
+
+
+def _same_line(guardada: PurchaseInvoiceItem, linea: PurchaseInvoiceItemCreate) -> bool:
+    """True si la linea que llega es la guardada: el mismo producto, cantidad, unidad y costo. Los
+    Decimal se comparan por valor: "10" = 10.0000."""
+    return (guardada.item_id, guardada.cantidad, guardada.unidad, guardada.costo_unitario) == (
+        linea.item_id,
+        linea.cantidad,
+        linea.unidad,
+        linea.costo_unitario,
+    )
 
 
 def _same_lines(
@@ -516,16 +535,33 @@ def _replace_lines(
 ) -> None:
     """Corrige las lineas (historia 8n): marca las viejas como eliminadas, crea las nuevas con la
     copia de hoy del nombre y el costo, y recalcula los totales."""
-    # Primero se valida todo, sin escribir nada: los productos de las lineas nuevas y que alcancen
-    # las existencias para devolver lo que sale
-    items = [_get_item_for_line(session, linea.item_id, empresa_id) for linea in lineas]
-    for linea, item in zip(lineas, items):
-        _validate_line(linea, item)
     viejas = session.exec(
         active_purchase_lines().where(PurchaseInvoiceItem.factura_compra_id == invoice.id)
     ).all()
     # El producto de una linea vieja puede estar hoy inactivo o eliminado: se lee sin filtro
     items_viejos = [session.get(Item, vieja.item_id) for vieja in viejas]
+
+    # Cada linea que llega igual a una guardada (mismo producto, cantidad, unidad y costo) no se
+    # vuelve a validar: vale aunque su producto hoy este inactivo o eliminado, y conserva su copia
+    # (code review de Compras, 2026-12-18). Cada guardada se empareja con una sola que llega.
+    sin_emparejar = list(viejas)
+    guardadas: list[PurchaseInvoiceItem | None] = []
+    for linea in lineas:
+        igual = next((vieja for vieja in sin_emparejar if _same_line(vieja, linea)), None)
+        if igual is not None:
+            sin_emparejar.remove(igual)
+        guardadas.append(igual)
+
+    # Primero se valida todo, sin escribir nada: los productos de las lineas nuevas o cambiadas y
+    # que alcancen las existencias para devolver lo que sale
+    items = []
+    for linea, guardada in zip(lineas, guardadas):
+        if guardada is not None:
+            items.append(session.get(Item, guardada.item_id))
+            continue
+        item = _get_item_for_line(session, linea.item_id, empresa_id)
+        _validate_line(linea, item)
+        items.append(item)
     _validate_stock_to_correct(session, list(zip(viejas, items_viejos)), list(zip(lineas, items)))
 
     ahora = utc_now()
@@ -536,12 +572,12 @@ def _replace_lines(
         session.add(vieja)
 
     subtotal = Decimal(0)
-    for linea, item in zip(lineas, items):
+    for linea, item, guardada in zip(lineas, items, guardadas):
         session.add(_line_movement(item, linea, invoice, "entrada"))
         # El producto toma el costo de la linea (historia 8c); si viene en varias, gana la ultima.
         # Solo si esta es su ultima compra: una mas reciente ya le dejo su costo (decision 2 de
-        # la 8n)
-        if not _has_newer_purchase(session, invoice, item.id):
+        # la 8n). Una linea que no cambio no le toca el costo.
+        if guardada is None and not _has_newer_purchase(session, invoice, item.id):
             item.costo = linea.costo_unitario
             session.add(item)
         total_linea = round_two_decimals(linea.cantidad * linea.costo_unitario)
@@ -549,7 +585,8 @@ def _replace_lines(
             PurchaseInvoiceItem(
                 factura_compra_id=invoice.id,
                 item_id=item.id,
-                descripcion=item.nombre,
+                # Una linea que no cambio conserva el nombre que copio al comprar
+                descripcion=guardada.descripcion if guardada is not None else item.nombre,
                 cantidad=linea.cantidad,
                 unidad=linea.unidad,
                 costo_unitario=linea.costo_unitario,
