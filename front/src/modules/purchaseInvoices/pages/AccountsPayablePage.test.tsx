@@ -8,12 +8,23 @@ import { AccountsPayablePage } from "./AccountsPayablePage";
 
 const ACCOUNTS_PAYABLE_URL = "/api/v1/purchase-invoices/accounts-payable";
 const PAYMENTS_URL = "/api/v1/purchase-invoices/:id/payments";
+const BANKS_URL = "/api/v1/banks";
+
+// El catálogo de bancos activos, para el desplegable «Medio de pago» (historia 9f)
+const BANKS = [
+  { id: 1, nombre: "Bancolombia" },
+  { id: 2, nombre: "Nequi" },
+];
+
+// Cómo vienen los pagos de los ejemplos: en efectivo, sin cuenta ni referencia (historia 9f)
+const EN_EFECTIVO = { medio: "Efectivo", numero_cuenta: "", referencia: "" };
 
 // El total y la deuda son distintos solo para saber qué columna muestra cuál
 const COMPRA_CREDITO = {
   id: 1,
   tercero_id: 1,
   proveedor_nombre: "Distribuidora Uno",
+  proveedor_cuenta: null as { banco: string; numero_cuenta: string } | null,
   numero_documento: "FAC-100",
   fecha: "2026-12-10",
   condicion: "credito",
@@ -25,7 +36,7 @@ const COMPRA_CREDITO = {
   notas: "",
   pagado: "3000.00",
   saldo: "12000.00",
-  pagos: [{ fecha: "2026-12-12", monto: "3000.00", falta: "12000.00" }],
+  pagos: [{ fecha: "2026-12-12", monto: "3000.00", falta: "12000.00", ...EN_EFECTIVO }],
   lineas: [],
 };
 
@@ -101,8 +112,8 @@ it("Resumen de pago lista cada abono con su fecha, su monto y lo que falta", asy
     pagado: "8000.00",
     saldo: "7000.00",
     pagos: [
-      { fecha: "2026-12-12", monto: "3000.00", falta: "12000.00" },
-      { fecha: "2026-12-15", monto: "5000.00", falta: "7000.00" },
+      { fecha: "2026-12-12", monto: "3000.00", falta: "12000.00", ...EN_EFECTIVO },
+      { fecha: "2026-12-15", monto: "5000.00", falta: "7000.00", ...EN_EFECTIVO },
     ],
   };
   server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([conDosAbonos])));
@@ -152,6 +163,7 @@ it("registrar un abono envía el monto y la nota, y el resumen muestra el abono 
   let compra = COMPRA_CREDITO;
   server.use(
     http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([compra])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
     http.post(PAYMENTS_URL, async ({ request, params }) => {
       enviado = { id: params.id, body: await request.json() };
       compra = {
@@ -160,7 +172,7 @@ it("registrar un abono envía el monto y la nota, y el resumen muestra el abono 
         saldo: "9500.00",
         pagos: [
           ...COMPRA_CREDITO.pagos,
-          { fecha: "2026-12-19", monto: "2500.00", falta: "9500.00" },
+          { fecha: "2026-12-19", monto: "2500.00", falta: "9500.00", ...EN_EFECTIVO },
         ],
       };
       return HttpResponse.json(compra, { status: 201 });
@@ -173,6 +185,8 @@ it("registrar un abono envía el monto y la nota, y el resumen muestra el abono 
   const ventana = await screen.findByRole("dialog", { name: "Abono a la compra FAC-100" });
   await user.type(within(ventana).getByLabelText("Monto"), "2500");
   await user.type(within(ventana).getByLabelText("Nota"), "Le pagué por Nequi");
+  // Desde la historia 9f el medio es obligatorio
+  await user.selectOptions(within(ventana).getByLabelText("Medio de pago"), "Efectivo");
   await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
 
   await waitFor(() =>
@@ -180,7 +194,16 @@ it("registrar un abono envía el monto y la nota, y el resumen muestra el abono 
       screen.queryByRole("dialog", { name: "Abono a la compra FAC-100" }),
     ).not.toBeInTheDocument(),
   );
-  expect(enviado).toEqual({ id: "1", body: { monto: "2500", nota: "Le pagué por Nequi" } });
+  expect(enviado).toEqual({
+    id: "1",
+    body: {
+      monto: "2500",
+      nota: "Le pagué por Nequi",
+      medio: "Efectivo",
+      numero_cuenta: "",
+      referencia: "",
+    },
+  });
 
   // La lista se volvió a pedir: el resumen ya trae el abono nuevo
   await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
@@ -224,7 +247,7 @@ it("cada cuenta por pagar muestra su estado de pago: Pendiente o Pagado", async 
     numero_documento: "FAC-200",
     pagado: "15000.00",
     saldo: "0.00",
-    pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00" }],
+    pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00", ...EN_EFECTIVO }],
   };
   server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([COMPRA_CREDITO, pagada])));
 
@@ -240,7 +263,7 @@ it("una compra pagada no tiene botón Abono", async () => {
     ...COMPRA_CREDITO,
     pagado: "15000.00",
     saldo: "0.00",
-    pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00" }],
+    pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00", ...EN_EFECTIVO }],
   };
   server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([pagada])));
 
@@ -411,7 +434,7 @@ const DE_SUR_PAGADA = {
   ...DE_SUR,
   pagado: "15000.00",
   saldo: "0.00",
-  pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00" }],
+  pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00", ...EN_EFECTIVO }],
 };
 
 async function renderWithOnePaid() {
@@ -474,4 +497,138 @@ it("sin coincidencias con el estado de pago dice el mensaje, y al volver a Todos
   await user.selectOptions(screen.getByLabelText("Estado de pago"), "Todos");
 
   expect(visibleNumbers()).toEqual(["FAC-0012", "FAC-0450", "FCC0003"]);
+});
+
+// ---------- Medio de pago y referencia (historia 9f) ----------
+
+const CON_CUENTA = {
+  ...COMPRA_CREDITO,
+  proveedor_cuenta: { banco: "Bancolombia", numero_cuenta: "0123456789" },
+};
+
+// Abre «Abono» de la única compra, escribe el monto y devuelve la ventana
+async function openPaymentDialog(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Abono" }));
+  const ventana = await screen.findByRole("dialog", { name: "Abono a la compra FAC-100" });
+  await user.type(within(ventana).getByLabelText("Monto"), "5000");
+  return ventana;
+}
+
+it("la ventana del abono abre con la cuenta del proveedor ya elegida y envía su banco, su número y la referencia", async () => {
+  let enviado: unknown = null;
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([CON_CUENTA])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
+    http.post(PAYMENTS_URL, async ({ request }) => {
+      enviado = await request.json();
+      return HttpResponse.json(CON_CUENTA, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const ventana = await openPaymentDialog(user);
+
+  expect(within(ventana).getByLabelText("Medio de pago")).toHaveDisplayValue(
+    "Bancolombia · 0123456789",
+  );
+  await user.type(within(ventana).getByLabelText("Referencia"), "TRX-88213");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  await waitFor(() => expect(enviado).not.toBeNull());
+  expect(enviado).toEqual({
+    monto: "5000",
+    nota: "",
+    medio: "Bancolombia",
+    numero_cuenta: "0123456789",
+    referencia: "TRX-88213",
+  });
+});
+
+it("elegir Efectivo envía el abono sin número de cuenta", async () => {
+  let enviado: unknown = null;
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([CON_CUENTA])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
+    http.post(PAYMENTS_URL, async ({ request }) => {
+      enviado = await request.json();
+      return HttpResponse.json(CON_CUENTA, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const ventana = await openPaymentDialog(user);
+  // El proveedor tiene cuenta, pero se le pagó en efectivo
+  await user.selectOptions(within(ventana).getByLabelText("Medio de pago"), "Efectivo");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  await waitFor(() => expect(enviado).not.toBeNull());
+  expect(enviado).toEqual({
+    monto: "5000",
+    nota: "",
+    medio: "Efectivo",
+    numero_cuenta: "",
+    referencia: "",
+  });
+});
+
+it("sin cuenta del proveedor, Medio de pago abre sin elegir y la ventana muestra que es obligatorio", async () => {
+  let enviado: unknown = null;
+  server.use(
+    // COMPRA_CREDITO no tiene cuenta del proveedor
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([COMPRA_CREDITO])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
+    http.post(PAYMENTS_URL, async ({ request }) => {
+      enviado = await request.json();
+      return HttpResponse.json(
+        { error: "business_error", message: "El medio de pago es obligatorio" },
+        { status: 422 },
+      );
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const ventana = await openPaymentDialog(user);
+
+  expect(within(ventana).getByLabelText("Medio de pago")).toHaveDisplayValue("Elige un medio");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  expect(await within(ventana).findByText("El medio de pago es obligatorio")).toBeInTheDocument();
+  expect(enviado).toMatchObject({ medio: "", numero_cuenta: "" });
+});
+
+it("el resumen de pago muestra el medio con su cuenta y la referencia de cada abono", async () => {
+  const conDosMedios = {
+    ...CON_CUENTA,
+    pagado: "8000.00",
+    saldo: "7000.00",
+    pagos: [
+      {
+        fecha: "2026-12-12",
+        monto: "3000.00",
+        falta: "12000.00",
+        medio: "Bancolombia",
+        numero_cuenta: "0123456789",
+        referencia: "TRX-88213",
+      },
+      { fecha: "2026-12-15", monto: "5000.00", falta: "7000.00", ...EN_EFECTIVO },
+    ],
+  };
+  server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([conDosMedios])));
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
+
+  const resumen = await screen.findByRole("dialog", { name: "Resumen de pago FAC-100" });
+  expect(within(resumen).getByRole("columnheader", { name: "Medio" })).toBeInTheDocument();
+  expect(within(resumen).getByRole("columnheader", { name: "Referencia" })).toBeInTheDocument();
+  const [, porBanco, enEfectivo] = within(resumen).getAllByRole("row");
+  expect(porBanco).toHaveTextContent("Bancolombia · 0123456789");
+  expect(porBanco).toHaveTextContent("TRX-88213");
+  // En efectivo no hay número de cuenta ni referencia
+  expect(enEfectivo).toHaveTextContent("Efectivo");
+  expect(enEfectivo).not.toHaveTextContent("·");
 });

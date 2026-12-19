@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 from sqlmodel import select
 
+from app.modules.banks.models import Bank
 from app.modules.items import service as items_service
 from app.modules.purchase_invoices import service as purchase_invoices_service
 from app.modules.purchase_invoices.models import AccountPayablePayment
@@ -15,6 +16,7 @@ from app.modules.taxes.models import Tax
 from app.modules.third_parties import service as third_parties_service
 from app.modules.third_parties.schemas import ThirdPartyCreate
 from tests.modules.purchase_invoices.test_router import (
+    THIRD_PARTIES_URL,
     THIRD_PARTY_DATA,
     URL,
     _cancel,
@@ -42,6 +44,8 @@ def _credit_purchase(logged_in_client, session) -> dict:
 
 
 def _pay(logged_in_client, invoice_id, **body):
+    # El medio es obligatorio desde la historia 9f: los tests de la 9b abonan en efectivo
+    body.setdefault("medio", "Efectivo")
     return logged_in_client.post(
         f"{URL}/{invoice_id}/payments", json=body, headers=_csrf_headers(logged_in_client)
     )
@@ -67,7 +71,14 @@ def test_register_payment_saves_it_with_today_date_and_lowers_balance(logged_in_
     assert abonada["pagado"] == "2500.00"
     assert abonada["saldo"] == "7500.00"
     assert abonada["pagos"] == [
-        {"fecha": _today_in_colombia().isoformat(), "monto": "2500.00", "falta": "7500.00"}
+        {
+            "fecha": _today_in_colombia().isoformat(),
+            "monto": "2500.00",
+            "falta": "7500.00",
+            "medio": "Efectivo",
+            "numero_cuenta": "",
+            "referencia": "",
+        }
     ]
 
 
@@ -260,3 +271,201 @@ def test_register_payment_requires_authentication(client):
     response = client.post(f"{URL}/1/payments", json={"monto": "1000"})
 
     assert response.status_code == 401
+
+
+# ---------- Medio de pago y referencia (historia 9f) ----------
+
+
+def _credit_purchase_with_account(logged_in_client, session) -> dict:
+    """Una compra a credito de $10.000 cuyo proveedor tiene cuenta Bancolombia · 0123456789. En el
+    catalogo tambien esta Nequi, activo."""
+    bancolombia = Bank(nombre="Bancolombia")
+    session.add(bancolombia)
+    session.add(Bank(nombre="Nequi"))
+    session.commit()
+    proveedor_id = logged_in_client.post(
+        THIRD_PARTIES_URL,
+        json={
+            "tipo": "proveedor",
+            "nombre": "Proveedor con cuenta",
+            **THIRD_PARTY_DATA,
+            "documento": "456",
+            "cuenta_bancaria": {
+                "banco_id": bancolombia.id,
+                "tipo_cuenta": "ahorros",
+                "numero_cuenta": "0123456789",
+            },
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()["id"]
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+    return _register(
+        logged_in_client,
+        proveedor_id,
+        [_line(pan, cantidad="10", costo_unitario="1000")],
+        condicion="credito",
+        fecha_vencimiento=(_today_in_colombia() + timedelta(days=30)).isoformat(),
+    )
+
+
+def _medio_of_first_payment(response) -> tuple[str, str, str]:
+    pago = response.json()["pagos"][0]
+    return (pago["medio"], pago["numero_cuenta"], pago["referencia"])
+
+
+def test_register_payment_with_supplier_account_saves_medio_cuenta_and_referencia(
+    logged_in_client, session
+):
+    compra = _credit_purchase_with_account(logged_in_client, session)
+
+    response = _pay(
+        logged_in_client,
+        compra["id"],
+        monto="5000",
+        medio="Bancolombia",
+        numero_cuenta="0123456789",
+        referencia="TRX-88213",
+    )
+
+    assert response.status_code == 201
+    assert _medio_of_first_payment(response) == ("Bancolombia", "0123456789", "TRX-88213")
+
+
+def test_register_payment_in_cash_without_account(logged_in_client, session):
+    compra = _credit_purchase_with_account(logged_in_client, session)
+
+    response = _pay(logged_in_client, compra["id"], monto="5000", medio="Efectivo")
+
+    assert response.status_code == 201
+    assert _medio_of_first_payment(response) == ("Efectivo", "", "")
+
+
+def test_register_payment_with_another_active_bank(logged_in_client, session):
+    # La cuenta del proveedor es Bancolombia, pero se le pagó por Nequi: no se sabe el número
+    compra = _credit_purchase_with_account(logged_in_client, session)
+
+    response = _pay(
+        logged_in_client, compra["id"], monto="5000", medio="Nequi", referencia="M-55120"
+    )
+
+    assert response.status_code == 201
+    assert _medio_of_first_payment(response) == ("Nequi", "", "M-55120")
+
+
+def test_register_payment_rejects_empty_medio(logged_in_client, session):
+    # El front manda "" cuando no se eligió ningún medio
+    compra = _credit_purchase_with_account(logged_in_client, session)
+
+    response = _pay(logged_in_client, compra["id"], monto="5000", medio="")
+
+    _assert_rejected(session, response, compra["id"], message="El medio de pago es obligatorio")
+
+
+@pytest.mark.parametrize("medio", ["Banco Inventado", "Banco Cerrado", "Sin registrar"])
+def test_register_payment_rejects_invalid_medio(logged_in_client, session, medio):
+    # Solo valen "Efectivo" o un banco activo; "Sin registrar" no lo elige nadie
+    compra = _credit_purchase_with_account(logged_in_client, session)
+    session.add(Bank(nombre="Banco Cerrado", activo=False))
+    session.commit()
+
+    response = _pay(logged_in_client, compra["id"], monto="5000", medio=medio)
+
+    _assert_rejected(session, response, compra["id"], message="Medio de pago invalido")
+
+
+@pytest.mark.parametrize(
+    ("medio", "numero_cuenta"),
+    [
+        ("Bancolombia", "9999999999"),  # el banco del proveedor, pero otro número
+        ("Nequi", "0123456789"),  # el número del proveedor, pero otro banco
+        ("Efectivo", "0123456789"),  # en efectivo no hay cuenta
+    ],
+)
+def test_register_payment_rejects_account_that_is_not_the_suppliers(
+    logged_in_client, session, medio, numero_cuenta
+):
+    # La cuenta del proveedor es Bancolombia · 0123456789
+    compra = _credit_purchase_with_account(logged_in_client, session)
+
+    response = _pay(
+        logged_in_client, compra["id"], monto="5000", medio=medio, numero_cuenta=numero_cuenta
+    )
+
+    _assert_rejected(session, response, compra["id"], message="La cuenta no es la del proveedor")
+
+
+def test_register_payment_rejects_referencia_longer_than_100(logged_in_client, session):
+    compra = _credit_purchase_with_account(logged_in_client, session)
+
+    response = _pay(
+        logged_in_client, compra["id"], monto="5000", medio="Nequi", referencia="x" * 101
+    )
+
+    _assert_rejected(
+        session,
+        response,
+        compra["id"],
+        message="La referencia no puede tener mas de 100 caracteres",
+    )
+
+
+def test_register_payment_accepts_supplier_account_whose_bank_was_deactivated(
+    logged_in_client, session
+):
+    # La cuenta del proveedor es Bancolombia · 0123456789; despues el catalogo desactiva Bancolombia
+    compra = _credit_purchase_with_account(logged_in_client, session)
+    bancolombia = session.exec(select(Bank).where(Bank.nombre == "Bancolombia")).one()
+    bancolombia.activo = False
+    session.add(bancolombia)
+    session.commit()
+
+    response = _pay(
+        logged_in_client,
+        compra["id"],
+        monto="5000",
+        medio="Bancolombia",
+        numero_cuenta="0123456789",
+    )
+
+    assert response.status_code == 201
+    assert _medio_of_first_payment(response) == ("Bancolombia", "0123456789", "")
+
+
+def test_cash_purchase_payment_is_sin_registrar(logged_in_client, session):
+    # Al registrar una compra de contado todavia no se pide el medio
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+
+    compra = _register(logged_in_client, proveedor_id, [_line(pan)])
+
+    pago = compra["pagos"][0]
+    assert (pago["medio"], pago["numero_cuenta"], pago["referencia"]) == ("Sin registrar", "", "")
+
+
+def test_payment_created_when_changing_to_cash_is_sin_registrar(logged_in_client, session):
+    compra = _credit_purchase(logged_in_client, session)
+
+    # Pasa de credito a contado (historia 8o): se crea el pago por el total
+    response = logged_in_client.patch(
+        f"{URL}/{compra['id']}",
+        json={"condicion": "contado"},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 200
+    assert _medio_of_first_payment(response) == ("Sin registrar", "", "")
+
+
+def test_purchase_returns_supplier_account_or_none(logged_in_client, session):
+    con_cuenta = _credit_purchase_with_account(logged_in_client, session)
+    sin_cuenta = _credit_purchase(logged_in_client, session)
+
+    cuentas = {
+        cuenta["id"]: cuenta["proveedor_cuenta"]
+        for cuenta in logged_in_client.get(f"{URL}/accounts-payable").json()
+    }
+
+    assert cuentas == {
+        con_cuenta["id"]: {"banco": "Bancolombia", "numero_cuenta": "0123456789"},
+        sin_cuenta["id"]: None,
+    }

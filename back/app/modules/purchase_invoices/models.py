@@ -74,3 +74,9 @@ class AccountPayablePayment(AuditMixin, table=True):
     # sus pagos pasan a anulado: no se borran y dejan de contar para la deuda.
     estado: str = Field(max_length=20, default="activo")
     nota: str = Field(max_length=255, default="")
+    # Medio de pago (historia 9f): copia en texto, no referencia al catalogo. Valores validos (los
+    # valida el backend): "Efectivo", el nombre de un banco activo, o "Sin registrar" (pagos de
+    # antes de la 9f y pago de contado; nadie lo elige).
+    medio: str = Field(max_length=100)
+    numero_cuenta: str = Field(max_length=30, default="")  # copia de la cuenta del proveedor
+    referencia: str = Field(max_length=100, default="")

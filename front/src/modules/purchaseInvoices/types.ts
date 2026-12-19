@@ -5,6 +5,7 @@ export type PurchaseInvoice = {
   id: number;
   tercero_id: number;
   proveedor_nombre: string; // el nombre actual del proveedor, también si está eliminado
+  proveedor_cuenta: SupplierAccount | null; // null si el proveedor no tiene cuenta (historia 9f)
   numero_documento: string; // "FAC-100", o el consecutivo "FCC0001" si no se escribió
   fecha: string; // "2026-12-14": la pone el backend (hoy en Colombia)
   condicion: string; // contado, credito
@@ -25,6 +26,16 @@ export type PurchaseInvoicePayment = {
   fecha: string;
   monto: string;
   falta: string; // lo que quedaba por pagar justo después de este pago; lo calcula el backend
+  // Historia 9f: copias en texto. medio → "Efectivo", "Bancolombia" o "Sin registrar"
+  medio: string;
+  numero_cuenta: string; // "" si no se pagó desde la cuenta del proveedor
+  referencia: string; // "" si no se escribió
+};
+
+// La cuenta bancaria del proveedor, para ofrecerla al abonar (historia 9f)
+export type SupplierAccount = {
+  banco: string; // el nombre del banco → "Bancolombia"
+  numero_cuenta: string;
 };
 
 // Un ítem de la compra, con el nombre y el costo copiados al comprar

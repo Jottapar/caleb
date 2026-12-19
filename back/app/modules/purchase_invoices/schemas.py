@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlmodel import SQLModel
 
 from app.modules.items.schemas import ItemBase
+from app.modules.third_parties.schemas import ThirdPartyAccountRead
 
 
 class PurchaseInvoiceItemCreate(SQLModel):
@@ -50,6 +51,10 @@ class PurchasePaymentCreate(SQLModel):
 
     monto: Decimal
     nota: str = ""
+    # Obligatorio (historia 9f): "Efectivo" o el nombre de un banco activo. Lo valida el servicio.
+    medio: str
+    numero_cuenta: str = ""
+    referencia: str = ""
 
 
 class PurchaseInvoicePaymentRead(SQLModel):
@@ -58,6 +63,9 @@ class PurchaseInvoicePaymentRead(SQLModel):
     fecha: date
     monto: Decimal
     falta: Decimal  # lo que quedaba por pagar justo despues de este pago, calculado
+    medio: str  # historia 9f
+    numero_cuenta: str
+    referencia: str
 
 
 class PurchaseInvoiceItemRead(SQLModel):
@@ -74,6 +82,8 @@ class PurchaseInvoiceRead(SQLModel):
     id: int
     tercero_id: int
     proveedor_nombre: str  # el nombre actual del proveedor, tambien si esta eliminado
+    # La cuenta del proveedor, para ofrecerla al abonar (historia 9f). None si no tiene
+    proveedor_cuenta: ThirdPartyAccountRead | None
     numero_documento: str
     fecha: date
     condicion: str

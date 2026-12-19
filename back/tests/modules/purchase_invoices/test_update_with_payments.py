@@ -30,7 +30,7 @@ def _update(logged_in_client, invoice_id, **data):
 def _pay(logged_in_client, invoice_id, monto):
     response = logged_in_client.post(
         f"{URL}/{invoice_id}/payments",
-        json={"monto": monto},
+        json={"monto": monto, "medio": "Efectivo"},
         headers=_csrf_headers(logged_in_client),
     )
     assert response.status_code == 201
@@ -189,6 +189,7 @@ def test_update_still_works_when_payments_were_voided(logged_in_client, session)
             monto=Decimal("4000"),
             fecha=_today_in_colombia(),
             estado="anulado",
+            medio="Efectivo",
         )
     )
     session.flush()

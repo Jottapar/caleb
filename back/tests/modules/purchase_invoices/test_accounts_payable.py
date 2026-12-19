@@ -265,6 +265,7 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
                 monto=Decimal(monto),
                 fecha=fecha,
                 estado=estado,
+                medio="Efectivo",
             )
         )
     session.flush()
@@ -273,11 +274,12 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
 
     # Total $10.000: tras $3.000 faltan $7.000; tras $1.500, $5.500; tras $500, $5.000; tras
     # $2.000, $3.000. El anulado no aparece ni cuenta.
+    en_efectivo = {"medio": "Efectivo", "numero_cuenta": "", "referencia": ""}
     assert cuenta["pagos"] == [
-        {"fecha": "2026-12-01", "monto": "3000.00", "falta": "7000.00"},
-        {"fecha": "2026-12-03", "monto": "1500.00", "falta": "5500.00"},
-        {"fecha": "2026-12-03", "monto": "500.00", "falta": "5000.00"},
-        {"fecha": "2026-12-05", "monto": "2000.00", "falta": "3000.00"},
+        {"fecha": "2026-12-01", "monto": "3000.00", "falta": "7000.00", **en_efectivo},
+        {"fecha": "2026-12-03", "monto": "1500.00", "falta": "5500.00", **en_efectivo},
+        {"fecha": "2026-12-03", "monto": "500.00", "falta": "5000.00", **en_efectivo},
+        {"fecha": "2026-12-05", "monto": "2000.00", "falta": "3000.00", **en_efectivo},
     ]
     assert cuenta["pagado"] == "7000.00"
     assert cuenta["saldo"] == "3000.00"

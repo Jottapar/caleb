@@ -9,6 +9,7 @@ from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
 from app.core.mixins import utc_now
 from app.core.units import PRESENTATION, to_item_unit
+from app.modules.banks.service import is_active_bank
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item, bought_by_package
 from app.modules.items.schemas import ItemBase
@@ -27,7 +28,11 @@ from app.modules.purchase_invoices.schemas import (
     PurchasePaymentCreate,
 )
 from app.modules.third_parties.models import ThirdParty
-from app.modules.third_parties.service import active_third_parties
+from app.modules.third_parties.service import (
+    active_third_parties,
+    is_third_party_account,
+    third_party_account,
+)
 
 # Prefijo del consecutivo que pone Caleb cuando la factura no trae numero (decision del 2026-12-14)
 FCC_PREFIX = "FCC"
@@ -37,6 +42,13 @@ MAX_NUMBER_LENGTH = 30
 MAX_NOTES_LENGTH = 255
 # La nota de un abono (historia 9b): la columna `pagos_cuentas_por_pagar.nota` es varchar(255)
 MAX_PAYMENT_NOTE_LENGTH = 255
+# La referencia de un abono (historia 9f): la columna `pagos_cuentas_por_pagar.referencia` es
+# varchar(100)
+MAX_PAYMENT_REFERENCE_LENGTH = 100
+# El medio del pago de contado, que se crea solo: todavia no se pide (historia 9f). Nadie lo elige.
+SIN_REGISTRAR = "Sin registrar"
+# El medio de un abono que no fue por banco (historia 9f)
+CASH = "Efectivo"
 
 
 def _round_cost(costo: Decimal) -> Decimal:
@@ -276,6 +288,8 @@ def create_purchase_invoice(
                 monto=invoice.total,
                 fecha=fecha,
                 nota="Pago de contado",
+                # Al pagar de contado no se pide el medio todavia (historia 9f)
+                medio=SIN_REGISTRAR,
             )
         )
 
@@ -311,7 +325,16 @@ def _payments_with_remaining(
     pagos = []
     for pago in activos:
         falta -= pago.monto
-        pagos.append(PurchaseInvoicePaymentRead(fecha=pago.fecha, monto=pago.monto, falta=falta))
+        pagos.append(
+            PurchaseInvoicePaymentRead(
+                fecha=pago.fecha,
+                monto=pago.monto,
+                falta=falta,
+                medio=pago.medio,
+                numero_cuenta=pago.numero_cuenta,
+                referencia=pago.referencia,
+            )
+        )
     return pagos
 
 
@@ -331,6 +354,7 @@ def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRe
     return PurchaseInvoiceRead(
         **invoice.model_dump(),
         proveedor_nombre=proveedor.nombre,
+        proveedor_cuenta=third_party_account(proveedor),
         pagado=pagado,
         saldo=invoice.total - pagado,
         pagos=_payments_with_remaining(invoice, activos),
@@ -409,6 +433,20 @@ def register_payment(
         raise BusinessError("El abono no puede ser mayor que la deuda de la compra")
     if len(data.nota) > MAX_PAYMENT_NOTE_LENGTH:
         raise BusinessError(f"La nota no puede tener mas de {MAX_PAYMENT_NOTE_LENGTH} caracteres")
+    if not data.medio:
+        raise BusinessError("El medio de pago es obligatorio")
+    if data.numero_cuenta:
+        # La cuenta registrada del proveedor vale aunque su banco ya este inactivo en el catalogo.
+        # `session.get` lee al proveedor sin el filtro de eliminados, como en el resto de la compra.
+        proveedor = session.get(ThirdParty, invoice.tercero_id)
+        if not is_third_party_account(proveedor, data.medio, data.numero_cuenta):
+            raise BusinessError("La cuenta no es la del proveedor")
+    elif data.medio != CASH and not is_active_bank(session, data.medio):
+        raise BusinessError("Medio de pago invalido")
+    if len(data.referencia) > MAX_PAYMENT_REFERENCE_LENGTH:
+        raise BusinessError(
+            f"La referencia no puede tener mas de {MAX_PAYMENT_REFERENCE_LENGTH} caracteres"
+        )
     session.add(
         AccountPayablePayment(
             empresa_id=empresa_id,
@@ -416,6 +454,9 @@ def register_payment(
             monto=data.monto,
             fecha=today_in_colombia(),
             nota=data.nota,
+            medio=data.medio,
+            numero_cuenta=data.numero_cuenta,
+            referencia=data.referencia,
         )
     )
     session.commit()
@@ -516,6 +557,8 @@ def update_purchase_invoice(
                 monto=invoice.total,
                 fecha=today_in_colombia(),
                 nota="Pago de contado",
+                # Al pagar de contado no se pide el medio todavia (historia 9f)
+                medio=SIN_REGISTRAR,
             )
         )
     elif invoice.condicion == "contado":

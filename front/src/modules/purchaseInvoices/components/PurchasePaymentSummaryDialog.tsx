@@ -35,6 +35,8 @@ export function PurchasePaymentSummaryDialog({ purchaseInvoice, onClose }: Props
                       <Table.ColumnHeader>Fecha</Table.ColumnHeader>
                       <Table.ColumnHeader>Abono</Table.ColumnHeader>
                       <Table.ColumnHeader>Falta</Table.ColumnHeader>
+                      <Table.ColumnHeader>Medio</Table.ColumnHeader>
+                      <Table.ColumnHeader>Referencia</Table.ColumnHeader>
                     </Table.Row>
                   </Table.Header>
                   <Table.Body>
@@ -44,6 +46,11 @@ export function PurchasePaymentSummaryDialog({ purchaseInvoice, onClose }: Props
                         <Table.Cell>{pago.fecha}</Table.Cell>
                         <Table.Cell>{formatCop(pago.monto)}</Table.Cell>
                         <Table.Cell>{formatCop(pago.falta)}</Table.Cell>
+                        {/* El número de cuenta solo va si se pagó desde la cuenta del proveedor (historia 9f) */}
+                        <Table.Cell>
+                          {pago.numero_cuenta ? `${pago.medio} · ${pago.numero_cuenta}` : pago.medio}
+                        </Table.Cell>
+                        <Table.Cell>{pago.referencia}</Table.Cell>
                       </Table.Row>
                     ))}
                   </Table.Body>

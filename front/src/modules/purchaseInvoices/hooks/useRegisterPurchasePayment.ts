@@ -4,11 +4,14 @@ import { api } from "../../../shared/lib/api";
 import type { PurchaseInvoice } from "../types";
 
 // Lo que se manda al registrar un abono a una compra (historia 9b). La fecha no va: la pone el
-// backend.
+// backend. medio, numero_cuenta y referencia son de la historia 9f; medio va "" si no se eligió.
 type PurchasePaymentInput = {
   purchaseInvoiceId: number;
   monto: string;
   nota: string;
+  medio: string;
+  numero_cuenta: string;
+  referencia: string;
 };
 
 export function useRegisterPurchasePayment() {
