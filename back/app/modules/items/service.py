@@ -306,6 +306,15 @@ def get_by_id(session: Session, item_id: int, empresa_id: int) -> Item:
     return item
 
 
+def _has_movements(session: Session, item_id: int) -> bool:
+    """True si el producto tiene algun movimiento de inventario. Con movimientos, su contenido queda
+    fijo: cancelar y corregir una compra convierten lo que entro con el contenido de hoy."""
+    movimiento = session.exec(
+        select(InventoryMovement.id).where(InventoryMovement.item_id == item_id)
+    ).first()
+    return movimiento is not None
+
+
 def update_item(session: Session, item_id: int, data: ItemUpdate, empresa_id: int) -> ItemRead:
     item = get_by_id(session, item_id, empresa_id)
     cambios = data.model_dump(exclude_unset=True)
@@ -317,6 +326,13 @@ def update_item(session: Session, item_id: int, data: ItemUpdate, empresa_id: in
     )
     if "contenido" in cambios:
         _validate_content(cambios["contenido"])
+        # Solo si cambia de verdad: el formulario lo manda siempre (code review de Compras,
+        # 2026-12-18)
+        if cambios["contenido"] != item.contenido and _has_movements(session, item.id):
+            raise BusinessError(
+                f"No se puede cambiar el contenido de {item.nombre} porque ya tiene movimientos de "
+                "inventario. Si cambio el contenido, es otro producto: crealo aparte"
+            )
     if "unidad_venta" in cambios:
         _validate_sale_unit(cambios["unidad_venta"], item.unidad)
     if "presentacion" in cambios:
