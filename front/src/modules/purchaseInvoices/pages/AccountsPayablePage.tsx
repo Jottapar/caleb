@@ -1,12 +1,42 @@
 import { Center, Heading, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
+import { normalizeText } from "../../../shared/lib/normalizeText";
+import { AccountsPayableFilters } from "../components/AccountsPayableFilters";
 import { AccountsPayableTable } from "../components/AccountsPayableTable";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
 import { PurchasePaymentDialog } from "../components/PurchasePaymentDialog";
 import { PurchasePaymentSummaryDialog } from "../components/PurchasePaymentSummaryDialog";
 import { useAccountsPayable } from "../hooks/useAccountsPayable";
 import type { PurchaseInvoice } from "../types";
+
+// Lo elegido en los filtros de la pantalla (historia 9d). "" significa sin filtro. Las fechas van
+// como "AAAA-MM-DD": así se comparan como texto, igual que en Compras.
+type Filters = {
+  proveedor: string;
+  factura: string;
+  compraDesde: string;
+  compraHasta: string;
+  venceDesde: string;
+  venceHasta: string;
+};
+
+// Deja solo las compras cuyo proveedor y cuyo número contienen lo buscado, y cuya fecha y cuyo
+// vencimiento caen en sus rangos (las dos puntas incluidas)
+function filterPurchases(compras: PurchaseInvoice[], filters: Filters) {
+  const proveedorBuscado = normalizeText(filters.proveedor);
+  const facturaBuscada = normalizeText(filters.factura);
+  const { compraDesde, compraHasta, venceDesde, venceHasta } = filters;
+  return compras.filter(
+    (compra) =>
+      normalizeText(compra.proveedor_nombre).includes(proveedorBuscado) &&
+      normalizeText(compra.numero_documento).includes(facturaBuscada) &&
+      (!compraDesde || compra.fecha >= compraDesde) &&
+      (!compraHasta || compra.fecha <= compraHasta) &&
+      (!venceDesde || compra.fecha_vencimiento >= venceDesde) &&
+      (!venceHasta || compra.fecha_vencimiento <= venceHasta),
+  );
+}
 
 // «Cuentas por pagar» (historia 9): las compras a crédito que todavía se deben
 export function AccountsPayablePage() {
@@ -17,6 +47,25 @@ export function AccountsPayablePage() {
   const [summaryPurchase, setSummaryPurchase] = useState<PurchaseInvoice | null>(null);
   // La compra a la que se le está registrando un abono (historia 9b); null si no hay ninguna
   const [paymentPurchase, setPaymentPurchase] = useState<PurchaseInvoice | null>(null);
+  // Lo que se escribió en «Buscar proveedor» (historia 9d)
+  const [proveedorFilter, setProveedorFilter] = useState("");
+  // Lo que se escribió en «Buscar factura» (historia 9d)
+  const [facturaFilter, setFacturaFilter] = useState("");
+  // El rango de la fecha de la compra (historia 9d)
+  const [compraDesdeFilter, setCompraDesdeFilter] = useState("");
+  const [compraHastaFilter, setCompraHastaFilter] = useState("");
+  // El rango del vencimiento (historia 9d)
+  const [venceDesdeFilter, setVenceDesdeFilter] = useState("");
+  const [venceHastaFilter, setVenceHastaFilter] = useState("");
+
+  const filtered = filterPurchases(accountsPayable.data ?? [], {
+    proveedor: proveedorFilter,
+    factura: facturaFilter,
+    compraDesde: compraDesdeFilter,
+    compraHasta: compraHastaFilter,
+    venceDesde: venceDesdeFilter,
+    venceHasta: venceHastaFilter,
+  });
 
   return (
     <Stack gap="6">
@@ -37,8 +86,30 @@ export function AccountsPayablePage() {
       )}
 
       {accountsPayable.data && accountsPayable.data.length > 0 && (
+        <AccountsPayableFilters
+          proveedor={proveedorFilter}
+          onProveedorChange={setProveedorFilter}
+          factura={facturaFilter}
+          onFacturaChange={setFacturaFilter}
+          compraDesde={compraDesdeFilter}
+          onCompraDesdeChange={setCompraDesdeFilter}
+          compraHasta={compraHastaFilter}
+          onCompraHastaChange={setCompraHastaFilter}
+          venceDesde={venceDesdeFilter}
+          onVenceDesdeChange={setVenceDesdeFilter}
+          venceHasta={venceHastaFilter}
+          onVenceHastaChange={setVenceHastaFilter}
+        />
+      )}
+
+      {/* Hay cuentas, pero ninguna cumple los filtros (historia 9d) */}
+      {accountsPayable.data && accountsPayable.data.length > 0 && filtered.length === 0 && (
+        <Text color="fg.muted">No hay cuentas por pagar que coincidan con los filtros</Text>
+      )}
+
+      {accountsPayable.data && accountsPayable.data.length > 0 && (
         <AccountsPayableTable
-          purchaseInvoices={accountsPayable.data}
+          purchaseInvoices={filtered}
           onView={setViewingPurchase}
           onPaymentSummary={setSummaryPurchase}
           onPayment={setPaymentPurchase}
