@@ -1996,3 +1996,21 @@ it("si el backend rechaza la asignación, muestra el mensaje, la lista sigue abi
   ).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
 });
+
+// Historia 8l: avisar de un producto parecido al crear uno desde la compra
+it("al crear un producto nuevo desde la compra, escribir «Harina de trigo» muestra el aviso con «Harina · P0012»", async () => {
+  mockBase();
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([{ ...HARINA, codigo: "P0012" }])),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  await user.click(within(dialog).getByRole("button", { name: "Crear nuevo producto" }));
+  const form = await screen.findByRole("dialog", { name: "Crear nuevo producto" });
+  await user.type(within(form).getByLabelText("Nombre"), "Harina de trigo");
+
+  expect(within(form).getByText("Ya tienes con un nombre parecido:")).toBeInTheDocument();
+  expect(within(form).getByText("Harina · P0012")).toBeInTheDocument();
+});

@@ -3051,3 +3051,98 @@ it("las existencias que no dan exacto se ven con dos decimales", async () => {
 
   expect(await screen.findAllByRole("cell", { name: "11,04 botellas" })).toHaveLength(2);
 });
+
+// Historia 8l: avisar de un producto parecido al crear uno
+const HARINA_P0012 = { ...HARINA, id: 12, codigo: "P0012", nombre: "Harina" };
+const AVISO_PARECIDO = "Ya tienes con un nombre parecido:";
+
+it("al crear un producto, escribir «harina de trigo» avisa que ya tiene «Harina · P0012», y guardar igual lo crea", async () => {
+  let enviado: Record<string, unknown> | null = null;
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, () => HttpResponse.json([HARINA_P0012])),
+    http.post(ITEMS_URL, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...HARINA, id: 13, codigo: "P0013", ...enviado }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Sin impuesto" });
+  await user.type(within(dialog).getByLabelText("Nombre"), "harina de trigo");
+
+  expect(within(dialog).getByText(AVISO_PARECIDO)).toBeInTheDocument();
+  expect(within(dialog).getByText("Harina · P0012")).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+  await waitFor(() => expect(enviado).toMatchObject({ nombre: "harina de trigo" }));
+});
+
+it("al crear un insumo en Insumos, escribir «harina de trigo» muestra el mismo aviso", async () => {
+  mockItems([{ ...HARINA_P0012, se_vende: false, es_insumo: true }]);
+  const user = userEvent.setup();
+
+  renderWithProviders([{ path: "/", element: <ItemsPage kind="supplies" /> }]);
+  await user.click(await screen.findByRole("button", { name: "Crear insumo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Nombre"), "harina de trigo");
+
+  expect(within(dialog).getByText(AVISO_PARECIDO)).toBeInTheDocument();
+  expect(within(dialog).getByText("Harina · P0012")).toBeInTheDocument();
+});
+
+it("con «Harina» inactiva y «Azúcar», escribir «harina» avisa «Harina · P0012 (inactivo)» y no muestra «Azúcar»", async () => {
+  mockItems([
+    { ...HARINA_P0012, activo: false },
+    { ...HARINA, id: 20, codigo: "P0020", nombre: "Azúcar" },
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Nombre"), "harina");
+
+  expect(within(dialog).getByText("Harina · P0012 (inactivo)")).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Azúcar/)).not.toBeInTheDocument();
+});
+
+it("el aviso ignora las tildes: «azucar morena» encuentra «Azúcar»", async () => {
+  mockItems([{ ...HARINA, id: 20, codigo: "P0020", nombre: "Azúcar" }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Nombre"), "azucar morena");
+
+  expect(within(dialog).getByText("Azúcar · P0020")).toBeInTheDocument();
+});
+
+it("una palabra de menos de 3 letras en común no avisa: con «Pan de queso», escribir «Té de limón» no muestra aviso", async () => {
+  mockItems([{ ...HARINA, id: 30, codigo: "P0030", nombre: "Pan de queso" }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Nombre"), "Té de limón");
+
+  expect(within(dialog).queryByText(AVISO_PARECIDO)).not.toBeInTheDocument();
+});
+
+it("al editar un producto no hay aviso, aunque otro tenga un nombre parecido", async () => {
+  mockItems([HARINA_P0012, HARINA]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const fila = await screen.findByRole("row", { name: /Harina de trigo/ });
+  await user.click(within(fila).getByRole("button", { name: /editar/i }));
+  const drawer = await screen.findByRole("dialog");
+
+  expect(within(drawer).getByDisplayValue("Harina de trigo")).toBeInTheDocument();
+  expect(within(drawer).queryByText(AVISO_PARECIDO)).not.toBeInTheDocument();
+});

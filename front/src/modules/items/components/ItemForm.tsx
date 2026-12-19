@@ -3,7 +3,9 @@ import { useId, useState } from "react";
 
 import { ImageField, type PendingImage } from "../../../shared/components/ui/ImageField";
 import { useTaxes } from "../../taxes/hooks/useTaxes";
+import { useItems } from "../hooks/useItems";
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
+import { normalizeText } from "../../../shared/lib/normalizeText";
 import type { Item, ItemCreate, ItemUpdate } from "../types";
 import { ProductImage } from "./ProductImage";
 import {
@@ -28,6 +30,18 @@ function measureLabel(abreviatura: string) {
   }
   const nombre = unitWord(abreviatura);
   return `${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} (${unitSymbol(abreviatura)})`;
+}
+
+// Los ítems con una palabra en común con el nombre que se escribe (historia 8l): «harina de trigo»
+// encuentra «Harina». Así no se crea el mismo producto dos veces. Sin tildes ni mayúsculas, y solo
+// palabras de 3 letras o más: «de» o «x» no hacen parecidos a dos productos.
+function similarItems(nombre: string, items: Item[]) {
+  const palabras = normalizeText(nombre)
+    .split(/\s+/)
+    .filter((palabra) => palabra.length >= 3);
+  return items.filter((item) =>
+    normalizeText(item.nombre).split(/\s+/).some((palabra) => palabras.includes(palabra)),
+  );
 }
 
 // Cómo se compra un producto que ya existe: por empaque, o por su medida
@@ -61,6 +75,8 @@ export function ItemForm({
   errorMessage,
 }: Props) {
   const taxes = useTaxes();
+  // La misma consulta que ya hizo la pantalla (Productos, Insumos o la compra): sale de la caché
+  const items = useItems();
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
   const [codigoFabricante, setCodigoFabricante] = useState(
     initialValues?.codigo_fabricante ?? initialCodigoFabricante,
@@ -95,6 +111,8 @@ export function ItemForm({
   // La imagen elegida o quitada todavia no se sube: viaja al pulsar Guardar.
   const [pendingImage, setPendingImage] = useState<PendingImage>(null);
 
+  // Solo al crear: al editar, el producto ya existe y saldría parecido a sí mismo
+  const parecidos = initialValues ? [] : similarItems(nombre, items.data ?? []);
   const impuestoSeleccionado = impuestoId || taxes.data?.[0]?.id.toString() || "";
   // Para que el campo del nombre ofrezca sus sugerencias, aunque haya dos formularios abiertos
   const sugerenciasId = useId();
@@ -161,6 +179,16 @@ export function ItemForm({
       <Field.Root required>
         <Field.Label>Nombre</Field.Label>
         <Input value={nombre} onChange={(event) => setNombre(event.target.value)} />
+        {parecidos.length > 0 && (
+          <Stack gap="0" fontSize="sm" color="fg.warning">
+            <Text>Ya tienes con un nombre parecido:</Text>
+            {parecidos.map((item) => (
+              <Text key={item.id}>
+                {`${item.nombre} · ${item.codigo}${item.activo ? "" : " (inactivo)"}`}
+              </Text>
+            ))}
+          </Stack>
+        )}
       </Field.Root>
 
       {/* El código lo genera Caleb (historia 3t): al crear todavía no existe, y al editar se
