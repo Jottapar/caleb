@@ -74,6 +74,31 @@ function renderPage() {
   renderWithProviders([{ path: "/", element: <PurchaseInvoicesPage /> }]);
 }
 
+// Escribe en «Producto o insumo» una letra a la vez. Con un solo user.type, en jsdom el Combobox
+// de Chakra toca el campo a mitad de la palabra y user-event pierde una letra («harin» → «harn»).
+// Cada user.type vuelve a poner el cursor al final, así que escribir letra por letra no pierde ninguna.
+async function typeInItemField(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+  texto: string,
+) {
+  const campo = within(dialog).getByRole("combobox", { name: "Producto o insumo" });
+  await user.clear(campo);
+  for (const letra of texto) {
+    await user.type(campo, letra);
+  }
+}
+
+// Elige un producto en «Producto o insumo» de la línea, como lo haría el usuario
+async function chooseItem(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+  nombre: string,
+) {
+  await typeInItemField(dialog, user, nombre);
+  await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: nombre }));
+}
+
 async function openDialog(user: ReturnType<typeof userEvent.setup>) {
   renderPage();
   await user.click(
@@ -82,7 +107,10 @@ async function openDialog(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByRole("dialog", { name: "Registrar compra" });
 }
 
-it("registra una compra eligiendo proveedor, agregando una línea y escribiendo el impuesto, y envía todo en una petición", async () => {
+// 10 segundos y no 5: es el primer test del archivo (paga el arranque de Chakra y del Combobox) y el
+// que más escribe, letra por letra en «Producto o insumo». Con toda la suite corriendo a la vez,
+// pasaba de los 5 segundos por lentitud, no por un error.
+it("registra una compra eligiendo proveedor, agregando una línea y escribiendo el impuesto, y envía todo en una petición", { timeout: 10_000 }, async () => {
   let body: Record<string, unknown> = {};
   mockBase();
   server.use(
@@ -107,10 +135,7 @@ it("registra una compra eligiendo proveedor, agregando una línea y escribiendo 
     "contado",
   );
   await user.type(within(dialog).getByLabelText("Notas"), "Llegó completa");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Harina",
-  );
+  await chooseItem(dialog, user, "Harina");
   await user.type(within(dialog).getByLabelText(/^Cantidad/), "50");
   await user.type(within(dialog).getByLabelText(/^Costo/), "3000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -144,10 +169,7 @@ it("muestra el total de cada línea y el subtotal, el impuesto y el total de la 
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Harina",
-  );
+  await chooseItem(dialog, user, "Harina");
   await user.type(within(dialog).getByLabelText(/^Cantidad/), "50");
   await user.type(within(dialog).getByLabelText(/^Costo/), "3000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -208,19 +230,14 @@ it("el desplegable de proveedores ofrece solo los activos, y el de ítems solo p
   const proveedores = within(
     within(dialog).getByLabelText("Proveedor"),
   ).getAllByRole("option");
-  const items = within(
-    within(dialog).getByLabelText("Producto o insumo"),
-  ).getAllByRole("option");
+  // La lista de «Producto o insumo» se abre al hacer clic en el campo (historia 8m)
+  await user.click(within(dialog).getByRole("combobox", { name: "Producto o insumo" }));
 
   expect(proveedores.map((option) => option.textContent)).toEqual([
     "Elige un proveedor",
     "Distribuidora Uno",
   ]);
-  expect(items.map((option) => option.textContent)).toEqual([
-    "Elige un ítem",
-    "Harina",
-    "Pan",
-  ]);
+  expect(listedItems()).toEqual(["Harina", "Pan"]);
 });
 
 // Un jabón que se compra por botella de 120 ml (historia 8c)
@@ -251,10 +268,7 @@ it("un producto por botella pide «Cantidad (botellas)» y «Costo por botella»
     "Distribuidora Uno",
   );
   await user.selectOptions(within(dialog).getByLabelText("Condición"), "contado");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Jabón",
-  );
+  await chooseItem(dialog, user, "Jabón");
 
   expect(within(dialog).queryByLabelText("Unidad")).not.toBeInTheDocument();
   await user.type(within(dialog).getByLabelText("Cantidad (botellas)"), "12");
@@ -288,10 +302,7 @@ it("un producto por kilo pide «Cantidad (kg)» y «Costo por kg» y la línea v
     "Distribuidora Uno",
   );
   await user.selectOptions(within(dialog).getByLabelText("Condición"), "contado");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Harina",
-  );
+  await chooseItem(dialog, user, "Harina");
 
   expect(within(dialog).queryByLabelText("Unidad")).not.toBeInTheDocument();
   await user.type(within(dialog).getByLabelText("Cantidad (kg)"), "25");
@@ -390,10 +401,7 @@ async function fillMinimalPurchase(
     within(dialog).getByLabelText("Condición"),
     "contado",
   );
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Harina",
-  );
+  await chooseItem(dialog, user, "Harina");
   await user.type(within(dialog).getByLabelText(/^Cantidad/), "1");
   await user.type(within(dialog).getByLabelText(/^Costo/), "3000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -1203,7 +1211,7 @@ it("al escanear un código del fabricante, el producto queda elegido en cómo se
 
   await scan(dialog, user, "7702004003508");
 
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("2");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveDisplayValue("Aceite");
   expect(within(dialog).getByLabelText("Cantidad (presentaciones)")).toHaveFocus();
   expect(within(dialog).queryByRole("table")).not.toBeInTheDocument();
   expect(posted).toBe(false);
@@ -1231,7 +1239,7 @@ it("el Enter de Costo unitario agrega la línea, la deja vacía y devuelve el cu
   expect(filas).toHaveLength(2);
   expect(within(filas[1]).getByText("Aceite")).toBeInTheDocument();
   expect(within(filas[1]).getByText("10.000 COP")).toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveValue("");
   expect(within(dialog).getByLabelText(/^Cantidad/)).toHaveValue("");
   expect(within(dialog).getByLabelText(/^Costo/)).toHaveValue("");
   expect(within(dialog).getByLabelText("Código de barras")).toHaveFocus();
@@ -1266,7 +1274,7 @@ it("un código que no existe muestra el aviso, no elige nada y vacía el campo",
       "No hay ningún producto activo con el código de barras 1234567890123",
     ),
   ).toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveValue("");
   expect(within(dialog).getByLabelText("Código de barras")).toHaveValue("");
 });
 
@@ -1281,7 +1289,7 @@ it("un código de Caleb (P0002) no encuentra el producto", async () => {
       "No hay ningún producto activo con el código de barras P0002",
     ),
   ).toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveValue("");
 });
 
 it("el código de un producto inactivo no lo encuentra", async () => {
@@ -1295,7 +1303,7 @@ it("el código de un producto inactivo no lo encuentra", async () => {
       "No hay ningún producto activo con el código de barras 7700000000001",
     ),
   ).toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveValue("");
 });
 
 it("escanear un producto que ya está en el carrito pregunta con las cantidades de todas sus líneas", async () => {
@@ -1304,10 +1312,7 @@ it("escanear un producto que ya está en el carrito pregunta con las cantidades 
 
   await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
   // Una segunda línea del mismo producto, elegida a mano
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Aceite",
-  );
+  await chooseItem(dialog, user, "Aceite");
   await user.type(within(dialog).getByLabelText(/^Cantidad/), "12");
   await user.type(within(dialog).getByLabelText(/^Costo/), "9000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -1325,7 +1330,7 @@ it("escanear un producto que ya está en el carrito pregunta con las cantidades 
     within(dialog).getByRole("button", { name: "No" }),
   ).toBeInTheDocument();
   // Mientras pregunta, no lo elige
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveValue("");
 });
 
 it("con Sí queda elegido, el cursor en Cantidad y se agrega como línea nueva", async () => {
@@ -1336,7 +1341,7 @@ it("con Sí queda elegido, el cursor en Cantidad y se agrega como línea nueva",
   await scan(dialog, user, "7702004003508");
   await user.click(within(dialog).getByRole("button", { name: "Sí" }));
 
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("2");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveDisplayValue("Aceite");
   expect(within(dialog).getByLabelText(/^Cantidad/)).toHaveFocus();
   expect(
     within(dialog).queryByText(/ya está en el carrito/),
@@ -1363,7 +1368,7 @@ it("con No no se elige nada y el cursor vuelve a Código de barras", async () =>
   expect(
     within(dialog).queryByText(/ya está en el carrito/),
   ).not.toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveValue("");
   expect(within(dialog).getByLabelText("Código de barras")).toHaveFocus();
   expect(within(dialog).getAllByRole("row")).toHaveLength(2);
 });
@@ -1392,15 +1397,12 @@ it("escanear deja la línea vacía: no arrastra la cantidad ni el costo de una l
   const user = userEvent.setup();
   const dialog = await openDialogWithBarcodes(user);
 
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Harina",
-  );
+  await chooseItem(dialog, user, "Harina");
   await user.type(within(dialog).getByLabelText(/^Cantidad/), "5");
   await user.type(within(dialog).getByLabelText(/^Costo/), "78000");
   await scan(dialog, user, "7702004003508");
 
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("2");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveDisplayValue("Aceite");
   expect(within(dialog).getByLabelText(/^Cantidad/)).toHaveValue("");
   expect(within(dialog).getByLabelText(/^Costo/)).toHaveValue("");
 });
@@ -1410,10 +1412,7 @@ it("el aviso de código no encontrado se quita al elegir el producto en el despl
   const dialog = await openDialogWithBarcodes(user);
 
   await scan(dialog, user, "1234567890123");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Harina",
-  );
+  await chooseItem(dialog, user, "Harina");
 
   expect(
     within(dialog).queryByText(/No hay ningún producto activo/),
@@ -1426,10 +1425,7 @@ it("la tabla del carrito muestra la cantidad con su unidad: 2 presentaciones y 2
 
   // Aceite se compra por empaque; Harina, por kilo
   await scanAndAdd(dialog, user, "7702004003508", "2", "5000");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Harina",
-  );
+  await chooseItem(dialog, user, "Harina");
   await user.type(within(dialog).getByLabelText(/^Cantidad/), "25");
   await user.type(within(dialog).getByLabelText(/^Costo/), "3000");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -1592,7 +1588,7 @@ it("al guardar, el ítem entra al carrito como 12 presentaciones a su costo y el
   ).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Código de barras")).toHaveFocus();
   // La línea queda vacía para el siguiente escaneo
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveValue("");
   expect(
     within(dialog).queryByText(/No hay ningún producto activo/),
   ).not.toBeInTheDocument();
@@ -1805,7 +1801,7 @@ it("después de registrar la compra, el producto nuevo aparece en la lista de pr
   const otra = await openAgain(user);
   await scan(otra, user, CODIGO_NUEVO);
 
-  expect(within(otra).getByLabelText("Producto o insumo")).toHaveValue("4");
+  expect(within(otra).getByRole("combobox", { name: "Producto o insumo" })).toHaveDisplayValue("Shampoo");
 });
 
 async function openAgain(user: ReturnType<typeof userEvent.setup>) {
@@ -1917,7 +1913,7 @@ it("al asignar, guarda el código y quita la casilla en su propia petición; el 
     codigo_fabricante: CODIGO_NUEVO,
     sin_codigo_fabricante: false,
   });
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("5");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveDisplayValue("Azúcar");
   expect(within(dialog).getByLabelText("Cantidad (kg)")).toHaveFocus();
   expect(
     within(dialog).queryByText(/No hay ningún producto activo/),
@@ -1955,13 +1951,10 @@ it("después de asignar, escanear ese código encuentra el producto", async () =
   await user.click(within(asignar).getByRole("button", { name: "Asignar" }));
   await waitFor(() => expect(listaActualizada).toBe(true));
   // Elige otro a mano y vuelve a escanear el código asignado
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto o insumo"),
-    "Harina",
-  );
+  await chooseItem(dialog, user, "Harina");
   await scan(dialog, user, CODIGO_NUEVO);
 
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("5");
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveDisplayValue("Azúcar");
 });
 
 it("si el backend rechaza la asignación, muestra el mensaje, la lista sigue abierta y no elige nada", async () => {
@@ -1994,7 +1987,11 @@ it("si el backend rechaza la asignación, muestra el mensaje, la lista sigue abi
   expect(
     screen.getByRole("dialog", { name: `Asignar el código ${CODIGO_NUEVO}` }),
   ).toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Producto o insumo")).toHaveValue("");
+  // `hidden`: con «Asignar» abierta encima, Chakra oculta la ventana de la compra a los lectores
+  // de pantalla, y getByRole no busca en lo oculto
+  expect(
+    within(dialog).getByRole("combobox", { name: "Producto o insumo", hidden: true }),
+  ).toHaveValue("");
 });
 
 // Historia 8l: avisar de un producto parecido al crear uno desde la compra
@@ -2013,4 +2010,95 @@ it("al crear un producto nuevo desde la compra, escribir «Harina de trigo» mue
 
   expect(within(form).getByText("Ya tienes con un nombre parecido:")).toBeInTheDocument();
   expect(within(form).getByText("Harina · P0012")).toBeInTheDocument();
+});
+
+// Historia 8m: buscar escribiendo en «Producto o insumo»
+const HARINA_MAIZ = { ...HARINA, id: 40, codigo: "P0040", nombre: "Harina de maíz" };
+const AZUCAR_8M = { ...HARINA, id: 41, codigo: "P0041", nombre: "Azúcar" };
+
+async function openDialogToSearch(user: ReturnType<typeof userEvent.setup>) {
+  mockBase();
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([HARINA, HARINA_MAIZ, AZUCAR_8M])),
+  );
+  return openDialog(user);
+}
+
+// Los nombres que muestra la lista de «Producto o insumo» abierta
+function listedItems() {
+  return within(screen.getByRole("listbox"))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+}
+
+it("escribir «harin» en «Producto o insumo» muestra solo «Harina» y «Harina de maíz»", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogToSearch(user);
+
+  await typeInItemField(dialog, user, "harin");
+
+  expect(listedItems()).toEqual(["Harina", "Harina de maíz"]);
+});
+
+it("escribir «azucar» en «Producto o insumo» muestra «Azúcar»", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogToSearch(user);
+
+  await typeInItemField(dialog, user, "azucar");
+
+  expect(listedItems()).toEqual(["Azúcar"]);
+});
+
+it("elegir con el mouse deja el producto en la línea («Cantidad (kg)», «Costo por kg») y pasa el cursor a «Cantidad»", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogToSearch(user);
+
+  await typeInItemField(dialog, user, "harin");
+  await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Harina" }));
+
+  expect(
+    within(dialog).getByRole("combobox", { name: "Producto o insumo" }),
+  ).toHaveDisplayValue("Harina");
+  expect(within(dialog).getByLabelText("Cantidad (kg)")).toHaveFocus();
+  expect(within(dialog).getByLabelText("Costo por kg")).toBeInTheDocument();
+});
+
+it("elegir con las flechas y Enter deja el producto en la línea y pasa el cursor a «Cantidad»", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogToSearch(user);
+
+  await typeInItemField(dialog, user, "harin");
+  await user.keyboard("{ArrowDown}{Enter}");
+
+  expect(
+    within(dialog).getByRole("combobox", { name: "Producto o insumo" }),
+  ).toHaveDisplayValue("Harina");
+  expect(within(dialog).getByLabelText("Cantidad (kg)")).toHaveFocus();
+});
+
+it("al agregar la línea, «Producto o insumo» queda vacío", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogToSearch(user);
+
+  await chooseItem(dialog, user, "Harina");
+  await user.type(within(dialog).getByLabelText(/^Cantidad/), "50");
+  await user.type(within(dialog).getByLabelText(/^Costo/), "3000");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+
+  expect(within(dialog).getByRole("cell", { name: "Harina" })).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("combobox", { name: "Producto o insumo" }),
+  ).toHaveValue("");
+});
+
+it("escribir «xyz» dice «No hay productos con ese nombre» y no elige ninguno", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogToSearch(user);
+
+  await typeInItemField(dialog, user, "xyz");
+
+  expect(
+    within(screen.getByRole("listbox")).getByText("No hay productos con ese nombre"),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Cantidad")).toBeInTheDocument();
 });

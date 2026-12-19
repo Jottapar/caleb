@@ -1,5 +1,7 @@
 import {
   Button,
+  Combobox,
+  createListCollection,
   Dialog,
   Field,
   HStack,
@@ -13,6 +15,7 @@ import {
 import { useRef, useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
+import { normalizeText } from "../../../shared/lib/normalizeText";
 import { PRESENTATION } from "../../../shared/lib/units";
 import { boughtByPackage, purchaseUnitLabel, type Item } from "../../items";
 import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
@@ -88,6 +91,9 @@ export function CreatePurchaseInvoiceDialog({
 
   // Lo que se está escribiendo para agregar una línea al carrito
   const [itemId, setItemId] = useState("");
+  // Lo que se ve escrito en «Producto o insumo» (historia 8m): lo que el usuario va buscando o el
+  // nombre del producto elegido
+  const [busqueda, setBusqueda] = useState("");
   const [cantidad, setCantidad] = useState("");
   const [costoUnitario, setCostoUnitario] = useState("");
   // Lo que escribe el lector (historia 8f) y el aviso del último código que no encontró nada
@@ -114,12 +120,22 @@ export function CreatePurchaseInvoiceDialog({
   const item = productos.find(
     (candidate) => candidate.id.toString() === itemId,
   );
+  // Los que contienen lo escrito, sin mayúsculas ni tildes, igual que el buscador de Productos
+  const encontrados = createListCollection({
+    items: productos.filter((candidate) =>
+      normalizeText(candidate.nombre).includes(normalizeText(busqueda)),
+    ),
+    itemToString: (candidate) => candidate.nombre,
+    itemToValue: (candidate) => candidate.id.toString(),
+  });
 
   const subtotal = lineas.reduce((suma, linea) => suma + lineTotal(linea), 0);
   const total = subtotal + Number(impuestosTotal || 0);
 
-  function handleItemChange(nuevoId: string) {
-    setItemId(nuevoId);
+  // Elige el producto de la línea y deja su nombre en el campo; con null, la línea queda sin producto
+  function handleItemChange(elegido: LineProduct | null) {
+    setItemId(elegido ? elegido.id.toString() : "");
+    setBusqueda(elegido?.nombre ?? "");
     // Ya se eligió un producto: el aviso de un código que no existía no aplica
     setCodigoNoEncontrado("");
   }
@@ -127,7 +143,7 @@ export function CreatePurchaseInvoiceDialog({
   // Deja el producto elegido en la línea, como si se hubiera elegido en el desplegable, y pasa el
   // cursor a la cantidad.
   function selectScanned(scanned: LineProduct) {
-    handleItemChange(scanned.id.toString());
+    handleItemChange(scanned);
     cantidadRef.current?.focus();
   }
 
@@ -143,6 +159,7 @@ export function CreatePurchaseInvoiceDialog({
     // producto, que no se llenan solos) y se cierra la pregunta de un repetido anterior.
     setCodigo("");
     setItemId("");
+    setBusqueda("");
     setCantidad("");
     setCostoUnitario("");
     setRepetido(null);
@@ -175,6 +192,7 @@ export function CreatePurchaseInvoiceDialog({
     ]);
     setCodigoNoEncontrado("");
     setItemId("");
+    setBusqueda("");
     setCantidad("");
     setCostoUnitario("");
     setCreatingItem(null);
@@ -183,7 +201,7 @@ export function CreatePurchaseInvoiceDialog({
   // Ya guardado con su código, queda elegido en la línea como uno escaneado; el cursor lo pone
   // en «Cantidad» el diálogo al cerrarse.
   function handleCodeAssigned(assigned: Item) {
-    handleItemChange(assigned.id.toString());
+    handleItemChange(assigned);
     setAssigningCode("");
   }
 
@@ -226,6 +244,7 @@ export function CreatePurchaseInvoiceDialog({
     // La línea queda vacía para la siguiente, sin avisos de un escaneo anterior
     setCodigoNoEncontrado("");
     setItemId("");
+    setBusqueda("");
     setCantidad("");
     setCostoUnitario("");
   }
@@ -345,24 +364,41 @@ export function CreatePurchaseInvoiceDialog({
                       }}
                     />
                   </Field.Root>
-                  <Field.Root>
-                    <Field.Label>Producto o insumo</Field.Label>
-                    <NativeSelect.Root>
-                      <NativeSelect.Field
-                        value={itemId}
-                        onChange={(event) =>
-                          handleItemChange(event.target.value)
-                        }
-                      >
-                        <option value="">Elige un ítem</option>
-                        {productos.map((candidate) => (
-                          <option key={candidate.id} value={candidate.id}>
-                            {candidate.nombre}
-                          </option>
+                  {/* Se escribe parte del nombre y se elige de la lista (historia 8m) */}
+                  <Combobox.Root
+                    collection={encontrados}
+                    value={itemId ? [itemId] : []}
+                    onInputValueChange={(details) => setBusqueda(details.inputValue)}
+                    onValueChange={(details) => {
+                      const elegido = productos.find(
+                        (candidate) => candidate.id.toString() === details.value[0],
+                      );
+                      handleItemChange(elegido ?? null);
+                      // Como al escanear: elegido, el cursor pasa a la cantidad (decisión del 2026-12-18)
+                      if (elegido) {
+                        cantidadRef.current?.focus();
+                      }
+                    }}
+                    openOnClick
+                  >
+                    <Combobox.Label>Producto o insumo</Combobox.Label>
+                    <Combobox.Control>
+                      <Combobox.Input placeholder="Elige un ítem" />
+                      <Combobox.IndicatorGroup>
+                        <Combobox.Trigger />
+                      </Combobox.IndicatorGroup>
+                    </Combobox.Control>
+                    <Combobox.Positioner>
+                      <Combobox.Content>
+                        <Combobox.Empty>No hay productos con ese nombre</Combobox.Empty>
+                        {encontrados.items.map((candidate) => (
+                          <Combobox.Item key={candidate.id} item={candidate}>
+                            <Combobox.ItemText>{candidate.nombre}</Combobox.ItemText>
+                          </Combobox.Item>
                         ))}
-                      </NativeSelect.Field>
-                    </NativeSelect.Root>
-                  </Field.Root>
+                      </Combobox.Content>
+                    </Combobox.Positioner>
+                  </Combobox.Root>
                   <Field.Root>
                     {/* «Cantidad (botellas)», «Cantidad (kg)»; sin producto, «Cantidad» */}
                     <Field.Label>

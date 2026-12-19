@@ -16,6 +16,16 @@ if (!URL.createObjectURL) {
   URL.revokeObjectURL = () => {};
 }
 
+// jsdom tampoco trae ResizeObserver, y la lista del Combobox de Chakra lo usa para ubicarse
+// debajo del campo. En los tests no hay pantalla que medir: basta con que exista.
+if (!window.ResizeObserver) {
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
