@@ -2154,6 +2154,8 @@ it("en el detalle de una compra activa, «Editar» muestra el número sin dejar 
     // Las líneas y el impuesto van siempre (historia 8n); iguales, el backend no rehace nada
     impuestos_total: "28500",
     lineas: [{ item_id: 1, cantidad: "50", unidad: "kg", costo_unitario: "3000" }],
+    // La condición también va siempre (historia 8o); a contado, sin vencimiento
+    condicion: "contado",
   });
   const nuevoDetalle = screen.getByRole("dialog", { name: "Compra FAC-100" });
   expect(within(nuevoDetalle).getByText("Proveedor: Distribuidora Tres")).toBeInTheDocument();
@@ -2268,6 +2270,7 @@ it("al editar, corrige la cantidad, el costo y el impuesto y los envía al guard
       notas: "Llegó una caja golpeada",
       impuestos_total: "20000",
       lineas: [{ item_id: 1, cantidad: "40", unidad: "kg", costo_unitario: "3200" }],
+      condicion: "contado",
     }),
   );
 });
@@ -2358,4 +2361,52 @@ it("al corregir una compra, vuelve a pedir los productos para ver sus existencia
   await user.click(within(form).getByRole("button", { name: "Guardar" }));
 
   await waitFor(() => expect(pedidosDeProductos).toBeGreaterThan(antes));
+});
+
+// Historia 8o: cambiar la condición de una compra y su vencimiento
+it("al editar, pasa la compra a crédito con su vencimiento y lo envía al guardar", async () => {
+  let enviado: Record<string, unknown> = {};
+  const user = userEvent.setup();
+  server.use(
+    http.patch(`${PURCHASE_INVOICES_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(COMPRA_DETALLE);
+    }),
+  );
+
+  // COMPRA_DETALLE es de contado: no se ve el vencimiento
+  const form = await openEditForm(COMPRA_DETALLE, user);
+  expect(within(form).getByLabelText("Condición")).toHaveDisplayValue("Contado");
+  expect(within(form).queryByLabelText("Vencimiento")).not.toBeInTheDocument();
+
+  await user.selectOptions(within(form).getByLabelText("Condición"), "Crédito");
+  await user.type(within(form).getByLabelText("Vencimiento"), "2027-01-15");
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() =>
+    expect(enviado).toMatchObject({ condicion: "credito", fecha_vencimiento: "2027-01-15" }),
+  );
+});
+
+it("al editar una compra a crédito, pasarla a contado esconde el vencimiento y la envía sin vencimiento", async () => {
+  let enviado: Record<string, unknown> = {};
+  const user = userEvent.setup();
+  server.use(
+    http.patch(`${PURCHASE_INVOICES_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(COMPRA_DETALLE);
+    }),
+  );
+  const credito = { ...COMPRA_DETALLE, condicion: "credito", fecha_vencimiento: "2027-01-15" };
+
+  const form = await openEditForm(credito, user);
+  expect(within(form).getByLabelText("Condición")).toHaveDisplayValue("Crédito");
+  expect(within(form).getByLabelText("Vencimiento")).toHaveValue("2027-01-15");
+
+  await user.selectOptions(within(form).getByLabelText("Condición"), "Contado");
+  expect(within(form).queryByLabelText("Vencimiento")).not.toBeInTheDocument();
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() => expect(enviado).toMatchObject({ condicion: "contado" }));
+  expect(enviado).not.toHaveProperty("fecha_vencimiento");
 });

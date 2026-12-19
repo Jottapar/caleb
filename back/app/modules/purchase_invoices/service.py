@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import and_, func, or_
@@ -112,6 +113,18 @@ def _validate_new_codes_not_repeated(nuevos: list[ItemBase]) -> None:
             vistos.add(codigo)
 
 
+def _validate_condition(condicion: str, fecha_vencimiento: date | None, fecha_compra: date) -> None:
+    """La condicion y el vencimiento, al registrar y al cambiarlos (historia 8o): contado o
+    credito, y a credito un vencimiento obligatorio que no sea anterior a la fecha de la compra.
+    A contado el vencimiento no se mira: es la fecha de la compra."""
+    if condicion not in VALID_CONDITIONS:
+        raise BusinessError(f"Condicion invalida: {condicion}")
+    if condicion == "credito" and fecha_vencimiento is None:
+        raise BusinessError("La fecha de vencimiento es obligatoria en una compra a credito")
+    if condicion == "credito" and fecha_vencimiento < fecha_compra:
+        raise BusinessError("La fecha de vencimiento no puede ser anterior a la fecha de la compra")
+
+
 def _validate_line(linea: PurchaseInvoiceItemCreate, producto: Item | ItemBase) -> None:
     """Lo que toda linea de compra cumple, al registrar y al corregir (historia 8n): cantidad y
     costo mayores que 0, y la unidad en como se compra el producto."""
@@ -140,12 +153,7 @@ def create_purchase_invoice(
     fecha = today_in_colombia()
     if not data.lineas:
         raise BusinessError("La compra debe tener al menos una linea")
-    if data.condicion not in VALID_CONDITIONS:
-        raise BusinessError(f"Condicion invalida: {data.condicion}")
-    if data.condicion == "credito" and data.fecha_vencimiento is None:
-        raise BusinessError("La fecha de vencimiento es obligatoria en una compra a credito")
-    if data.condicion == "credito" and data.fecha_vencimiento < fecha:
-        raise BusinessError("La fecha de vencimiento no puede ser anterior a la fecha de la compra")
+    _validate_condition(data.condicion, data.fecha_vencimiento, fecha)
     # El 0 se permite: una compra sin IVA
     if data.impuestos_total < 0:
         raise BusinessError("El impuesto de la compra no puede ser negativo")
@@ -348,6 +356,14 @@ def update_purchase_invoice(
         raise BusinessError("La compra debe tener al menos una linea")
     if cambios.get("impuestos_total", 0) < 0:
         raise BusinessError("El impuesto de la compra no puede ser negativo")
+    if "condicion" in cambios or "fecha_vencimiento" in cambios:
+        condicion = cambios.get("condicion", invoice.condicion)
+        # Si sigue a credito y no llega otro vencimiento, vale el que tiene. Si pasa a credito, el
+        # vencimiento tiene que llegar: el de contado es solo la fecha de la compra.
+        vencimiento_actual = invoice.fecha_vencimiento if invoice.condicion == "credito" else None
+        _validate_condition(
+            condicion, cambios.get("fecha_vencimiento", vencimiento_actual), invoice.fecha
+        )
     tercero_id = cambios.get("tercero_id", invoice.tercero_id)
     # Solo si cambia: mantener el que ya tiene se permite aunque hoy este inactivo o eliminado
     # (decision del 2026-12-18). Uno nuevo se valida como al registrar, y el numero de la compra
@@ -361,19 +377,40 @@ def update_purchase_invoice(
     # Va antes de tocar el encabezado: `_replace_lines` valida las lineas antes de escribir.
     if lineas is not None and not _same_lines(session, invoice, data.lineas):
         _replace_lines(session, invoice, empresa_id, data.lineas)
+    condicion_antes = invoice.condicion
     invoice.sqlmodel_update(cambios)
+    # A contado el vencimiento no se mira, como al registrar: es la fecha de la compra, aunque
+    # llegue otro (historia 8o)
+    if invoice.condicion == "contado":
+        invoice.fecha_vencimiento = invoice.fecha
     # Con lineas nuevas o con otro impuesto, el total cambia
     invoice.total = invoice.subtotal + invoice.impuestos_total
-    if invoice.condicion == "contado":
-        # El pago de contado es el mismo: solo cambia su monto, y conserva su fecha (historia 8n)
-        pago = session.exec(
-            select(AccountPayablePayment).where(
-                AccountPayablePayment.factura_compra_id == invoice.id,
-                AccountPayablePayment.estado == "activo",
+    pago_activo = session.exec(
+        select(AccountPayablePayment).where(
+            AccountPayablePayment.factura_compra_id == invoice.id,
+            AccountPayablePayment.estado == "activo",
+        )
+    ).first()
+    if condicion_antes == "contado" and invoice.condicion == "credito":
+        # Pasa a credito (historia 8o): el pago de contado se anula, no se borra, y deja de contar
+        pago_activo.estado = "anulado"
+        session.add(pago_activo)
+    elif condicion_antes == "credito" and invoice.condicion == "contado":
+        # Pasa a contado (historia 8o): queda pagada por el total. El pago lleva la fecha de hoy,
+        # el dia en que se hace el cambio (decision 2 de la 8o).
+        session.add(
+            AccountPayablePayment(
+                empresa_id=empresa_id,
+                factura_compra_id=invoice.id,
+                monto=invoice.total,
+                fecha=today_in_colombia(),
+                nota="Pago de contado",
             )
-        ).one()
-        pago.monto = invoice.total
-        session.add(pago)
+        )
+    elif invoice.condicion == "contado":
+        # El pago de contado es el mismo: solo cambia su monto, y conserva su fecha (historia 8n)
+        pago_activo.monto = invoice.total
+        session.add(pago_activo)
     session.add(invoice)
     session.commit()
     return _with_lines(session, invoice)
@@ -493,7 +530,8 @@ def _replace_lines(
     for linea, item in zip(lineas, items):
         session.add(_line_movement(item, linea, invoice, "entrada"))
         # El producto toma el costo de la linea (historia 8c); si viene en varias, gana la ultima.
-        # Solo si esta es su ultima compra: una mas reciente ya le dejo su costo (decision 2 de la 8n)
+        # Solo si esta es su ultima compra: una mas reciente ya le dejo su costo (decision 2 de
+        # la 8n)
         if not _has_newer_purchase(session, invoice, item.id):
             item.costo = linea.costo_unitario
             session.add(item)

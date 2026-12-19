@@ -40,6 +40,9 @@ class PurchaseInvoiceUpdate(SQLModel):
     notas: str | None = None
     impuestos_total: Decimal | None = None
     lineas: list[PurchaseInvoiceItemCreate] | None = None
+    # Historia 8o: contado o credito, y el vencimiento (solo a credito)
+    condicion: str | None = None
+    fecha_vencimiento: date | None = None
 
 
 class PurchaseInvoiceItemRead(SQLModel):

@@ -69,4 +69,6 @@ export type PurchaseInvoiceUpdate = {
     unidad: string;
     costo_unitario: string;
   }[];
+  condicion: string; // contado, credito (historia 8o)
+  fecha_vencimiento?: string; // "2027-01-15"; solo se envía a crédito
 };

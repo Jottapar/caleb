@@ -45,6 +45,11 @@ export function EditPurchaseInvoiceDialog({
 }: Props) {
   const [terceroId, setTerceroId] = useState(purchaseInvoice.tercero_id.toString());
   const [notas, setNotas] = useState(purchaseInvoice.notas);
+  // A contado el vencimiento es la fecha de la compra y no se escribe: el campo empieza vacío
+  const [condicion, setCondicion] = useState(purchaseInvoice.condicion);
+  const [fechaVencimiento, setFechaVencimiento] = useState(
+    purchaseInvoice.condicion === "credito" ? purchaseInvoice.fecha_vencimiento : "",
+  );
   // Las líneas como se escriben: "50.0000" se muestra "50" y "3000.00", "3000"
   const [lineas, setLineas] = useState<PurchaseInvoiceCartLine[]>(
     purchaseInvoice.lineas.map((linea) => ({
@@ -109,6 +114,9 @@ export function EditPurchaseInvoiceDialog({
         unidad: linea.unidad,
         costo_unitario: linea.costoUnitario,
       })),
+      condicion,
+      // Como al registrar: el vencimiento solo va a crédito
+      ...(condicion === "credito" && { fecha_vencimiento: fechaVencimiento }),
     });
   }
 
@@ -145,6 +153,28 @@ export function EditPurchaseInvoiceDialog({
                 <Field.Label>Notas</Field.Label>
                 <Textarea value={notas} onChange={(event) => setNotas(event.target.value)} />
               </Field.Root>
+              <Field.Root>
+                <Field.Label>Condición</Field.Label>
+                <NativeSelect.Root>
+                  <NativeSelect.Field
+                    value={condicion}
+                    onChange={(event) => setCondicion(event.target.value)}
+                  >
+                    <option value="contado">Contado</option>
+                    <option value="credito">Crédito</option>
+                  </NativeSelect.Field>
+                </NativeSelect.Root>
+              </Field.Root>
+              {condicion === "credito" && (
+                <Field.Root>
+                  <Field.Label>Vencimiento</Field.Label>
+                  <Input
+                    type="date"
+                    value={fechaVencimiento}
+                    onChange={(event) => setFechaVencimiento(event.target.value)}
+                  />
+                </Field.Root>
+              )}
               <HStack align="end">
                 <ProductCombobox
                   products={items}
