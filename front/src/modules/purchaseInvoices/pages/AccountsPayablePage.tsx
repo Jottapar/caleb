@@ -1,0 +1,46 @@
+import { Center, Heading, Spinner, Stack, Text } from "@chakra-ui/react";
+import { useState } from "react";
+
+import { AccountsPayableTable } from "../components/AccountsPayableTable";
+import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
+import { useAccountsPayable } from "../hooks/useAccountsPayable";
+import type { PurchaseInvoice } from "../types";
+
+// «Cuentas por pagar» (historia 9): las compras a crédito que todavía se deben
+export function AccountsPayablePage() {
+  const accountsPayable = useAccountsPayable();
+  // La compra cuyo detalle está abierto; null si no hay ninguno
+  const [viewingPurchase, setViewingPurchase] = useState<PurchaseInvoice | null>(null);
+
+  return (
+    <Stack gap="6">
+      <Heading size="xl">Cuentas por pagar</Heading>
+
+      {accountsPayable.isPending && (
+        <Center py="8">
+          <Spinner />
+        </Center>
+      )}
+
+      {accountsPayable.isError && (
+        <Text color="fg.error">No pudimos cargar las cuentas por pagar. Intenta de nuevo.</Text>
+      )}
+
+      {accountsPayable.data && accountsPayable.data.length === 0 && (
+        <Text color="fg.muted">No tienes cuentas por pagar pendientes.</Text>
+      )}
+
+      {accountsPayable.data && accountsPayable.data.length > 0 && (
+        <AccountsPayableTable purchaseInvoices={accountsPayable.data} onView={setViewingPurchase} />
+      )}
+
+      {/* El mismo detalle de Compras: solo muestra, sin acciones */}
+      {viewingPurchase && (
+        <PurchaseInvoiceDetailDialog
+          purchaseInvoice={viewingPurchase}
+          onClose={() => setViewingPurchase(null)}
+        />
+      )}
+    </Stack>
+  );
+}

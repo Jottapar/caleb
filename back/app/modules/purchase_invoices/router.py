@@ -29,6 +29,11 @@ def list_purchase_invoices(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_purchase_invoices(session, empresa_id)
 
 
+@router.get("/accounts-payable", response_model=list[PurchaseInvoiceRead])
+def list_accounts_payable(session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.list_accounts_payable(session, empresa_id)
+
+
 @router.patch("/{purchase_invoice_id}", response_model=PurchaseInvoiceRead)
 def update_purchase_invoice(
     purchase_invoice_id: int,

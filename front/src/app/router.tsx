@@ -6,7 +6,7 @@ import { CompanyName, LoginPage, LogoutButton, RequireAuth } from "../modules/au
 import { CompanyPage } from "../modules/company";
 import { HomePage } from "../modules/home";
 import { ItemsPage } from "../modules/items";
-import { PurchaseInvoicesPage } from "../modules/purchaseInvoices";
+import { AccountsPayablePage, PurchaseInvoicesPage } from "../modules/purchaseInvoices";
 import { AccountsReceivablePage, ReceiptsPage } from "../modules/receipts";
 import { ThirdPartiesPage } from "../modules/thirdParties";
 import { UsersPage } from "../modules/users";
@@ -40,6 +40,9 @@ const nav = (
     </Link>
     <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
       <RouterLink to="/compras">Compras</RouterLink>
+    </Link>
+    <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
+      <RouterLink to="/cuentas-por-pagar">Cuentas por pagar</RouterLink>
     </Link>
     {/* Empresa es un submenú: sus datos y sus usuarios son dos páginas distintas. */}
     <Menu.Root>
@@ -98,6 +101,7 @@ export const router = createBrowserRouter([
       { path: "recibos", element: <ReceiptsPage /> },
       { path: "cuentas-por-cobrar", element: <AccountsReceivablePage /> },
       { path: "compras", element: <PurchaseInvoicesPage /> },
+      { path: "cuentas-por-pagar", element: <AccountsPayablePage /> },
       { path: "empresa", element: <CompanyPage /> },
       { path: "empresa/usuarios", element: <UsersPage /> },
     ],

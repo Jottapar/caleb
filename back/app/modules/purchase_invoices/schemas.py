@@ -68,4 +68,6 @@ class PurchaseInvoiceRead(SQLModel):
     impuestos_total: Decimal
     total: Decimal
     notas: str
+    # La deuda (historia 9): el total menos la suma de los pagos activos. Se calcula, no se guarda
+    saldo: Decimal
     lineas: list[PurchaseInvoiceItemRead]

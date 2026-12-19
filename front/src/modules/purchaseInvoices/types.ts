@@ -14,6 +14,7 @@ export type PurchaseInvoice = {
   impuestos_total: string;
   total: string;
   notas: string;
+  saldo: string; // la deuda (historia 9): el total menos los pagos activos; la calcula el backend
   lineas: PurchaseInvoiceItem[];
 };
 

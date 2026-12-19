@@ -285,6 +285,18 @@ def active_purchase_lines():
     return select(PurchaseInvoiceItem).where(PurchaseInvoiceItem.deleted_at.is_(None))
 
 
+def _paid(session: Session, invoice: PurchaseInvoice) -> Decimal:
+    """Lo pagado de una compra: la suma de sus pagos activos. Un pago anulado no cuenta."""
+    pagos = session.exec(
+        select(AccountPayablePayment).where(
+            AccountPayablePayment.factura_compra_id == invoice.id,
+            AccountPayablePayment.estado == "activo",
+        )
+    ).all()
+    # Empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00" como cualquier monto
+    return sum((pago.monto for pago in pagos), Decimal("0.00"))
+
+
 def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRead:
     session.refresh(invoice)
     lineas = session.exec(
@@ -297,6 +309,7 @@ def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRe
     return PurchaseInvoiceRead(
         **invoice.model_dump(),
         proveedor_nombre=proveedor.nombre,
+        saldo=invoice.total - _paid(session, invoice),
         lineas=[PurchaseInvoiceItemRead(**linea.model_dump()) for linea in lineas],
     )
 
@@ -313,6 +326,22 @@ def list_purchase_invoices(session: Session, empresa_id: int) -> list[PurchaseIn
     invoices = session.exec(
         active_purchase_invoices()
         .where(PurchaseInvoice.empresa_id == empresa_id)
+        .order_by(PurchaseInvoice.fecha.desc(), PurchaseInvoice.id.desc())
+    ).all()
+    return [_with_lines(session, invoice) for invoice in invoices]
+
+
+def list_accounts_payable(session: Session, empresa_id: int) -> list[PurchaseInvoiceRead]:
+    """Las compras a credito de la empresa, para «Cuentas por pagar» (historia 9)."""
+    # La mas reciente primero, como la lista de Compras
+    invoices = session.exec(
+        active_purchase_invoices()
+        .where(
+            PurchaseInvoice.empresa_id == empresa_id,
+            PurchaseInvoice.condicion == "credito",
+            # Una cancelada no se debe: al cancelarla se anularon sus pagos, pero ya no se va a pagar
+            PurchaseInvoice.estado == "emitido",
+        )
         .order_by(PurchaseInvoice.fecha.desc(), PurchaseInvoice.id.desc())
     ).all()
     return [_with_lines(session, invoice) for invoice in invoices]
