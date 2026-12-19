@@ -23,6 +23,7 @@ import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetail
 import { EditPurchaseInvoiceDialog } from "../components/EditPurchaseInvoiceDialog";
 import { PurchaseInvoiceTable } from "../components/PurchaseInvoiceTable";
 import { useCancelPurchaseInvoice } from "../hooks/useCancelPurchaseInvoice";
+import { useDeletePurchaseInvoice } from "../hooks/useDeletePurchaseInvoice";
 import { useUpdatePurchaseInvoice } from "../hooks/useUpdatePurchaseInvoice";
 import { useCreatePurchaseInvoice } from "../hooks/useCreatePurchaseInvoice";
 import { usePurchaseInvoices } from "../hooks/usePurchaseInvoices";
@@ -36,6 +37,7 @@ const GENERIC_CREATE_ERROR =
   "No se pudo registrar la compra. Intenta de nuevo.";
 const GENERIC_CANCEL_ERROR = "No se pudo cancelar la compra. Intenta de nuevo.";
 const GENERIC_EDIT_ERROR = "No se pudo guardar la compra. Intenta de nuevo.";
+const GENERIC_DELETE_ERROR = "No se pudo eliminar la compra. Intenta de nuevo.";
 
 // "todas" no es un estado: es la ausencia de filtro.
 type StatusFilter = "todas" | "emitido" | "anulado";
@@ -79,6 +81,7 @@ export function PurchaseInvoicesPage() {
   const createPurchaseInvoice = useCreatePurchaseInvoice();
   const cancelPurchaseInvoice = useCancelPurchaseInvoice();
   const updatePurchaseInvoice = useUpdatePurchaseInvoice();
+  const deletePurchaseInvoice = useDeletePurchaseInvoice();
   const [creating, setCreating] = useState(false);
   // El número de la última compra registrada, para avisar que quedó guardada ("" = sin aviso).
   // Mientras no exista la lista de compras (historia 8b), este aviso es lo único que la confirma.
@@ -89,6 +92,8 @@ export function PurchaseInvoicesPage() {
   const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
   // La compra que se está por cancelar: la confirmación está abierta (null = cerrada)
   const [canceling, setCanceling] = useState<PurchaseInvoice | null>(null);
+  // La compra cancelada que se está por eliminar: la confirmación está abierta (null = cerrada)
+  const [deleting, setDeleting] = useState<PurchaseInvoice | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [proveedorFilter, setProveedorFilter] = useState("");
@@ -202,6 +207,22 @@ export function PurchaseInvoicesPage() {
     );
   }
 
+  // Como al cancelar: el detalle se cierra y queda abierta solo la confirmación
+  function handleDeleteRequest() {
+    deletePurchaseInvoice.reset();
+    setDeleting(viewing);
+    setViewing(null);
+  }
+
+  function handleConfirmDelete() {
+    if (!deleting) {
+      return;
+    }
+    deletePurchaseInvoice.mutate(deleting.id, {
+      onSuccess: () => setDeleting(null),
+    });
+  }
+
   function handleConfirmCancel() {
     if (!canceling) {
       return;
@@ -222,6 +243,10 @@ export function PurchaseInvoicesPage() {
 
   const cancelErrorMessage = cancelPurchaseInvoice.isError
     ? (backendMessage(cancelPurchaseInvoice.error) ?? GENERIC_CANCEL_ERROR)
+    : null;
+
+  const deleteErrorMessage = deletePurchaseInvoice.isError
+    ? (backendMessage(deletePurchaseInvoice.error) ?? GENERIC_DELETE_ERROR)
     : null;
 
   const editErrorMessage = updatePurchaseInvoice.isError
@@ -300,6 +325,7 @@ export function PurchaseInvoicesPage() {
           onClose={() => setViewing(null)}
           onCancelRequest={handleCancelRequest}
           onEditRequest={handleEditRequest}
+          onDeleteRequest={handleDeleteRequest}
         />
       )}
       {editing && (
@@ -353,6 +379,49 @@ export function PurchaseInvoicesPage() {
                     onClick={handleConfirmCancel}
                   >
                     Cancelar compra
+                  </Button>
+                </HStack>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
+      )}
+      {deleting && (
+        <Dialog.Root
+          role="alertdialog"
+          open
+          onOpenChange={(details) => !details.open && setDeleting(null)}
+        >
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Eliminar compra {deleting.numero_documento}</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Text>
+                  ¿Seguro que quieres eliminar la compra {deleting.numero_documento}? Se oculta de
+                  la lista y no se puede restaurar. Lo que entró y su pago ya se devolvieron al
+                  cancelarla.
+                </Text>
+                {/* Si el backend la rechaza, la confirmación queda abierta con el motivo a la vista */}
+                {deleteErrorMessage && (
+                  <Text color="fg.error" mt="2">
+                    {deleteErrorMessage}
+                  </Text>
+                )}
+              </Dialog.Body>
+              <Dialog.Footer>
+                <HStack>
+                  <Button variant="outline" onClick={() => setDeleting(null)}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    colorPalette="red"
+                    loading={deletePurchaseInvoice.isPending}
+                    onClick={handleConfirmDelete}
+                  >
+                    Eliminar compra
                   </Button>
                 </HStack>
               </Dialog.Footer>

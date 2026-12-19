@@ -22,6 +22,7 @@ type Props = {
   onClose: () => void;
   onCancelRequest: () => void;
   onEditRequest: () => void;
+  onDeleteRequest: () => void;
 };
 
 // El detalle de una compra (historia 8i). Muestra lo que se copió al comprar: no depende de cómo
@@ -31,6 +32,7 @@ export function PurchaseInvoiceDetailDialog({
   onClose,
   onCancelRequest,
   onEditRequest,
+  onDeleteRequest,
 }: Props) {
   return (
     <Dialog.Root
@@ -117,6 +119,12 @@ export function PurchaseInvoiceDetailDialog({
                   Cancelar compra
                 </Button>
               </HStack>
+            )}
+            {/* Solo una cancelada se elimina (historia 8e): una activa primero se cancela */}
+            {purchaseInvoice.estado === "anulado" && (
+              <Button colorPalette="red" variant="outline" onClick={onDeleteRequest}>
+                Eliminar
+              </Button>
             )}
           </Dialog.Footer>
         </Dialog.Content>

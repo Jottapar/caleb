@@ -2410,3 +2410,67 @@ it("al editar una compra a crédito, pasarla a contado esconde el vencimiento y 
   await waitFor(() => expect(enviado).toMatchObject({ condicion: "contado" }));
   expect(enviado).not.toHaveProperty("fecha_vencimiento");
 });
+
+// Historia 8e: eliminar una compra cancelada
+it("el detalle de una compra cancelada tiene «Eliminar»; la confirmación dice que se oculta y no se puede restaurar, y al confirmar se cierra y la compra deja de verse en la lista", async () => {
+  let compras = [{ ...COMPRA_DETALLE, estado: "anulado" }];
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json(compras)),
+    http.delete(`${PURCHASE_INVOICES_URL}/:id`, () => {
+      compras = [];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+
+  await user.click(within(detalle).getByRole("button", { name: "Eliminar" }));
+  const confirmacion = await screen.findByRole("alertdialog", { name: "Eliminar compra FAC-100" });
+  expect(
+    within(confirmacion).getByText(/Se oculta de la lista y no se puede restaurar/),
+  ).toBeInTheDocument();
+  await user.click(within(confirmacion).getByRole("button", { name: "Eliminar compra" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(await screen.findByText("No tienes compras registradas")).toBeInTheDocument();
+});
+
+it("el detalle de una compra activa no tiene «Eliminar»", async () => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail(COMPRA_DETALLE, user);
+
+  // Una activa primero se cancela
+  expect(within(dialog).queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
+});
+
+it("si el backend rechaza la eliminación, se ve su mensaje y la confirmación sigue abierta", async () => {
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () =>
+      HttpResponse.json([{ ...COMPRA_DETALLE, estado: "anulado" }]),
+    ),
+    http.delete(`${PURCHASE_INVOICES_URL}/:id`, () =>
+      HttpResponse.json(
+        { error: "not_found", message: "Compra con id 1 no encontrado" },
+        { status: 404 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+  await user.click(within(detalle).getByRole("button", { name: "Eliminar" }));
+  const confirmacion = await screen.findByRole("alertdialog", { name: "Eliminar compra FAC-100" });
+
+  await user.click(within(confirmacion).getByRole("button", { name: "Eliminar compra" }));
+
+  expect(
+    await within(confirmacion).findByText("Compra con id 1 no encontrado"),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("alertdialog", { name: "Eliminar compra FAC-100" })).toBeInTheDocument();
+});

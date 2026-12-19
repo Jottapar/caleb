@@ -301,10 +301,17 @@ def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRe
     )
 
 
+def active_purchase_invoices():
+    """El `select` de las compras que NO estan eliminadas (historia 8e). Es el unico filtro de
+    borrado logico de las compras: la lista y la busqueda por id parten de aqui. La validacion del
+    numero de factura y el consecutivo FCC no lo usan: el numero de una eliminada sigue ocupado."""
+    return select(PurchaseInvoice).where(PurchaseInvoice.deleted_at.is_(None))
+
+
 def list_purchase_invoices(session: Session, empresa_id: int) -> list[PurchaseInvoiceRead]:
     # La mas reciente primero; con la misma fecha, la ultima registrada (historia 8b)
     invoices = session.exec(
-        select(PurchaseInvoice)
+        active_purchase_invoices()
         .where(PurchaseInvoice.empresa_id == empresa_id)
         .order_by(PurchaseInvoice.fecha.desc(), PurchaseInvoice.id.desc())
     ).all()
@@ -312,8 +319,10 @@ def list_purchase_invoices(session: Session, empresa_id: int) -> list[PurchaseIn
 
 
 def _get_purchase_invoice(session: Session, invoice_id: int, empresa_id: int) -> PurchaseInvoice:
+    # active_purchase_invoices(): una compra eliminada no se edita, no se cancela ni se vuelve a
+    # eliminar; para la API no existe (historia 8e)
     invoice = session.exec(
-        select(PurchaseInvoice).where(
+        active_purchase_invoices().where(
             PurchaseInvoice.id == invoice_id, PurchaseInvoice.empresa_id == empresa_id
         )
     ).first()
@@ -584,3 +593,15 @@ def cancel_purchase_invoice(
     session.add(invoice)
     session.commit()
     return _with_lines(session, invoice)
+
+
+def delete_purchase_invoice(session: Session, invoice_id: int, empresa_id: int) -> None:
+    """Elimina una compra cancelada (historia 8e): borrado logico que la oculta de la lista. No
+    toca existencias ni pagos: cancelar ya los devolvio. El autor lo llena la auditoria."""
+    invoice = _get_purchase_invoice(session, invoice_id, empresa_id)
+    # Una activa primero se cancela (8k): ahi se devuelve lo que entro y se anulan los pagos
+    if invoice.estado != "anulado":
+        raise BusinessError("Solo se puede eliminar una compra cancelada; primero cancelala")
+    invoice.deleted_at = utc_now()
+    session.add(invoice)
+    session.commit()

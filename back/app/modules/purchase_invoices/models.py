@@ -29,6 +29,11 @@ class PurchaseInvoice(AuditMixin, table=True):
     impuestos_total: Decimal = Field(sa_type=Numeric(14, 2), default=0)
     total: Decimal = Field(sa_type=Numeric(14, 2), default=0)
     notas: str = Field(max_length=255, default="")
+    # Borrado logico (historia 8e): solo se elimina una compra cancelada, y eliminarla la oculta.
+    # Vacios mientras no este eliminada; `deleted_by_id` lo llena solo la auditoria
+    # (core/audit.py).
+    deleted_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
+    deleted_by_id: int | None = Field(default=None, foreign_key="usuarios.id")
 
 
 class PurchaseInvoiceItem(AuditMixin, table=True):
