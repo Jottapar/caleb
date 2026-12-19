@@ -1,25 +1,20 @@
 import {
   Button,
-  Combobox,
-  createListCollection,
   Dialog,
   Field,
   HStack,
   Input,
   NativeSelect,
   Stack,
-  Table,
   Text,
   Textarea,
 } from "@chakra-ui/react";
 import { useRef, useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
-import { normalizeText } from "../../../shared/lib/normalizeText";
-import { PRESENTATION } from "../../../shared/lib/units";
-import { boughtByPackage, purchaseUnitLabel, type Item } from "../../items";
+import { purchaseUnitLabel, type Item } from "../../items";
 import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
-import { quantityLabel } from "../purchaseInvoiceLabels";
+import { lineTotal, purchaseUnit, quantityLabel } from "../purchaseInvoiceLabels";
 import type {
   PurchaseInvoiceCartLine,
   PurchaseInvoiceCreate,
@@ -27,6 +22,8 @@ import type {
 } from "../types";
 import { AssignManufacturerCodeDialog } from "./AssignManufacturerCodeDialog";
 import { NewItemDialog, type NewItemLine } from "./NewItemDialog";
+import { ProductCombobox } from "./ProductCombobox";
+import { PurchaseLinesTable } from "./PurchaseLinesTable";
 
 // Une una lista como en español, con el formateador del navegador:
 // ["2 ml", "12 presentaciones", "1 kg"] → "2 ml, 12 presentaciones y 1 kg"
@@ -39,20 +36,6 @@ type LineProduct = Pick<
   Item,
   "id" | "nombre" | "unidad" | "codigo_fabricante" | "contenido" | "presentacion"
 >;
-
-// La línea va fija en cómo se compra el producto (historia 8c): en presentaciones si se compra
-// por empaque («12 botellas»), o en su unidad si se compra por medida («25 kg»). No se elige.
-function purchaseUnit(product: LineProduct) {
-  return boughtByPackage(product) ? PRESENTATION : product.unidad;
-}
-
-// Solo para mostrar mientras se arma la compra: el total que vale lo calcula el backend.
-// Redondea a centavos, como el backend redondea cada línea.
-function lineTotal(linea: PurchaseInvoiceCartLine) {
-  return (
-    Math.round(Number(linea.cantidad) * Number(linea.costoUnitario) * 100) / 100
-  );
-}
 
 type Props = {
   suppliers: ThirdParty[]; // solo proveedores activos
@@ -120,15 +103,6 @@ export function CreatePurchaseInvoiceDialog({
   const item = productos.find(
     (candidate) => candidate.id.toString() === itemId,
   );
-  // Los que contienen lo escrito, sin mayúsculas ni tildes, igual que el buscador de Productos
-  const encontrados = createListCollection({
-    items: productos.filter((candidate) =>
-      normalizeText(candidate.nombre).includes(normalizeText(busqueda)),
-    ),
-    itemToString: (candidate) => candidate.nombre,
-    itemToValue: (candidate) => candidate.id.toString(),
-  });
-
   const subtotal = lineas.reduce((suma, linea) => suma + lineTotal(linea), 0);
   const total = subtotal + Number(impuestosTotal || 0);
 
@@ -364,41 +338,19 @@ export function CreatePurchaseInvoiceDialog({
                       }}
                     />
                   </Field.Root>
-                  {/* Se escribe parte del nombre y se elige de la lista (historia 8m) */}
-                  <Combobox.Root
-                    collection={encontrados}
-                    value={itemId ? [itemId] : []}
-                    onInputValueChange={(details) => setBusqueda(details.inputValue)}
-                    onValueChange={(details) => {
-                      const elegido = productos.find(
-                        (candidate) => candidate.id.toString() === details.value[0],
-                      );
-                      handleItemChange(elegido ?? null);
+                  <ProductCombobox
+                    products={productos}
+                    itemId={itemId}
+                    busqueda={busqueda}
+                    onBusquedaChange={setBusqueda}
+                    onSelect={(elegido) => {
+                      handleItemChange(elegido);
                       // Como al escanear: elegido, el cursor pasa a la cantidad (decisión del 2026-12-18)
                       if (elegido) {
                         cantidadRef.current?.focus();
                       }
                     }}
-                    openOnClick
-                  >
-                    <Combobox.Label>Producto o insumo</Combobox.Label>
-                    <Combobox.Control>
-                      <Combobox.Input placeholder="Elige un ítem" />
-                      <Combobox.IndicatorGroup>
-                        <Combobox.Trigger />
-                      </Combobox.IndicatorGroup>
-                    </Combobox.Control>
-                    <Combobox.Positioner>
-                      <Combobox.Content>
-                        <Combobox.Empty>No hay productos con ese nombre</Combobox.Empty>
-                        {encontrados.items.map((candidate) => (
-                          <Combobox.Item key={candidate.id} item={candidate}>
-                            <Combobox.ItemText>{candidate.nombre}</Combobox.ItemText>
-                          </Combobox.Item>
-                        ))}
-                      </Combobox.Content>
-                    </Combobox.Positioner>
-                  </Combobox.Root>
+                  />
                   <Field.Root>
                     {/* «Cantidad (botellas)», «Cantidad (kg)»; sin producto, «Cantidad» */}
                     <Field.Label>
@@ -546,32 +498,7 @@ export function CreatePurchaseInvoiceDialog({
                 )}
 
                 {lineas.length > 0 && (
-                  <Table.Root size="sm">
-                    <Table.Header>
-                      <Table.Row>
-                        <Table.ColumnHeader>Ítem</Table.ColumnHeader>
-                        <Table.ColumnHeader>Cantidad</Table.ColumnHeader>
-                        <Table.ColumnHeader>Costo unitario</Table.ColumnHeader>
-                        <Table.ColumnHeader>Total</Table.ColumnHeader>
-                      </Table.Row>
-                    </Table.Header>
-                    <Table.Body>
-                      {lineas.map((linea, index) => (
-                        <Table.Row key={index}>
-                          <Table.Cell>{linea.nombre}</Table.Cell>
-                          <Table.Cell>
-                            {quantityLabel(linea.cantidad, linea.unidad)}
-                          </Table.Cell>
-                          <Table.Cell>
-                            {formatCop(linea.costoUnitario)}
-                          </Table.Cell>
-                          <Table.Cell>
-                            {formatCop(lineTotal(linea).toString())}
-                          </Table.Cell>
-                        </Table.Row>
-                      ))}
-                    </Table.Body>
-                  </Table.Root>
+                  <PurchaseLinesTable lineas={lineas} />
                 )}
 
                 <Text>Subtotal: {formatCop(subtotal.toString())}</Text>
