@@ -5,7 +5,12 @@ from app.core.mixins import utc_now
 from app.core.validators import EMAIL_FORMAT, DIGITS_ONLY
 from app.modules.banks import service as banks_service
 from app.modules.third_parties.models import ThirdParty, ThirdPartyBankAccount
-from app.modules.third_parties.schemas import BankAccountData, ThirdPartyCreate, ThirdPartyUpdate
+from app.modules.third_parties.schemas import (
+    BankAccountData,
+    ThirdPartyAccountRead,
+    ThirdPartyCreate,
+    ThirdPartyUpdate,
+)
 
 # Sin "ambos": quien es cliente y proveedor se registra dos veces, una con cada tipo.
 VALID_TYPES = {"cliente", "proveedor"}
@@ -233,3 +238,26 @@ def restore_third_party(session: Session, third_party_id: int, empresa_id: int) 
     session.commit()
     session.refresh(third_party)
     return third_party
+
+
+def third_party_account(tercero: ThirdParty) -> ThirdPartyAccountRead | None:
+    """La cuenta del tercero con el nombre de su banco, o None si no tiene. La ventana del abono la
+    ofrece ya elegida (historias 6b y 9f)."""
+    cuenta = tercero.cuenta_bancaria
+    if cuenta is None:
+        return None
+    return ThirdPartyAccountRead(banco=cuenta.banco.nombre, numero_cuenta=cuenta.numero_cuenta)
+
+
+def is_third_party_account(tercero: ThirdParty, medio: str, numero_cuenta: str) -> bool:
+    """¿El banco y el numero son la cuenta actual del tercero? (historias 6b y 9f)
+
+    El numero de cuenta de un abono solo se copia de la cuenta del tercero: no se escribe a mano.
+    Vale aunque su banco ya este inactivo en el catalogo.
+    """
+    cuenta = tercero.cuenta_bancaria
+    return (
+        cuenta is not None
+        and cuenta.banco.nombre == medio
+        and cuenta.numero_cuenta == numero_cuenta
+    )

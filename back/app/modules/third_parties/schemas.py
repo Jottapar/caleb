@@ -10,6 +10,14 @@ class BankAccountData(SQLModel):
     numero_cuenta: str
 
 
+class ThirdPartyAccountRead(SQLModel):
+    """La cuenta bancaria de un tercero, para ofrecerla al abonar: la del cliente en un recibo
+    (historia 6b) o la del proveedor en una compra (historia 9f)."""
+
+    banco: str  # el nombre del banco → "Bancolombia"
+    numero_cuenta: str
+
+
 class BankAccountRead(SQLModel):
     banco_id: int
     banco_nombre: str

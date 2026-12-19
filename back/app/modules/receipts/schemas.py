@@ -3,6 +3,8 @@ from decimal import Decimal
 
 from sqlmodel import SQLModel
 
+from app.modules.third_parties.schemas import ThirdPartyAccountRead
+
 
 class ReceiptItemLineCreate(SQLModel):
     item_id: int
@@ -85,13 +87,6 @@ class ReceiptPaymentRead(SQLModel):
     referencia: str
 
 
-class ClientAccountRead(SQLModel):
-    """La cuenta bancaria del cliente del recibo, para ofrecerla al abonar (historia 6b)."""
-
-    banco: str  # el nombre del banco → "Bancolombia"
-    numero_cuenta: str
-
-
 class ReceiptRead(SQLModel):
     id: int
     tercero_id: int
@@ -101,7 +96,7 @@ class ReceiptRead(SQLModel):
     cliente_email: str
     cliente_telefono: str
     cliente_direccion: str
-    cliente_cuenta: ClientAccountRead | None  # None si el cliente no tiene cuenta
+    cliente_cuenta: ThirdPartyAccountRead | None  # None si el cliente no tiene cuenta
     numero: str
     fecha: date
     condicion: str

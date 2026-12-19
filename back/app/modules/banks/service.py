@@ -15,3 +15,9 @@ def get_active_bank(session: Session, bank_id: int) -> Bank:
     if not bank:
         raise NotFoundError("Banco", bank_id)
     return bank
+
+
+def is_active_bank(session: Session, nombre: str) -> bool:
+    """¿Hay un banco activo del catalogo con ese nombre? Lo usan los abonos de recibos (historia
+    6b) y de compras (historia 9f) para validar el medio de pago, que se guarda como texto."""
+    return session.exec(select(Bank).where(Bank.nombre == nombre, Bank.activo)).first() is not None

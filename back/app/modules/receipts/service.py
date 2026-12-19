@@ -7,7 +7,7 @@ from app.core.dates import today_in_colombia
 from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
 from app.core.units import convert, to_item_unit
-from app.modules.banks.models import Bank
+from app.modules.banks.service import is_active_bank
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item
 from app.modules.receipts.models import (
@@ -17,7 +17,6 @@ from app.modules.receipts.models import (
     ReceiptSheetLine,
 )
 from app.modules.receipts.schemas import (
-    ClientAccountRead,
     ReceiptItemLineCreate,
     ReceiptItemLineRead,
     ReceiptPaymentRead,
@@ -34,7 +33,11 @@ from app.modules.technical_sheets.models import (
 from app.modules.technical_sheets.queries import active_sheets
 from app.modules.technical_sheets.service import sheet_cost
 from app.modules.third_parties.models import ThirdParty
-from app.modules.third_parties.service import active_third_parties
+from app.modules.third_parties.service import (
+    active_third_parties,
+    is_third_party_account,
+    third_party_account,
+)
 
 VALID_RECEIPT_THIRD_PARTY_TYPES = {"cliente"}
 VALID_CONDITIONS = {"contado", "credito"}
@@ -367,14 +370,6 @@ def get_balance(session: Session, receipt: Receipt) -> Decimal:
     return receipt.total - get_paid(session, receipt)
 
 
-def _client_account(cliente: ThirdParty) -> ClientAccountRead | None:
-    """La cuenta del cliente con el nombre de su banco, o None si no tiene (historia 6b)."""
-    cuenta = cliente.cuenta_bancaria
-    if cuenta is None:
-        return None
-    return ClientAccountRead(banco=cuenta.banco.nombre, numero_cuenta=cuenta.numero_cuenta)
-
-
 def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
     lineas = session.exec(
         select(ReceiptItemLine).where(ReceiptItemLine.recibo_id == receipt.id)
@@ -424,7 +419,7 @@ def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
         cliente_email=cliente.email,
         cliente_telefono=cliente.telefono,
         cliente_direccion=cliente.direccion,
-        cliente_cuenta=_client_account(cliente),
+        cliente_cuenta=third_party_account(cliente),
         pagado=pagado,
         saldo=saldo,
         vencido=vencido,
@@ -517,25 +512,6 @@ def cancel_receipt(session: Session, receipt_id: int, empresa_id: int) -> Receip
     return _with_lines(session, receipt)
 
 
-def _is_active_bank(session: Session, nombre: str) -> bool:
-    """¿Hay un banco activo del catalogo con ese nombre? (historia 6b)"""
-    return session.exec(select(Bank).where(Bank.nombre == nombre, Bank.activo)).first() is not None
-
-
-def _is_client_account(session: Session, receipt: Receipt, medio: str, numero_cuenta: str) -> bool:
-    """¿El banco y el numero son la cuenta actual del cliente del recibo? (historia 6b)
-
-    El numero de cuenta solo se copia de la cuenta del cliente: no se escribe a mano.
-    """
-    # `session.get` lee al cliente sin el filtro de eliminados, como en el resto del recibo
-    cuenta = session.get(ThirdParty, receipt.tercero_id).cuenta_bancaria
-    return (
-        cuenta is not None
-        and cuenta.banco.nombre == medio
-        and cuenta.numero_cuenta == numero_cuenta
-    )
-
-
 def register_payment(
     session: Session,
     receipt_id: int,
@@ -566,9 +542,11 @@ def register_payment(
         raise BusinessError("El medio de pago es obligatorio")
     if numero_cuenta:
         # La cuenta registrada del cliente vale aunque su banco ya este inactivo en el catalogo
-        if not _is_client_account(session, receipt, medio, numero_cuenta):
+        # `session.get` lee al cliente sin el filtro de eliminados, como en el resto del recibo
+        cliente = session.get(ThirdParty, receipt.tercero_id)
+        if not is_third_party_account(cliente, medio, numero_cuenta):
             raise BusinessError("La cuenta no es la del cliente")
-    elif medio != CASH and not _is_active_bank(session, medio):
+    elif medio != CASH and not is_active_bank(session, medio):
         raise BusinessError("Medio de pago invalido")
     if len(referencia) > MAX_PAYMENT_REFERENCE_LENGTH:
         raise BusinessError(
