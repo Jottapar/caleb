@@ -4,7 +4,11 @@ from app.core.database import SessionDep
 from app.core.security import auth
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.purchase_invoices import service
-from app.modules.purchase_invoices.schemas import PurchaseInvoiceCreate, PurchaseInvoiceRead
+from app.modules.purchase_invoices.schemas import (
+    PurchaseInvoiceCreate,
+    PurchaseInvoiceRead,
+    PurchaseInvoiceUpdate,
+)
 
 router = APIRouter(
     prefix="/purchase-invoices",
@@ -23,6 +27,16 @@ def create_purchase_invoice(
 @router.get("", response_model=list[PurchaseInvoiceRead])
 def list_purchase_invoices(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_purchase_invoices(session, empresa_id)
+
+
+@router.patch("/{purchase_invoice_id}", response_model=PurchaseInvoiceRead)
+def update_purchase_invoice(
+    purchase_invoice_id: int,
+    data: PurchaseInvoiceUpdate,
+    session: SessionDep,
+    empresa_id: CurrentCompanyId,
+):
+    return service.update_purchase_invoice(session, purchase_invoice_id, empresa_id, data)
 
 
 @router.post("/{purchase_invoice_id}/cancel", response_model=PurchaseInvoiceRead)

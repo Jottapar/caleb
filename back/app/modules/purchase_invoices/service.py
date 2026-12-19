@@ -20,6 +20,7 @@ from app.modules.purchase_invoices.schemas import (
     PurchaseInvoiceItemCreate,
     PurchaseInvoiceItemRead,
     PurchaseInvoiceRead,
+    PurchaseInvoiceUpdate,
 )
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
@@ -316,6 +317,30 @@ def _validate_stock_to_return(session: Session, entradas: list[InventoryMovement
         raise BusinessError(
             f"No se puede cancelar la compra: ya se usaron existencias de {', '.join(sin_alcance)}"
         )
+
+
+def update_purchase_invoice(
+    session: Session, invoice_id: int, empresa_id: int, data: PurchaseInvoiceUpdate
+) -> PurchaseInvoiceRead:
+    """Corrige el encabezado de una compra (historia 8d): el proveedor y las notas. El numero de
+    factura, las lineas, los totales, las existencias y los pagos no cambian."""
+    invoice = _get_purchase_invoice(session, invoice_id, empresa_id)
+    if invoice.estado != "emitido":
+        raise BusinessError("Solo se puede editar una compra activa")
+    cambios = data.model_dump(exclude_unset=True)
+    if len(cambios.get("notas", "")) > MAX_NOTES_LENGTH:
+        raise BusinessError(f"Las notas no pueden tener mas de {MAX_NOTES_LENGTH} caracteres")
+    tercero_id = cambios.get("tercero_id", invoice.tercero_id)
+    # Solo si cambia: mantener el que ya tiene se permite aunque hoy este inactivo o eliminado
+    # (decision del 2026-12-18). Uno nuevo se valida como al registrar, y el numero de la compra
+    # no puede repetir una factura suya.
+    if tercero_id != invoice.tercero_id:
+        _validate_supplier(session, tercero_id, empresa_id)
+        _validate_number_not_repeated(session, empresa_id, tercero_id, invoice.numero_documento)
+    invoice.sqlmodel_update(cambios)
+    session.add(invoice)
+    session.commit()
+    return _with_lines(session, invoice)
 
 
 def cancel_purchase_invoice(

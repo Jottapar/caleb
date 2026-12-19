@@ -55,3 +55,10 @@ export type PurchaseInvoiceCreate = {
   lineas: PurchaseInvoiceCartLine[];
   itemsNuevos: PurchaseInvoiceNewItem[];
 };
+
+// Lo que se corrige del encabezado de una compra (historia 8d): PATCH /purchase-invoices/{id}.
+// El número de factura no va: no se edita.
+export type PurchaseInvoiceUpdate = {
+  tercero_id: number;
+  notas: string;
+};

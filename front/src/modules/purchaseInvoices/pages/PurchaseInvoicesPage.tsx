@@ -20,15 +20,22 @@ import { useItems } from "../../items/hooks/useItems";
 import { useThirdParties } from "../../thirdParties";
 import { CreatePurchaseInvoiceDialog } from "../components/CreatePurchaseInvoiceDialog";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
+import { EditPurchaseInvoiceDialog } from "../components/EditPurchaseInvoiceDialog";
 import { PurchaseInvoiceTable } from "../components/PurchaseInvoiceTable";
 import { useCancelPurchaseInvoice } from "../hooks/useCancelPurchaseInvoice";
+import { useUpdatePurchaseInvoice } from "../hooks/useUpdatePurchaseInvoice";
 import { useCreatePurchaseInvoice } from "../hooks/useCreatePurchaseInvoice";
 import { usePurchaseInvoices } from "../hooks/usePurchaseInvoices";
-import type { PurchaseInvoice, PurchaseInvoiceCreate } from "../types";
+import type {
+  PurchaseInvoice,
+  PurchaseInvoiceCreate,
+  PurchaseInvoiceUpdate,
+} from "../types";
 
 const GENERIC_CREATE_ERROR =
   "No se pudo registrar la compra. Intenta de nuevo.";
 const GENERIC_CANCEL_ERROR = "No se pudo cancelar la compra. Intenta de nuevo.";
+const GENERIC_EDIT_ERROR = "No se pudo guardar la compra. Intenta de nuevo.";
 
 // "todas" no es un estado: es la ausencia de filtro.
 type StatusFilter = "todas" | "emitido" | "anulado";
@@ -71,12 +78,15 @@ export function PurchaseInvoicesPage() {
   const items = useItems();
   const createPurchaseInvoice = useCreatePurchaseInvoice();
   const cancelPurchaseInvoice = useCancelPurchaseInvoice();
+  const updatePurchaseInvoice = useUpdatePurchaseInvoice();
   const [creating, setCreating] = useState(false);
   // El número de la última compra registrada, para avisar que quedó guardada ("" = sin aviso).
   // Mientras no exista la lista de compras (historia 8b), este aviso es lo único que la confirma.
   const [registrada, setRegistrada] = useState("");
   // La compra cuyo detalle está abierto (null = ninguno)
   const [viewing, setViewing] = useState<PurchaseInvoice | null>(null);
+  // La compra cuyo encabezado se está editando, encima de su detalle (null = ninguna)
+  const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
   // La compra que se está por cancelar: la confirmación está abierta (null = cerrada)
   const [canceling, setCanceling] = useState<PurchaseInvoice | null>(null);
   const [page, setPage] = useState(1);
@@ -150,6 +160,12 @@ export function PurchaseInvoicesPage() {
   );
   // Para registrar solo sirven los activos; para filtrar, también los inactivos
   const suppliers = proveedores.filter((tercero) => tercero.activo);
+  // Al editar (historia 8d): los activos y el que ya tiene la compra, aunque hoy esté inactivo o
+  // eliminado; se puede mantener (decisión del 2026-12-18). Su nombre es el que trae la compra.
+  const editSuppliers =
+    editing && !suppliers.some((supplier) => supplier.id === editing.tercero_id)
+      ? [...suppliers, { id: editing.tercero_id, nombre: editing.proveedor_nombre }]
+      : suppliers;
   // Se compran productos e insumos por igual: solo cuenta que estén activos
   const activeItems = (items.data ?? []).filter((item) => item.activo);
 
@@ -163,6 +179,27 @@ export function PurchaseInvoicesPage() {
     cancelPurchaseInvoice.reset();
     setCanceling(viewing);
     setViewing(null);
+  }
+
+  function handleEditRequest() {
+    updatePurchaseInvoice.reset();
+    setEditing(viewing);
+  }
+
+  // Guardada, se cierra el formulario y el detalle muestra la compra como quedó
+  function handleSaveEdit(data: PurchaseInvoiceUpdate) {
+    if (!editing) {
+      return;
+    }
+    updatePurchaseInvoice.mutate(
+      { id: editing.id, data },
+      {
+        onSuccess: (compra) => {
+          setEditing(null);
+          setViewing(compra);
+        },
+      },
+    );
   }
 
   function handleConfirmCancel() {
@@ -185,6 +222,10 @@ export function PurchaseInvoicesPage() {
 
   const cancelErrorMessage = cancelPurchaseInvoice.isError
     ? (backendMessage(cancelPurchaseInvoice.error) ?? GENERIC_CANCEL_ERROR)
+    : null;
+
+  const editErrorMessage = updatePurchaseInvoice.isError
+    ? (backendMessage(updatePurchaseInvoice.error) ?? GENERIC_EDIT_ERROR)
     : null;
 
   const errorMessage = createPurchaseInvoice.isError
@@ -258,6 +299,17 @@ export function PurchaseInvoicesPage() {
           purchaseInvoice={viewing}
           onClose={() => setViewing(null)}
           onCancelRequest={handleCancelRequest}
+          onEditRequest={handleEditRequest}
+        />
+      )}
+      {editing && (
+        <EditPurchaseInvoiceDialog
+          purchaseInvoice={editing}
+          suppliers={editSuppliers}
+          onSave={handleSaveEdit}
+          onClose={() => setEditing(null)}
+          isSubmitting={updatePurchaseInvoice.isPending}
+          errorMessage={editErrorMessage}
         />
       )}
       {canceling && (

@@ -2102,3 +2102,117 @@ it("escribir «xyz» dice «No hay productos con ese nombre» y no elige ninguno
   ).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Cantidad")).toBeInTheDocument();
 });
+
+// Historia 8d: editar el encabezado de una compra
+const PROVEEDOR_TRES = { ...PROVEEDOR, id: 3, nombre: "Distribuidora Tres", documento: "900333333" };
+
+it("en el detalle de una compra activa, «Editar» muestra el número sin dejar cambiarlo y el proveedor y las notas llenos, y al guardar el detalle y la lista muestran lo nuevo", async () => {
+  let compra = { ...COMPRA_DETALLE };
+  let enviado: Record<string, unknown> = {};
+  mockBase();
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([PROVEEDOR, PROVEEDOR_TRES])),
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([compra])),
+    http.patch(`${PURCHASE_INVOICES_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      compra = {
+        ...compra,
+        tercero_id: 3,
+        proveedor_nombre: "Distribuidora Tres",
+        notas: "Corregida",
+      };
+      return HttpResponse.json(compra);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
+
+  // El número se ve, pero no se edita: identifica la compra (decisión 7 del 2026-12-18)
+  const numero = within(form).getByLabelText("Número de factura");
+  expect(numero).toHaveValue("FAC-100");
+  expect(numero).toHaveAttribute("readonly");
+  expect(within(form).getByLabelText("Proveedor")).toHaveDisplayValue("Distribuidora Uno");
+  expect(within(form).getByLabelText("Notas")).toHaveValue("Llegó una caja golpeada");
+
+  await user.selectOptions(within(form).getByLabelText("Proveedor"), "Distribuidora Tres");
+  const notas = within(form).getByLabelText("Notas");
+  await user.clear(notas);
+  await user.type(notas, "Corregida");
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Editar compra FAC-100" })).not.toBeInTheDocument(),
+  );
+  expect(enviado).toEqual({ tercero_id: 3, notas: "Corregida" });
+  const nuevoDetalle = screen.getByRole("dialog", { name: "Compra FAC-100" });
+  expect(within(nuevoDetalle).getByText("Proveedor: Distribuidora Tres")).toBeInTheDocument();
+  expect(within(nuevoDetalle).getByText("Notas: Corregida")).toBeInTheDocument();
+  // Con el detalle cerrado, la lista también muestra el proveedor nuevo
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("cell", { name: "Distribuidora Tres" })).toBeInTheDocument();
+});
+
+it("si el backend rechaza el proveedor nuevo porque ya tiene ese número, se ve su mensaje, el formulario sigue abierto y la compra no cambia", async () => {
+  mockBase();
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([PROVEEDOR, PROVEEDOR_TRES])),
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([COMPRA_DETALLE])),
+    http.patch(`${PURCHASE_INVOICES_URL}/:id`, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "Ya registraste la factura FAC-100 de este proveedor" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
+  await user.selectOptions(within(form).getByLabelText("Proveedor"), "Distribuidora Tres");
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+
+  expect(
+    await within(form).findByText("Ya registraste la factura FAC-100 de este proveedor"),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Editar compra FAC-100" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Compra FAC-100", hidden: true })).toBeInTheDocument();
+});
+
+it("el detalle de una compra cancelada no tiene «Editar»", async () => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail({ ...COMPRA_DETALLE, estado: "anulado" }, user);
+
+  expect(within(dialog).queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
+});
+
+it("al editar, el proveedor actual inactivo aparece en el desplegable con su nombre", async () => {
+  const compra = { ...COMPRA_DETALLE, tercero_id: 2, proveedor_nombre: "Distribuidora Dos" };
+  mockBase();
+  server.use(
+    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([PROVEEDOR, PROVEEDOR_INACTIVO])),
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([compra])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
+  const proveedor = within(form).getByLabelText("Proveedor");
+
+  expect(proveedor).toHaveDisplayValue("Distribuidora Dos");
+  expect(within(proveedor).getAllByRole("option").map((option) => option.textContent)).toEqual([
+    "Distribuidora Uno",
+    "Distribuidora Dos",
+  ]);
+});
