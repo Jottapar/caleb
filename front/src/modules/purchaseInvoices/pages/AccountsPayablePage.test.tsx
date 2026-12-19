@@ -403,3 +403,75 @@ it("sin cuentas por pagar no se muestran los filtros", async () => {
   expect(screen.queryByLabelText("Buscar proveedor")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Vence desde")).not.toBeInTheDocument();
 });
+
+// ---------- Filtrar por estado de pago (historia 9e) ----------
+
+// La de Sur, pero ya pagada: Pérez y Lácteos siguen debiendo
+const DE_SUR_PAGADA = {
+  ...DE_SUR,
+  pagado: "15000.00",
+  saldo: "0.00",
+  pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00" }],
+};
+
+async function renderWithOnePaid() {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () =>
+      HttpResponse.json([DE_PEREZ, DE_LACTEOS, DE_SUR_PAGADA]),
+    ),
+  );
+  renderPage();
+  await screen.findByRole("row", { name: /FAC-0012/ });
+}
+
+it("Estado de pago abre en Todos y Pendientes deja solo las compras que todavía se deben", async () => {
+  const user = userEvent.setup();
+  await renderWithOnePaid();
+
+  expect(screen.getByLabelText("Estado de pago")).toHaveValue("todos");
+  expect(visibleNumbers()).toEqual(["FAC-0012", "FAC-0450", "FCC0003"]);
+
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pendientes");
+
+  expect(visibleNumbers()).toEqual(["FAC-0012", "FAC-0450"]);
+});
+
+it("Pagados deja solo las compras que ya no se deben", async () => {
+  const user = userEvent.setup();
+  await renderWithOnePaid();
+
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pagados");
+
+  expect(visibleNumbers()).toEqual(["FCC0003"]);
+});
+
+it("el estado de pago se combina con la búsqueda y las fechas", async () => {
+  const user = userEvent.setup();
+  await renderWithOnePaid();
+
+  // Pendientes deja Pérez y Lácteos; «distribuidora» deja Pérez y Sur; comprada desde el 1 de
+  // diciembre deja las tres: solo Pérez cumple todo
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pendientes");
+  await user.type(screen.getByLabelText("Buscar proveedor"), "distribuidora");
+  await user.type(screen.getByLabelText("Compra desde"), "2026-12-01");
+
+  expect(visibleNumbers()).toEqual(["FAC-0012"]);
+});
+
+it("sin coincidencias con el estado de pago dice el mensaje, y al volver a Todos vuelve la lista completa", async () => {
+  const user = userEvent.setup();
+  await renderWithOnePaid();
+
+  // La única pagada es de Sur: Pagados + «lacteos» no deja ninguna
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pagados");
+  await user.type(screen.getByLabelText("Buscar proveedor"), "lacteos");
+
+  expect(
+    screen.getByText("No hay cuentas por pagar que coincidan con los filtros"),
+  ).toBeInTheDocument();
+
+  await user.clear(screen.getByLabelText("Buscar proveedor"));
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Todos");
+
+  expect(visibleNumbers()).toEqual(["FAC-0012", "FAC-0450", "FCC0003"]);
+});

@@ -2,12 +2,13 @@ import { Center, Heading, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
 import { normalizeText } from "../../../shared/lib/normalizeText";
-import { AccountsPayableFilters } from "../components/AccountsPayableFilters";
+import { AccountsPayableFilters, type PaymentFilter } from "../components/AccountsPayableFilters";
 import { AccountsPayableTable } from "../components/AccountsPayableTable";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
 import { PurchasePaymentDialog } from "../components/PurchasePaymentDialog";
 import { PurchasePaymentSummaryDialog } from "../components/PurchasePaymentSummaryDialog";
 import { useAccountsPayable } from "../hooks/useAccountsPayable";
+import { isPaid } from "../purchaseInvoiceLabels";
 import type { PurchaseInvoice } from "../types";
 
 // Lo elegido en los filtros de la pantalla (historia 9d). "" significa sin filtro. Las fechas van
@@ -19,7 +20,15 @@ type Filters = {
   compraHasta: string;
   venceDesde: string;
   venceHasta: string;
+  pago: PaymentFilter;
 };
+
+// ¿La compra cumple el estado de pago elegido? (historia 9e)
+function matchesPago(compra: PurchaseInvoice, pago: PaymentFilter) {
+  if (pago === "pendientes") return !isPaid(compra);
+  if (pago === "pagados") return isPaid(compra);
+  return true;
+}
 
 // Deja solo las compras cuyo proveedor y cuyo número contienen lo buscado, y cuya fecha y cuyo
 // vencimiento caen en sus rangos (las dos puntas incluidas)
@@ -34,7 +43,8 @@ function filterPurchases(compras: PurchaseInvoice[], filters: Filters) {
       (!compraDesde || compra.fecha >= compraDesde) &&
       (!compraHasta || compra.fecha <= compraHasta) &&
       (!venceDesde || compra.fecha_vencimiento >= venceDesde) &&
-      (!venceHasta || compra.fecha_vencimiento <= venceHasta),
+      (!venceHasta || compra.fecha_vencimiento <= venceHasta) &&
+      matchesPago(compra, filters.pago),
   );
 }
 
@@ -57,6 +67,8 @@ export function AccountsPayablePage() {
   // El rango del vencimiento (historia 9d)
   const [venceDesdeFilter, setVenceDesdeFilter] = useState("");
   const [venceHastaFilter, setVenceHastaFilter] = useState("");
+  // El estado de pago elegido (historia 9e); la pantalla abre en «Todos»
+  const [pagoFilter, setPagoFilter] = useState<PaymentFilter>("todos");
 
   const filtered = filterPurchases(accountsPayable.data ?? [], {
     proveedor: proveedorFilter,
@@ -65,6 +77,7 @@ export function AccountsPayablePage() {
     compraHasta: compraHastaFilter,
     venceDesde: venceDesdeFilter,
     venceHasta: venceHastaFilter,
+    pago: pagoFilter,
   });
 
   return (
@@ -99,6 +112,8 @@ export function AccountsPayablePage() {
           onVenceDesdeChange={setVenceDesdeFilter}
           venceHasta={venceHastaFilter}
           onVenceHastaChange={setVenceHastaFilter}
+          pago={pagoFilter}
+          onPagoChange={setPagoFilter}
         />
       )}
 

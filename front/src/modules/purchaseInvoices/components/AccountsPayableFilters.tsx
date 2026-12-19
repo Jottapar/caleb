@@ -1,4 +1,7 @@
-import { Field, HStack, Input } from "@chakra-ui/react";
+import { Field, HStack, Input, NativeSelect } from "@chakra-ui/react";
+
+// "todos" no es un estado de pago: es la ausencia de filtro (historia 9e).
+export type PaymentFilter = "todos" | "pendientes" | "pagados";
 
 type Props = {
   proveedor: string;
@@ -13,10 +16,13 @@ type Props = {
   onVenceDesdeChange: (fecha: string) => void;
   venceHasta: string;
   onVenceHastaChange: (fecha: string) => void;
+  pago: PaymentFilter;
+  onPagoChange: (pago: PaymentFilter) => void;
 };
 
 // Filtros de Cuentas por pagar (historia 9d). Propio de esta pantalla: buscar por proveedor y por
-// número, y filtrar por dos rangos de fechas, el de la compra y el de vencimiento.
+// número, filtrar por dos rangos de fechas, el de la compra y el de vencimiento, y por estado de
+// pago (historia 9e).
 export function AccountsPayableFilters({
   proveedor,
   onProveedorChange,
@@ -30,6 +36,8 @@ export function AccountsPayableFilters({
   onVenceDesdeChange,
   venceHasta,
   onVenceHastaChange,
+  pago,
+  onPagoChange,
 }: Props) {
   return (
     <HStack gap="4" align="end" wrap="wrap">
@@ -82,6 +90,19 @@ export function AccountsPayableFilters({
           value={venceHasta}
           onChange={(event) => onVenceHastaChange(event.target.value)}
         />
+      </Field.Root>
+      <Field.Root width="auto">
+        <Field.Label>Estado de pago</Field.Label>
+        <NativeSelect.Root>
+          <NativeSelect.Field
+            value={pago}
+            onChange={(event) => onPagoChange(event.target.value as PaymentFilter)}
+          >
+            <option value="todos">Todos</option>
+            <option value="pendientes">Pendientes</option>
+            <option value="pagados">Pagados</option>
+          </NativeSelect.Field>
+        </NativeSelect.Root>
       </Field.Root>
     </HStack>
   );
