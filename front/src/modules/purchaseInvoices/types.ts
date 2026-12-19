@@ -14,8 +14,17 @@ export type PurchaseInvoice = {
   impuestos_total: string;
   total: string;
   notas: string;
+  pagado: string; // la suma de los pagos activos (historia 9c); la calcula el backend
   saldo: string; // la deuda (historia 9): el total menos los pagos activos; la calcula el backend
+  pagos: PurchaseInvoicePayment[]; // los activos, del más viejo al más nuevo (historia 9c)
   lineas: PurchaseInvoiceItem[];
+};
+
+// Un pago activo de la compra, para su resumen de pago (historia 9c)
+export type PurchaseInvoicePayment = {
+  fecha: string;
+  monto: string;
+  falta: string; // lo que quedaba por pagar justo después de este pago; lo calcula el backend
 };
 
 // Un ítem de la compra, con el nombre y el costo copiados al comprar

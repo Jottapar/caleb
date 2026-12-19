@@ -45,6 +45,14 @@ class PurchaseInvoiceUpdate(SQLModel):
     fecha_vencimiento: date | None = None
 
 
+class PurchaseInvoicePaymentRead(SQLModel):
+    """Un pago activo de la compra, para su resumen de pago (historia 9c)."""
+
+    fecha: date
+    monto: Decimal
+    falta: Decimal  # lo que quedaba por pagar justo despues de este pago, calculado
+
+
 class PurchaseInvoiceItemRead(SQLModel):
     id: int
     item_id: int
@@ -68,6 +76,8 @@ class PurchaseInvoiceRead(SQLModel):
     impuestos_total: Decimal
     total: Decimal
     notas: str
+    pagado: Decimal  # suma de los pagos activos, calculada (historia 9c)
     # La deuda (historia 9): el total menos la suma de los pagos activos. Se calcula, no se guarda
     saldo: Decimal
+    pagos: list[PurchaseInvoicePaymentRead]  # los activos, del mas viejo al mas nuevo (historia 9c)
     lineas: list[PurchaseInvoiceItemRead]

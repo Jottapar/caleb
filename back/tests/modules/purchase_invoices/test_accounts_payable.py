@@ -1,12 +1,16 @@
 """Historia 9: la lista de «Cuentas por pagar». Solo las compras activas, a credito y con deuda; la
-deuda (`saldo`) es el total menos los pagos activos, calculada al consultar."""
+deuda (`saldo`) es el total menos los pagos activos, calculada al consultar.
 
-from datetime import timedelta
+Historia 9c: el resumen de pago. Lo pagado (`pagado`) y cada pago activo con lo que falta despues
+de el (`pagos`), tambien calculados."""
+
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.core import dates
 from app.modules.items import service as items_service
 from app.modules.purchase_invoices import service as purchase_invoices_service
+from app.modules.purchase_invoices.models import AccountPayablePayment, PurchaseInvoice
 from app.modules.purchase_invoices.schemas import PurchaseInvoiceCreate, PurchaseInvoiceItemCreate
 from app.modules.taxes.models import Tax
 from app.modules.third_parties import service as third_parties_service
@@ -177,3 +181,103 @@ def test_accounts_payable_requires_authentication(client):
     response = client.get(ACCOUNTS_PAYABLE_URL)
 
     assert response.status_code == 401
+
+
+# ---------- Resumen de pago (historia 9c) ----------
+
+
+def test_credit_purchase_in_accounts_payable_returns_zero_paid_and_full_balance(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+    # 10 panes de $1.000: total $10.000
+    _register(
+        logged_in_client,
+        proveedor_id,
+        [_line(pan, cantidad="10", costo_unitario="1000")],
+        condicion="credito",
+        fecha_vencimiento=_vence(),
+    )
+
+    cuenta = logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()[0]
+
+    # Sin abonos todavia: no se ha pagado nada y se debe todo
+    assert cuenta["total"] == "10000.00"
+    assert cuenta["pagado"] == "0.00"
+    assert cuenta["saldo"] == "10000.00"
+
+
+def test_cash_purchase_returns_paid_equal_to_total(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+
+    # De contado: 10 panes de $1.000, pagados al registrar
+    compra = _register(
+        logged_in_client, proveedor_id, [_line(pan, cantidad="10", costo_unitario="1000")]
+    )
+
+    assert compra["pagado"] == "10000.00"
+    assert compra["saldo"] == "0.00"
+
+
+def test_cancelled_purchase_does_not_count_voided_payments_as_paid(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+    compra = _register(
+        logged_in_client, proveedor_id, [_line(pan, cantidad="10", costo_unitario="1000")]
+    )
+
+    response = _cancel(logged_in_client, compra["id"])
+
+    # El pago de contado quedo anulado: ya no cuenta como pagado
+    assert response.json()["pagado"] == "0.00"
+
+
+def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_balance(
+    logged_in_client, session
+):
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+    # 10 panes de $1.000: total $10.000
+    compra = _register(
+        logged_in_client,
+        proveedor_id,
+        [_line(pan, cantidad="10", costo_unitario="1000")],
+        condicion="credito",
+        fecha_vencimiento="2027-01-31",
+    )
+    empresa_id = session.get(PurchaseInvoice, compra["id"]).empresa_id
+    # Todavia no hay forma de abonar por la API (historia 9b): los pagos se crean en la base.
+    # Se crean desordenados para probar que el orden sale de la fecha; los dos del 3 van en el
+    # orden en que se registraron.
+    for monto, fecha, estado in [
+        ("2000.00", date(2026, 12, 5), "activo"),
+        ("1500.00", date(2026, 12, 3), "activo"),
+        ("500.00", date(2026, 12, 3), "activo"),
+        ("3000.00", date(2026, 12, 1), "activo"),
+        ("1000.00", date(2026, 12, 4), "anulado"),
+    ]:
+        session.add(
+            AccountPayablePayment(
+                empresa_id=empresa_id,
+                factura_compra_id=compra["id"],
+                monto=Decimal(monto),
+                fecha=fecha,
+                estado=estado,
+            )
+        )
+    session.flush()
+
+    cuenta = logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()[0]
+
+    # Total $10.000: tras $3.000 faltan $7.000; tras $1.500, $5.500; tras $500, $5.000; tras
+    # $2.000, $3.000. El anulado no aparece ni cuenta.
+    assert cuenta["pagos"] == [
+        {"fecha": "2026-12-01", "monto": "3000.00", "falta": "7000.00"},
+        {"fecha": "2026-12-03", "monto": "1500.00", "falta": "5500.00"},
+        {"fecha": "2026-12-03", "monto": "500.00", "falta": "5000.00"},
+        {"fecha": "2026-12-05", "monto": "2000.00", "falta": "3000.00"},
+    ]
+    assert cuenta["pagado"] == "7000.00"
+    assert cuenta["saldo"] == "3000.00"

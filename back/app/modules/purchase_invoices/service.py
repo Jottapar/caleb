@@ -21,6 +21,7 @@ from app.modules.purchase_invoices.schemas import (
     PurchaseInvoiceCreate,
     PurchaseInvoiceItemCreate,
     PurchaseInvoiceItemRead,
+    PurchaseInvoicePaymentRead,
     PurchaseInvoiceRead,
     PurchaseInvoiceUpdate,
 )
@@ -285,16 +286,30 @@ def active_purchase_lines():
     return select(PurchaseInvoiceItem).where(PurchaseInvoiceItem.deleted_at.is_(None))
 
 
-def _paid(session: Session, invoice: PurchaseInvoice) -> Decimal:
-    """Lo pagado de una compra: la suma de sus pagos activos. Un pago anulado no cuenta."""
-    pagos = session.exec(
-        select(AccountPayablePayment).where(
+def _active_payments(session: Session, invoice: PurchaseInvoice) -> list[AccountPayablePayment]:
+    """Los pagos activos de una compra, del mas viejo al mas nuevo. Un pago anulado no cuenta.
+
+    Con la misma fecha, van en el orden en que se registraron (por id)."""
+    return session.exec(
+        select(AccountPayablePayment)
+        .where(
             AccountPayablePayment.factura_compra_id == invoice.id,
             AccountPayablePayment.estado == "activo",
         )
+        .order_by(AccountPayablePayment.fecha, AccountPayablePayment.id)
     ).all()
-    # Empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00" como cualquier monto
-    return sum((pago.monto for pago in pagos), Decimal("0.00"))
+
+
+def _payments_with_remaining(
+    invoice: PurchaseInvoice, activos: list[AccountPayablePayment]
+) -> list[PurchaseInvoicePaymentRead]:
+    """Cada pago activo con lo que faltaba por pagar justo despues de el (historia 9c)."""
+    falta = invoice.total
+    pagos = []
+    for pago in activos:
+        falta -= pago.monto
+        pagos.append(PurchaseInvoicePaymentRead(fecha=pago.fecha, monto=pago.monto, falta=falta))
+    return pagos
 
 
 def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRead:
@@ -306,10 +321,16 @@ def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRe
     ).all()
     # `session.get` lee al proveedor sin el filtro de eliminados: una compra vieja conserva su nombre
     proveedor = session.get(ThirdParty, invoice.tercero_id)
+    # Los pagos activos se leen una sola vez: de ellos salen lo pagado, la deuda y el resumen.
+    # La suma empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00".
+    activos = _active_payments(session, invoice)
+    pagado = sum((pago.monto for pago in activos), Decimal("0.00"))
     return PurchaseInvoiceRead(
         **invoice.model_dump(),
         proveedor_nombre=proveedor.nombre,
-        saldo=invoice.total - _paid(session, invoice),
+        pagado=pagado,
+        saldo=invoice.total - pagado,
+        pagos=_payments_with_remaining(invoice, activos),
         lineas=[PurchaseInvoiceItemRead(**linea.model_dump()) for linea in lineas],
     )
 

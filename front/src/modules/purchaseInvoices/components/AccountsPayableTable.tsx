@@ -1,4 +1,4 @@
-import { Button, Table } from "@chakra-ui/react";
+import { Button, HStack, Table } from "@chakra-ui/react";
 
 import { formatCop } from "../../../shared/lib/formatters";
 import type { PurchaseInvoice } from "../types";
@@ -6,11 +6,12 @@ import type { PurchaseInvoice } from "../types";
 type Props = {
   purchaseInvoices: PurchaseInvoice[];
   onView: (purchaseInvoice: PurchaseInvoice) => void;
+  onPaymentSummary: (purchaseInvoice: PurchaseInvoice) => void;
 };
 
 // Tabla propia de Cuentas por pagar (historia 9): la 9c, la 9b y la 14b le agregan botones que la
 // tabla de Compras no usa. Sin «Condición» ni «Estado»: todas serían «Crédito» y «Activa».
-export function AccountsPayableTable({ purchaseInvoices, onView }: Props) {
+export function AccountsPayableTable({ purchaseInvoices, onView, onPaymentSummary }: Props) {
   return (
     <Table.Root>
       <Table.Header>
@@ -34,9 +35,14 @@ export function AccountsPayableTable({ purchaseInvoices, onView }: Props) {
             <Table.Cell>{formatCop(compra.total)}</Table.Cell>
             <Table.Cell>{formatCop(compra.saldo)}</Table.Cell>
             <Table.Cell>
-              <Button size="sm" variant="ghost" onClick={() => onView(compra)}>
-                Ver
-              </Button>
+              <HStack gap="1">
+                <Button size="sm" variant="ghost" onClick={() => onView(compra)}>
+                  Ver
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onPaymentSummary(compra)}>
+                  Resumen de pago
+                </Button>
+              </HStack>
             </Table.Cell>
           </Table.Row>
         ))}
