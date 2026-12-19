@@ -44,3 +44,10 @@ export function lineTotal(linea: { cantidad: string; costoUnitario: string }) {
 export function purchaseUnit(product: Pick<Item, "presentacion" | "contenido" | "unidad">) {
   return boughtByPackage(product) ? PRESENTATION : product.unidad;
 }
+
+// Una compra está pagada cuando ya no debe nada (historia 9b). No se guarda: se deduce de la deuda
+// que manda el backend. `saldo` llega como texto ("0.00"): se pasa a número para compararlo con 0.
+// La usan la columna «Pago» y el filtro de estado de pago (historia 9e) de Cuentas por pagar.
+export function isPaid(compra: { saldo: string }) {
+  return Number(compra.saldo) === 0;
+}

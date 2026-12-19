@@ -1,6 +1,7 @@
 import { Badge, Button, HStack, Table } from "@chakra-ui/react";
 
 import { formatCop } from "../../../shared/lib/formatters";
+import { isPaid } from "../purchaseInvoiceLabels";
 import type { PurchaseInvoice } from "../types";
 
 type Props = {
@@ -10,10 +11,9 @@ type Props = {
   onPayment: (purchaseInvoice: PurchaseInvoice) => void;
 };
 
-// Tabla propia de Cuentas por pagar (historia 9): la 9c, la 9b y la 14b le agregan botones que la
-// tabla de Compras no usa. Sin «Condición» ni «Estado»: todas serían «Crédito» y «Activa».
-// La columna «Pago» dice si ya se pagó todo (historia 9b): no se guarda, se deduce de la deuda que
-// manda el backend. `saldo` llega como texto ("0.00"): se pasa a número para compararlo con 0.
+// Tabla propia de Cuentas por pagar (historia 9): la 9c y la 9b le agregan botones que la tabla de
+// Compras no usa. Sin «Condición» ni «Estado»: todas serían «Crédito» y «Activa».
+// La columna «Pago» dice si ya se pagó todo (historia 9b), con la regla de `isPaid`.
 export function AccountsPayableTable({
   purchaseInvoices,
   onView,
@@ -36,7 +36,7 @@ export function AccountsPayableTable({
       </Table.Header>
       <Table.Body>
         {purchaseInvoices.map((compra) => {
-          const pagada = Number(compra.saldo) === 0;
+          const pagada = isPaid(compra);
           return (
             <Table.Row key={compra.id}>
               <Table.Cell>{compra.numero_documento}</Table.Cell>
