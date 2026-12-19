@@ -2148,7 +2148,13 @@ it("en el detalle de una compra activa, «Editar» muestra el número sin dejar 
   await waitFor(() =>
     expect(screen.queryByRole("dialog", { name: "Editar compra FAC-100" })).not.toBeInTheDocument(),
   );
-  expect(enviado).toEqual({ tercero_id: 3, notas: "Corregida" });
+  expect(enviado).toEqual({
+    tercero_id: 3,
+    notas: "Corregida",
+    // Las líneas y el impuesto van siempre (historia 8n); iguales, el backend no rehace nada
+    impuestos_total: "28500",
+    lineas: [{ item_id: 1, cantidad: "50", unidad: "kg", costo_unitario: "3000" }],
+  });
   const nuevoDetalle = screen.getByRole("dialog", { name: "Compra FAC-100" });
   expect(within(nuevoDetalle).getByText("Proveedor: Distribuidora Tres")).toBeInTheDocument();
   expect(within(nuevoDetalle).getByText("Notas: Corregida")).toBeInTheDocument();
@@ -2215,4 +2221,141 @@ it("al editar, el proveedor actual inactivo aparece en el desplegable con su nom
     "Distribuidora Uno",
     "Distribuidora Dos",
   ]);
+});
+
+// Historia 8n: corregir las líneas y el impuesto de una compra
+async function openEditForm(
+  compra: object,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  const detalle = await openDetail(compra, user);
+  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  return screen.findByRole("dialog", { name: "Editar compra FAC-100" });
+}
+
+it("al editar, corrige la cantidad, el costo y el impuesto y los envía al guardar", async () => {
+  let enviado: Record<string, unknown> = {};
+  const user = userEvent.setup();
+  server.use(
+    http.patch(`${PURCHASE_INVOICES_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(COMPRA_DETALLE);
+    }),
+  );
+
+  // 50 kg de harina a $3.000 y $28.500 de impuesto
+  const form = await openEditForm(COMPRA_DETALLE, user);
+  const cantidad = within(form).getByLabelText("Cantidad de Harina");
+  const costo = within(form).getByLabelText("Costo de Harina");
+  const impuesto = within(form).getByLabelText("Impuesto");
+  expect(cantidad).toHaveValue("50");
+  expect(costo).toHaveValue("3000");
+  expect(impuesto).toHaveValue("28500");
+
+  await user.clear(cantidad);
+  await user.type(cantidad, "40");
+  await user.clear(costo);
+  await user.type(costo, "3200");
+  await user.clear(impuesto);
+  await user.type(impuesto, "20000");
+  // 40 kg a $3.200 = $128.000, más $20.000 de impuesto
+  expect(within(form).getByText("Total: 148.000 COP")).toBeInTheDocument();
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() =>
+    expect(enviado).toEqual({
+      tercero_id: 1,
+      notas: "Llegó una caja golpeada",
+      impuestos_total: "20000",
+      lineas: [{ item_id: 1, cantidad: "40", unidad: "kg", costo_unitario: "3200" }],
+    }),
+  );
+});
+
+it("al editar, quita una línea y agrega otra con el buscador por nombre", async () => {
+  let enviado: Record<string, unknown> = {};
+  mockBase();
+  server.use(
+    http.get(ITEMS_URL, () => HttpResponse.json([HARINA, AZUCAR])),
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([COMPRA_DETALLE])),
+    http.patch(`${PURCHASE_INVOICES_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(COMPRA_DETALLE);
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
+
+  // La harina no venía en la factura; el azúcar sí: 10 kg a $4.000
+  await user.click(within(form).getByRole("button", { name: "Quitar Harina" }));
+  expect(within(form).queryByLabelText("Cantidad de Harina")).not.toBeInTheDocument();
+  await chooseItem(form, user, "Azúcar");
+  await user.type(within(form).getByLabelText("Cantidad (kg)"), "10");
+  await user.type(within(form).getByLabelText("Costo por kg"), "4000");
+  await user.click(within(form).getByRole("button", { name: "Agregar" }));
+  expect(within(form).getByLabelText("Cantidad de Azúcar")).toHaveValue("10");
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() =>
+    expect(enviado.lineas).toEqual([
+      { item_id: 5, cantidad: "10", unidad: "kg", costo_unitario: "4000" },
+    ]),
+  );
+});
+
+it("al editar, si el backend rechaza la corrección porque ya se usaron existencias, se ve su mensaje y el formulario sigue abierto", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.patch(`${PURCHASE_INVOICES_URL}/:id`, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message: "No se puede corregir la compra: ya se usaron existencias de Harina",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+
+  const form = await openEditForm(COMPRA_DETALLE, user);
+  const cantidad = within(form).getByLabelText("Cantidad de Harina");
+  await user.clear(cantidad);
+  await user.type(cantidad, "10");
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+
+  expect(
+    await within(form).findByText(
+      "No se puede corregir la compra: ya se usaron existencias de Harina",
+    ),
+  ).toBeInTheDocument();
+  // Lo escrito sigue ahí, para corregirlo sin empezar de nuevo
+  expect(within(form).getByLabelText("Cantidad de Harina")).toHaveValue("10");
+});
+
+it("al corregir una compra, vuelve a pedir los productos para ver sus existencias y su costo nuevos", async () => {
+  let pedidosDeProductos = 0;
+  mockBase();
+  server.use(
+    http.get(ITEMS_URL, () => {
+      pedidosDeProductos += 1;
+      return HttpResponse.json([HARINA]);
+    }),
+    http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([COMPRA_DETALLE])),
+    http.patch(`${PURCHASE_INVOICES_URL}/:id`, () => HttpResponse.json(COMPRA_DETALLE)),
+  );
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Ver" }));
+  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
+  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
+  const antes = pedidosDeProductos;
+
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() => expect(pedidosDeProductos).toBeGreaterThan(antes));
 });

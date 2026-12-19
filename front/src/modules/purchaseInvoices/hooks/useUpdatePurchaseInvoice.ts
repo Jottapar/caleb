@@ -11,7 +11,11 @@ export function useUpdatePurchaseInvoice() {
       api
         .patch<PurchaseInvoice>(`/purchase-invoices/${id}`, data)
         .then((response) => response.data),
-    // Solo cambia el encabezado: el inventario no se toca, así que no hace falta recargar los ítems
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["purchase-invoices"] }),
+    // Corregir las líneas (historia 8n) cambia las existencias y el costo de los productos: se
+    // recargan también, como al cancelar
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["purchase-invoices"] });
+      queryClient.invalidateQueries({ queryKey: ["items"] });
+    },
   });
 }

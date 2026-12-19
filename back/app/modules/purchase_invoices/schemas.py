@@ -32,11 +32,14 @@ class PurchaseInvoiceCreate(SQLModel):
 
 
 class PurchaseInvoiceUpdate(SQLModel):
-    """El encabezado que se corrige (historia 8d). Solo cambia lo que llega. El numero de factura
-    no esta: no se edita, porque identifica la compra (decision 7 del 2026-12-18)."""
+    """Lo que se corrige de una compra: el encabezado (historia 8d) y las lineas y el impuesto
+    (historia 8n). Solo cambia lo que llega. El numero de factura no esta: no se edita, porque
+    identifica la compra (decision 7 del 2026-12-18)."""
 
     tercero_id: int | None = None
     notas: str | None = None
+    impuestos_total: Decimal | None = None
+    lineas: list[PurchaseInvoiceItemCreate] | None = None
 
 
 class PurchaseInvoiceItemRead(SQLModel):

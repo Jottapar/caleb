@@ -306,6 +306,7 @@ export function PurchaseInvoicesPage() {
         <EditPurchaseInvoiceDialog
           purchaseInvoice={editing}
           suppliers={editSuppliers}
+          items={activeItems}
           onSave={handleSaveEdit}
           onClose={() => setEditing(null)}
           isSubmitting={updatePurchaseInvoice.isPending}

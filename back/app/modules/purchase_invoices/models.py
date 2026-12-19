@@ -1,7 +1,7 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Numeric
+from sqlalchemy import DateTime, Numeric
 from sqlmodel import Field
 
 from app.core.mixins import AuditMixin
@@ -46,6 +46,11 @@ class PurchaseInvoiceItem(AuditMixin, table=True):
     # Antes de impuesto, por la unidad de la linea
     costo_unitario: Decimal = Field(sa_type=Numeric(14, 2))
     total_linea: Decimal = Field(sa_type=Numeric(14, 2))  # cantidad x costo_unitario
+    # Borrado logico (historia 8n): corregir la compra marca sus lineas viejas y crea las nuevas.
+    # Vacios mientras la linea este viva; `deleted_by_id` lo llena solo la auditoria
+    # (core/audit.py).
+    deleted_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
+    deleted_by_id: int | None = Field(default=None, foreign_key="usuarios.id")
 
 
 class AccountPayablePayment(AuditMixin, table=True):

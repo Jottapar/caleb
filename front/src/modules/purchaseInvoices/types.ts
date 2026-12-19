@@ -57,8 +57,16 @@ export type PurchaseInvoiceCreate = {
 };
 
 // Lo que se corrige del encabezado de una compra (historia 8d): PATCH /purchase-invoices/{id}.
-// El número de factura no va: no se edita.
+// El número de factura no va: no se edita. Las líneas y el impuesto (historia 8n) van siempre:
+// si llegan iguales, el backend no rehace nada.
 export type PurchaseInvoiceUpdate = {
   tercero_id: number;
   notas: string;
+  impuestos_total: string;
+  lineas: {
+    item_id: number;
+    cantidad: string; // en la unidad de la línea
+    unidad: string;
+    costo_unitario: string;
+  }[];
 };

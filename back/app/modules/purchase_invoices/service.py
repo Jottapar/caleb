@@ -1,11 +1,12 @@
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlmodel import Session, select
 
 from app.core.dates import today_in_colombia
 from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
+from app.core.mixins import utc_now
 from app.core.units import PRESENTATION, to_item_unit
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item, bought_by_package
@@ -111,6 +112,27 @@ def _validate_new_codes_not_repeated(nuevos: list[ItemBase]) -> None:
             vistos.add(codigo)
 
 
+def _validate_line(linea: PurchaseInvoiceItemCreate, producto: Item | ItemBase) -> None:
+    """Lo que toda linea de compra cumple, al registrar y al corregir (historia 8n): cantidad y
+    costo mayores que 0, y la unidad en como se compra el producto."""
+    if linea.cantidad <= 0:
+        raise BusinessError("La cantidad de cada linea debe ser mayor a cero")
+    # A diferencia del recibo (donde el 0 es un regalo), una compra a costo 0 no se acepta
+    if linea.costo_unitario <= 0:
+        raise BusinessError("El costo de cada linea debe ser mayor a cero")
+    # La linea va fija en como se compra el producto, sin elegir unidad (historia 8c)
+    presentacion = producto.presentacion.strip()
+    if bought_by_package(presentacion, producto.contenido):
+        unidad_compra, como_se_compra = PRESENTATION, presentacion or PRESENTATION
+    else:
+        unidad_compra, como_se_compra = producto.unidad, producto.unidad
+    if linea.unidad != unidad_compra:
+        raise BusinessError(
+            f"{producto.nombre} se compra por {como_se_compra}; "
+            f"la linea no puede ir en «{linea.unidad}»"
+        )
+
+
 def create_purchase_invoice(
     session: Session, empresa_id: int, data: PurchaseInvoiceCreate
 ) -> PurchaseInvoiceRead:
@@ -148,11 +170,6 @@ def create_purchase_invoice(
     # Cada linea con su producto: el Item si ya existe, o los datos del nuevo mientras no se guarda
     products_by_line: list[tuple[PurchaseInvoiceItemCreate, Item | ItemBase]] = []
     for linea in data.lineas:
-        if linea.cantidad <= 0:
-            raise BusinessError("La cantidad de cada linea debe ser mayor a cero")
-        # A diferencia del recibo (donde el 0 es un regalo), una compra a costo 0 no se acepta
-        if linea.costo_unitario <= 0:
-            raise BusinessError("El costo de cada linea debe ser mayor a cero")
         if (linea.item_id is None) == (linea.item_nuevo is None):
             raise BusinessError(
                 "Cada linea debe traer un producto que ya existe o uno nuevo, pero no los dos"
@@ -164,17 +181,7 @@ def create_purchase_invoice(
             producto = data.items_nuevos[linea.item_nuevo]
         else:
             raise BusinessError("Una linea apunta a un producto nuevo que no viene en la compra")
-        # La linea va fija en como se compra el producto, sin elegir unidad (historia 8c)
-        presentacion = producto.presentacion.strip()
-        if bought_by_package(presentacion, producto.contenido):
-            unidad_compra, como_se_compra = PRESENTATION, presentacion or PRESENTATION
-        else:
-            unidad_compra, como_se_compra = producto.unidad, producto.unidad
-        if linea.unidad != unidad_compra:
-            raise BusinessError(
-                f"{producto.nombre} se compra por {como_se_compra}; "
-                f"la linea no puede ir en «{linea.unidad}»"
-            )
+        _validate_line(linea, producto)
         products_by_line.append((linea, producto))
 
     # Un producto nuevo sin linea quedaria creado sin haberlo comprado
@@ -264,10 +271,16 @@ def create_purchase_invoice(
     return _with_lines(session, invoice)
 
 
+def active_purchase_lines():
+    """El `select` de las lineas vivas de las compras. Es el unico filtro de borrado logico de las
+    lineas: corregir una compra (historia 8n) marca las viejas, y nadie las vuelve a ver."""
+    return select(PurchaseInvoiceItem).where(PurchaseInvoiceItem.deleted_at.is_(None))
+
+
 def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRead:
     session.refresh(invoice)
     lineas = session.exec(
-        select(PurchaseInvoiceItem)
+        active_purchase_lines()
         .where(PurchaseInvoiceItem.factura_compra_id == invoice.id)
         .order_by(PurchaseInvoiceItem.id)
     ).all()
@@ -301,13 +314,13 @@ def _get_purchase_invoice(session: Session, invoice_id: int, empresa_id: int) ->
     return invoice
 
 
-def _validate_stock_to_return(session: Session, entradas: list[InventoryMovement]) -> None:
+def _validate_stock_to_return(session: Session, salidas: list[InventoryMovement]) -> None:
     """Lo que entro con la compra tiene que seguir ahi para poder devolverlo: si ya se uso o se
     vendio, la compra no se cancela (el inventario nunca queda en negativo)."""
-    # Un producto puede venir en varias lineas: se suma todo lo que entro de cada uno
+    # Un producto puede venir en varias lineas: se suma todo lo que sale de cada uno
     entro: dict[int, Decimal] = {}
-    for entrada in entradas:
-        entro[entrada.item_id] = entro.get(entrada.item_id, Decimal(0)) + entrada.cantidad
+    for salida in salidas:
+        entro[salida.item_id] = entro.get(salida.item_id, Decimal(0)) + salida.cantidad
     sin_alcance = sorted(
         session.get(Item, item_id).nombre
         for item_id, cantidad in entro.items()
@@ -322,14 +335,19 @@ def _validate_stock_to_return(session: Session, entradas: list[InventoryMovement
 def update_purchase_invoice(
     session: Session, invoice_id: int, empresa_id: int, data: PurchaseInvoiceUpdate
 ) -> PurchaseInvoiceRead:
-    """Corrige el encabezado de una compra (historia 8d): el proveedor y las notas. El numero de
-    factura, las lineas, los totales, las existencias y los pagos no cambian."""
+    """Corrige una compra activa: el proveedor y las notas (historia 8d), y las lineas y el
+    impuesto (historia 8n). El numero de factura no cambia. Primero se valida todo y despues se
+    escribe: si algo falla, la compra queda como estaba."""
     invoice = _get_purchase_invoice(session, invoice_id, empresa_id)
     if invoice.estado != "emitido":
         raise BusinessError("Solo se puede editar una compra activa")
     cambios = data.model_dump(exclude_unset=True)
     if len(cambios.get("notas", "")) > MAX_NOTES_LENGTH:
         raise BusinessError(f"Las notas no pueden tener mas de {MAX_NOTES_LENGTH} caracteres")
+    if cambios.get("lineas") == []:
+        raise BusinessError("La compra debe tener al menos una linea")
+    if cambios.get("impuestos_total", 0) < 0:
+        raise BusinessError("El impuesto de la compra no puede ser negativo")
     tercero_id = cambios.get("tercero_id", invoice.tercero_id)
     # Solo si cambia: mantener el que ya tiene se permite aunque hoy este inactivo o eliminado
     # (decision del 2026-12-18). Uno nuevo se valida como al registrar, y el numero de la compra
@@ -337,10 +355,162 @@ def update_purchase_invoice(
     if tercero_id != invoice.tercero_id:
         _validate_supplier(session, tercero_id, empresa_id)
         _validate_number_not_repeated(session, empresa_id, tercero_id, invoice.numero_documento)
+    lineas = cambios.pop("lineas", None)
+    # Si llegan las mismas lineas (el formulario las manda siempre), no se rehace nada: ni el
+    # inventario, ni el costo del producto, ni la copia de las lineas (decision 8 de la 8n).
+    # Va antes de tocar el encabezado: `_replace_lines` valida las lineas antes de escribir.
+    if lineas is not None and not _same_lines(session, invoice, data.lineas):
+        _replace_lines(session, invoice, empresa_id, data.lineas)
     invoice.sqlmodel_update(cambios)
+    # Con lineas nuevas o con otro impuesto, el total cambia
+    invoice.total = invoice.subtotal + invoice.impuestos_total
+    if invoice.condicion == "contado":
+        # El pago de contado es el mismo: solo cambia su monto, y conserva su fecha (historia 8n)
+        pago = session.exec(
+            select(AccountPayablePayment).where(
+                AccountPayablePayment.factura_compra_id == invoice.id,
+                AccountPayablePayment.estado == "activo",
+            )
+        ).one()
+        pago.monto = invoice.total
+        session.add(pago)
     session.add(invoice)
     session.commit()
     return _with_lines(session, invoice)
+
+
+def _same_lines(
+    session: Session, invoice: PurchaseInvoice, lineas: list[PurchaseInvoiceItemCreate]
+) -> bool:
+    """True si las lineas que llegan son las que la compra ya tiene, en el mismo orden: el mismo
+    producto, cantidad, unidad y costo. Los Decimal se comparan por valor: "10" = 10.0000."""
+    guardadas = session.exec(
+        active_purchase_lines()
+        .where(PurchaseInvoiceItem.factura_compra_id == invoice.id)
+        .order_by(PurchaseInvoiceItem.id)
+    ).all()
+    return [(g.item_id, g.cantidad, g.unidad, g.costo_unitario) for g in guardadas] == [
+        (linea.item_id, linea.cantidad, linea.unidad, linea.costo_unitario) for linea in lineas
+    ]
+
+
+def _has_newer_purchase(session: Session, invoice: PurchaseInvoice, item_id: int) -> bool:
+    """True si el producto viene en una compra activa mas reciente que esta, con el mismo orden de
+    la lista: por fecha y, si empatan, la registrada despues. Una cancelada no cuenta."""
+    mas_reciente = session.exec(
+        active_purchase_lines()
+        .join(PurchaseInvoice, PurchaseInvoice.id == PurchaseInvoiceItem.factura_compra_id)
+        .where(
+            PurchaseInvoiceItem.item_id == item_id,
+            PurchaseInvoice.empresa_id == invoice.empresa_id,
+            PurchaseInvoice.estado == "emitido",
+            or_(
+                PurchaseInvoice.fecha > invoice.fecha,
+                and_(PurchaseInvoice.fecha == invoice.fecha, PurchaseInvoice.id > invoice.id),
+            ),
+        )
+    ).first()
+    return mas_reciente is not None
+
+
+def _line_movement(
+    item: Item,
+    linea: PurchaseInvoiceItem | PurchaseInvoiceItemCreate,
+    invoice: PurchaseInvoice,
+    tipo: str,
+) -> InventoryMovement:
+    """El movimiento de inventario de una linea de compra, en la unidad del producto y con el costo
+    de 1 unidad del producto, igual que al registrar. `tipo` es "entrada" (la linea nueva) o
+    "salida" (la que se corrige y deja de contar)."""
+    return InventoryMovement(
+        empresa_id=invoice.empresa_id,
+        item_id=item.id,
+        tipo=tipo,
+        cantidad=to_item_unit(linea.cantidad, linea.unidad, item.unidad, item.contenido),
+        costo_unitario=_round_cost(
+            linea.costo_unitario
+            / to_item_unit(Decimal(1), linea.unidad, item.unidad, item.contenido)
+        ),
+        origen="compra",
+        origen_id=invoice.id,
+    )
+
+
+def _validate_stock_to_correct(
+    session: Session,
+    viejas: list[tuple[PurchaseInvoiceItem, Item]],
+    nuevas: list[tuple[PurchaseInvoiceItemCreate, Item]],
+) -> None:
+    """Corregir devuelve lo que entro de mas: por cada producto, lo que entro con las lineas viejas
+    menos lo que entra con las nuevas. Si eso supera sus existencias de hoy (ya se uso o se
+    vendio), la compra no se corrige. Subir la cantidad o cambiar solo el costo no devuelve nada."""
+    devuelve: dict[int, Decimal] = {}
+    for linea, item in viejas:
+        cantidad = to_item_unit(linea.cantidad, linea.unidad, item.unidad, item.contenido)
+        devuelve[item.id] = devuelve.get(item.id, Decimal(0)) + cantidad
+    for linea, item in nuevas:
+        cantidad = to_item_unit(linea.cantidad, linea.unidad, item.unidad, item.contenido)
+        devuelve[item.id] = devuelve.get(item.id, Decimal(0)) - cantidad
+    sin_alcance = sorted(
+        session.get(Item, item_id).nombre
+        for item_id, cantidad in devuelve.items()
+        if cantidad > 0 and items_service.get_stock(session, item_id) < cantidad
+    )
+    if sin_alcance:
+        raise BusinessError(
+            f"No se puede corregir la compra: ya se usaron existencias de {', '.join(sin_alcance)}"
+        )
+
+
+def _replace_lines(
+    session: Session,
+    invoice: PurchaseInvoice,
+    empresa_id: int,
+    lineas: list[PurchaseInvoiceItemCreate],
+) -> None:
+    """Corrige las lineas (historia 8n): marca las viejas como eliminadas, crea las nuevas con la
+    copia de hoy del nombre y el costo, y recalcula los totales."""
+    # Primero se valida todo, sin escribir nada: los productos de las lineas nuevas y que alcancen
+    # las existencias para devolver lo que sale
+    items = [_get_item_for_line(session, linea.item_id, empresa_id) for linea in lineas]
+    for linea, item in zip(lineas, items):
+        _validate_line(linea, item)
+    viejas = session.exec(
+        active_purchase_lines().where(PurchaseInvoiceItem.factura_compra_id == invoice.id)
+    ).all()
+    # El producto de una linea vieja puede estar hoy inactivo o eliminado: se lee sin filtro
+    items_viejos = [session.get(Item, vieja.item_id) for vieja in viejas]
+    _validate_stock_to_correct(session, list(zip(viejas, items_viejos)), list(zip(lineas, items)))
+
+    ahora = utc_now()
+    for vieja, item in zip(viejas, items_viejos):
+        # Lo que entro con la linea vieja sale
+        session.add(_line_movement(item, vieja, invoice, "salida"))
+        vieja.deleted_at = ahora
+        session.add(vieja)
+
+    subtotal = Decimal(0)
+    for linea, item in zip(lineas, items):
+        session.add(_line_movement(item, linea, invoice, "entrada"))
+        # El producto toma el costo de la linea (historia 8c); si viene en varias, gana la ultima.
+        # Solo si esta es su ultima compra: una mas reciente ya le dejo su costo (decision 2 de la 8n)
+        if not _has_newer_purchase(session, invoice, item.id):
+            item.costo = linea.costo_unitario
+            session.add(item)
+        total_linea = round_two_decimals(linea.cantidad * linea.costo_unitario)
+        session.add(
+            PurchaseInvoiceItem(
+                factura_compra_id=invoice.id,
+                item_id=item.id,
+                descripcion=item.nombre,
+                cantidad=linea.cantidad,
+                unidad=linea.unidad,
+                costo_unitario=linea.costo_unitario,
+                total_linea=total_linea,
+            )
+        )
+        subtotal += total_linea
+    invoice.subtotal = subtotal
 
 
 def cancel_purchase_invoice(
@@ -351,29 +521,18 @@ def cancel_purchase_invoice(
     if invoice.estado != "emitido":
         raise BusinessError("Solo se puede cancelar una compra activa")
 
-    # Se revierte cada entrada que la compra creo, con la misma cantidad (ya en la unidad del
-    # producto) y el mismo costo: lo que de verdad entro, no lo que hoy diga el producto.
-    entradas = session.exec(
-        select(InventoryMovement).where(
-            InventoryMovement.empresa_id == empresa_id,
-            InventoryMovement.origen == "compra",
-            InventoryMovement.origen_id == invoice.id,
-            InventoryMovement.tipo == "entrada",
-        )
-    ).all()
-    _validate_stock_to_return(session, entradas)
-    for entrada in entradas:
-        session.add(
-            InventoryMovement(
-                empresa_id=empresa_id,
-                item_id=entrada.item_id,
-                tipo="salida",
-                cantidad=entrada.cantidad,
-                costo_unitario=entrada.costo_unitario,
-                origen="compra",
-                origen_id=invoice.id,
-            )
-        )
+    # Sale lo que la compra tiene adentro hoy: una salida por cada linea viva, con la cantidad y el
+    # costo con que entro. No se buscan las entradas: si la compra se corrigio (historia 8n), las de
+    # las lineas viejas ya se devolvieron.
+    salidas = [
+        _line_movement(session.get(Item, linea.item_id), linea, invoice, "salida")
+        for linea in session.exec(
+            active_purchase_lines().where(PurchaseInvoiceItem.factura_compra_id == invoice.id)
+        ).all()
+    ]
+    _validate_stock_to_return(session, salidas)
+    for salida in salidas:
+        session.add(salida)
 
     # Todos los pagos de la compra se anulan, no se borran: queda el rastro de que existieron
     pagos = session.exec(
