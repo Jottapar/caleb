@@ -331,24 +331,6 @@ def _get_purchase_invoice(session: Session, invoice_id: int, empresa_id: int) ->
     return invoice
 
 
-def _validate_stock_to_return(session: Session, salidas: list[InventoryMovement]) -> None:
-    """Lo que entro con la compra tiene que seguir ahi para poder devolverlo: si ya se uso o se
-    vendio, la compra no se cancela (el inventario nunca queda en negativo)."""
-    # Un producto puede venir en varias lineas: se suma todo lo que sale de cada uno
-    entro: dict[int, Decimal] = {}
-    for salida in salidas:
-        entro[salida.item_id] = entro.get(salida.item_id, Decimal(0)) + salida.cantidad
-    sin_alcance = sorted(
-        session.get(Item, item_id).nombre
-        for item_id, cantidad in entro.items()
-        if items_service.get_stock(session, item_id) < cantidad
-    )
-    if sin_alcance:
-        raise BusinessError(
-            f"No se puede cancelar la compra: ya se usaron existencias de {', '.join(sin_alcance)}"
-        )
-
-
 def update_purchase_invoice(
     session: Session, invoice_id: int, empresa_id: int, data: PurchaseInvoiceUpdate
 ) -> PurchaseInvoiceRead:
@@ -404,6 +386,7 @@ def update_purchase_invoice(
     invoice.total = invoice.subtotal + invoice.impuestos_total
     pago_activo = session.exec(
         select(AccountPayablePayment).where(
+            AccountPayablePayment.empresa_id == empresa_id,
             AccountPayablePayment.factura_compra_id == invoice.id,
             AccountPayablePayment.estado == "activo",
         )
@@ -462,11 +445,10 @@ def _same_lines(
 def _has_newer_purchase(session: Session, invoice: PurchaseInvoice, item_id: int) -> bool:
     """True si el producto viene en una compra activa mas reciente que esta, con el mismo orden de
     la lista: por fecha y, si empatan, la registrada despues. Una cancelada no cuenta."""
-    mas_reciente = session.exec(
-        active_purchase_lines()
-        .join(PurchaseInvoice, PurchaseInvoice.id == PurchaseInvoiceItem.factura_compra_id)
+    # Las dos consultas parten de su filtro de eliminadas: el de las compras y el de las lineas
+    compras_mas_recientes = (
+        active_purchase_invoices()
         .where(
-            PurchaseInvoiceItem.item_id == item_id,
             PurchaseInvoice.empresa_id == invoice.empresa_id,
             PurchaseInvoice.estado == "emitido",
             or_(
@@ -474,8 +456,15 @@ def _has_newer_purchase(session: Session, invoice: PurchaseInvoice, item_id: int
                 and_(PurchaseInvoice.fecha == invoice.fecha, PurchaseInvoice.id > invoice.id),
             ),
         )
+        .with_only_columns(PurchaseInvoice.id)
+    )
+    linea = session.exec(
+        active_purchase_lines().where(
+            PurchaseInvoiceItem.item_id == item_id,
+            PurchaseInvoiceItem.factura_compra_id.in_(compras_mas_recientes),
+        )
     ).first()
-    return mas_reciente is not None
+    return linea is not None
 
 
 def _line_movement(
@@ -501,14 +490,17 @@ def _line_movement(
     )
 
 
-def _validate_stock_to_correct(
+def _validate_stock_to_return(
     session: Session,
     viejas: list[tuple[PurchaseInvoiceItem, Item]],
     nuevas: list[tuple[PurchaseInvoiceItemCreate, Item]],
+    accion: str,
 ) -> None:
-    """Corregir devuelve lo que entro de mas: por cada producto, lo que entro con las lineas viejas
-    menos lo que entra con las nuevas. Si eso supera sus existencias de hoy (ya se uso o se
-    vendio), la compra no se corrige. Subir la cantidad o cambiar solo el costo no devuelve nada."""
+    """Lo que se devuelve tiene que seguir ahi: por cada producto, lo que entro con las lineas
+    viejas menos lo que entra con las nuevas. Si eso supera sus existencias de hoy (ya se uso o se
+    vendio), se rechaza y el inventario nunca queda en negativo. Corregir (8n) pasa las lineas
+    nuevas; cancelar (8k) no pasa ninguna, asi que devuelve todo. `accion` va en el mensaje:
+    "cancelar" o "corregir". Subir la cantidad o cambiar solo el costo no devuelve nada."""
     devuelve: dict[int, Decimal] = {}
     for linea, item in viejas:
         cantidad = to_item_unit(linea.cantidad, linea.unidad, item.unidad, item.contenido)
@@ -523,7 +515,7 @@ def _validate_stock_to_correct(
     )
     if sin_alcance:
         raise BusinessError(
-            f"No se puede corregir la compra: ya se usaron existencias de {', '.join(sin_alcance)}"
+            f"No se puede {accion} la compra: ya se usaron existencias de {', '.join(sin_alcance)}"
         )
 
 
@@ -562,7 +554,9 @@ def _replace_lines(
         item = _get_item_for_line(session, linea.item_id, empresa_id)
         _validate_line(linea, item)
         items.append(item)
-    _validate_stock_to_correct(session, list(zip(viejas, items_viejos)), list(zip(lineas, items)))
+    _validate_stock_to_return(
+        session, list(zip(viejas, items_viejos)), list(zip(lineas, items)), "corregir"
+    )
 
     ahora = utc_now()
     for vieja, item in zip(viejas, items_viejos):
@@ -608,19 +602,23 @@ def cancel_purchase_invoice(
     # Sale lo que la compra tiene adentro hoy: una salida por cada linea viva, con la cantidad y el
     # costo con que entro. No se buscan las entradas: si la compra se corrigio (historia 8n), las de
     # las lineas viejas ya se devolvieron.
-    salidas = [
-        _line_movement(session.get(Item, linea.item_id), linea, invoice, "salida")
+    viejas = [
+        (linea, session.get(Item, linea.item_id))
         for linea in session.exec(
             active_purchase_lines().where(PurchaseInvoiceItem.factura_compra_id == invoice.id)
         ).all()
     ]
-    _validate_stock_to_return(session, salidas)
-    for salida in salidas:
-        session.add(salida)
+    # Cancelar es corregir a ninguna linea: se devuelve todo lo que entro
+    _validate_stock_to_return(session, viejas, [], "cancelar")
+    for linea, item in viejas:
+        session.add(_line_movement(item, linea, invoice, "salida"))
 
     # Todos los pagos de la compra se anulan, no se borran: queda el rastro de que existieron
     pagos = session.exec(
-        select(AccountPayablePayment).where(AccountPayablePayment.factura_compra_id == invoice.id)
+        select(AccountPayablePayment).where(
+            AccountPayablePayment.empresa_id == empresa_id,
+            AccountPayablePayment.factura_compra_id == invoice.id,
+        )
     ).all()
     for pago in pagos:
         pago.estado = "anulado"
