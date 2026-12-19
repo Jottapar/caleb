@@ -351,12 +351,23 @@ def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRe
     # La suma empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00".
     activos = _active_payments(session, invoice)
     pagado = sum((pago.monto for pago in activos), Decimal("0.00"))
+    saldo = invoice.total - pagado
+    # Vencida (historia 9g): activa, todavia debe y su vencimiento es anterior a hoy en Colombia.
+    # La que vence hoy no esta vencida. Una cancelada nunca: al cancelarla sus pagos se anulan y
+    # vuelve a "deber" su total, pero ya no se va a pagar. Una de contado tampoco: nace pagada.
+    # Se calcula, no se guarda.
+    vencida = (
+        invoice.estado == "emitido"
+        and saldo > 0
+        and invoice.fecha_vencimiento < today_in_colombia()
+    )
     return PurchaseInvoiceRead(
         **invoice.model_dump(),
         proveedor_nombre=proveedor.nombre,
         proveedor_cuenta=third_party_account(proveedor),
         pagado=pagado,
-        saldo=invoice.total - pagado,
+        saldo=saldo,
+        vencida=vencida,
         pagos=_payments_with_remaining(invoice, activos),
         lineas=[PurchaseInvoiceItemRead(**linea.model_dump()) for linea in lineas],
     )

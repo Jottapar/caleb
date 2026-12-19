@@ -283,3 +283,77 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
     ]
     assert cuenta["pagado"] == "7000.00"
     assert cuenta["saldo"] == "3000.00"
+
+
+# ---------- Vencidas (historia 9g) ----------
+
+
+def _credit_purchase_due_dec_5(logged_in_client, session, monkeypatch) -> dict:
+    """Una compra a credito de $10.000 registrada el 2026-12-01 que vence el 2026-12-05, sin
+    abonos. Cada test pone despues el reloj en el dia en que consulta."""
+    monkeypatch.setattr(dates, "datetime", _clock_at("2026-12-01"))
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+    return _register(
+        logged_in_client,
+        proveedor_id,
+        [_line(pan, cantidad="10", costo_unitario="1000")],
+        condicion="credito",
+        fecha_vencimiento="2026-12-05",
+    )
+
+
+def test_accounts_payable_marks_overdue_purchase_with_debt(logged_in_client, session, monkeypatch):
+    compra = _credit_purchase_due_dec_5(logged_in_client, session, monkeypatch)
+    monkeypatch.setattr(dates, "datetime", _clock_at("2026-12-10"))
+
+    cuentas = logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()
+
+    # Vencio el 5 y el 10 todavia debe todo: esta vencida
+    assert [(cuenta["id"], cuenta["vencida"]) for cuenta in cuentas] == [(compra["id"], True)]
+
+
+def test_accounts_payable_purchase_due_today_is_not_overdue(logged_in_client, session, monkeypatch):
+    compra = _credit_purchase_due_dec_5(logged_in_client, session, monkeypatch)
+    monkeypatch.setattr(dates, "datetime", _clock_at("2026-12-05"))
+
+    cuentas = logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()
+
+    # Vence hoy: todavia no esta vencida (lo estara desde mañana)
+    assert [(cuenta["id"], cuenta["vencida"]) for cuenta in cuentas] == [(compra["id"], False)]
+
+
+def test_accounts_payable_paid_purchase_with_past_due_date_is_not_overdue(
+    logged_in_client, session, monkeypatch
+):
+    compra = _credit_purchase_due_dec_5(logged_in_client, session, monkeypatch)
+    abono = logged_in_client.post(
+        f"{URL}/{compra['id']}/payments",
+        json={"monto": "10000", "medio": "Efectivo"},
+        headers=_csrf_headers(logged_in_client),
+    )
+    assert abono.status_code == 201
+    monkeypatch.setattr(dates, "datetime", _clock_at("2026-12-10"))
+
+    cuentas = logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()
+
+    # Vencio el 5, pero un abono de $10.000 la pago del todo: no esta vencida
+    assert [(cuenta["id"], cuenta["saldo"], cuenta["vencida"]) for cuenta in cuentas] == [
+        (compra["id"], "0.00", False)
+    ]
+
+
+def test_cancelled_purchase_with_past_due_date_is_not_overdue(
+    logged_in_client, session, monkeypatch
+):
+    compra = _credit_purchase_due_dec_5(logged_in_client, session, monkeypatch)
+    assert _cancel(logged_in_client, compra["id"]).status_code == 200
+    monkeypatch.setattr(dates, "datetime", _clock_at("2026-12-10"))
+
+    # Una cancelada no sale en «Cuentas por pagar»: se mira en la lista de Compras
+    compras = logged_in_client.get(URL).json()
+
+    # Sin pagos activos «debe» su total, pero ya no se va a pagar: no esta vencida
+    assert [(c["id"], c["estado"], c["vencida"]) for c in compras] == [
+        (compra["id"], "anulado", False)
+    ]

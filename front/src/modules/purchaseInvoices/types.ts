@@ -17,6 +17,7 @@ export type PurchaseInvoice = {
   notas: string;
   pagado: string; // la suma de los pagos activos (historia 9c); la calcula el backend
   saldo: string; // la deuda (historia 9): el total menos los pagos activos; la calcula el backend
+  vencida: boolean; // todavía debe y su vencimiento ya pasó (historia 9g); la calcula el backend
   pagos: PurchaseInvoicePayment[]; // los activos, del más viejo al más nuevo (historia 9c)
   lineas: PurchaseInvoiceItem[];
 };

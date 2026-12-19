@@ -36,6 +36,7 @@ const COMPRA_CREDITO = {
   notas: "",
   pagado: "3000.00",
   saldo: "12000.00",
+  vencida: false,
   pagos: [{ fecha: "2026-12-12", monto: "3000.00", falta: "12000.00", ...EN_EFECTIVO }],
   lineas: [],
 };
@@ -631,4 +632,31 @@ it("el resumen de pago muestra el medio con su cuenta y la referencia de cada ab
   // En efectivo no hay número de cuenta ni referencia
   expect(enEfectivo).toHaveTextContent("Efectivo");
   expect(enEfectivo).not.toHaveTextContent("·");
+});
+
+// ---------- Vencidas (historia 9g): el backend dice si una compra está vencida; el front solo lo
+// muestra ----------
+
+it("una compra vencida dice Vencido en la columna Pago", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([{ ...COMPRA_CREDITO, vencida: true }])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /FAC-100/ });
+  expect(row).toHaveTextContent("Vencido");
+  expect(row).not.toHaveTextContent("Pendiente");
+});
+
+it("una compra no vencida que debe sigue diciendo Pendiente", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([{ ...COMPRA_CREDITO, vencida: false }])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /FAC-100/ });
+  expect(row).toHaveTextContent("Pendiente");
+  expect(row).not.toHaveTextContent("Vencido");
 });

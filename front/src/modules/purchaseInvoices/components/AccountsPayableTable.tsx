@@ -14,6 +14,17 @@ type Props = {
 // Tabla propia de Cuentas por pagar (historia 9): la 9c y la 9b le agregan botones que la tabla de
 // Compras no usa. Sin «Condición» ni «Estado»: todas serían «Crédito» y «Activa».
 // La columna «Pago» dice si ya se pagó todo (historia 9b), con la regla de `isPaid`.
+// «Vencido» en rojo reemplaza a «Pendiente» en naranja (historia 9g). Una pagada nunca llega vencida.
+function pagoLabel(pagada: boolean, vencida: boolean) {
+  if (pagada) return "Pagado";
+  return vencida ? "Vencido" : "Pendiente";
+}
+
+function pagoColor(pagada: boolean, vencida: boolean) {
+  if (pagada) return "green";
+  return vencida ? "red" : "orange";
+}
+
 export function AccountsPayableTable({
   purchaseInvoices,
   onView,
@@ -42,12 +53,15 @@ export function AccountsPayableTable({
               <Table.Cell>{compra.numero_documento}</Table.Cell>
               <Table.Cell>{compra.proveedor_nombre}</Table.Cell>
               <Table.Cell>{compra.fecha}</Table.Cell>
-              <Table.Cell>{compra.fecha_vencimiento}</Table.Cell>
+              {/* Una vencida muestra su fecha en rojo (historia 9g) */}
+              <Table.Cell color={compra.vencida ? "fg.error" : undefined}>
+                {compra.fecha_vencimiento}
+              </Table.Cell>
               <Table.Cell>{formatCop(compra.total)}</Table.Cell>
               <Table.Cell>{formatCop(compra.saldo)}</Table.Cell>
               <Table.Cell>
-                <Badge colorPalette={pagada ? "green" : "orange"}>
-                  {pagada ? "Pagado" : "Pendiente"}
+                <Badge colorPalette={pagoColor(pagada, compra.vencida)}>
+                  {pagoLabel(pagada, compra.vencida)}
                 </Badge>
               </Table.Cell>
               <Table.Cell>

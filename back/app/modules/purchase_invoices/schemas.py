@@ -96,5 +96,7 @@ class PurchaseInvoiceRead(SQLModel):
     pagado: Decimal  # suma de los pagos activos, calculada (historia 9c)
     # La deuda (historia 9): el total menos la suma de los pagos activos. Se calcula, no se guarda
     saldo: Decimal
+    # Vencida (historia 9g): todavia debe y su vencimiento es anterior a hoy en Colombia. Calculado
+    vencida: bool
     pagos: list[PurchaseInvoicePaymentRead]  # los activos, del mas viejo al mas nuevo (historia 9c)
     lineas: list[PurchaseInvoiceItemRead]
