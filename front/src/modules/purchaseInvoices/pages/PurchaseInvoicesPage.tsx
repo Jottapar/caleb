@@ -88,7 +88,7 @@ export function PurchaseInvoicesPage() {
   const [registrada, setRegistrada] = useState("");
   // La compra cuyo detalle está abierto (null = ninguno)
   const [viewing, setViewing] = useState<PurchaseInvoice | null>(null);
-  // La compra cuyo encabezado se está editando, encima de su detalle (null = ninguna)
+  // La compra que se está editando: el formulario está abierto (null = ninguna)
   const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
   // La compra que se está por cancelar: la confirmación está abierta (null = cerrada)
   const [canceling, setCanceling] = useState<PurchaseInvoice | null>(null);
@@ -179,39 +179,32 @@ export function PurchaseInvoicesPage() {
     setCreating(true);
   }
 
-  // Como en recibos: el detalle se cierra y se abre la confirmación
-  function handleCancelRequest() {
+  // Editar, cancelar y eliminar se piden desde la fila de la compra (2026-12-19). Cada uno limpia
+  // el error que haya dejado un intento anterior antes de abrir su diálogo.
+  function handleCancelRequest(compra: PurchaseInvoice) {
     cancelPurchaseInvoice.reset();
-    setCanceling(viewing);
-    setViewing(null);
+    setCanceling(compra);
   }
 
-  function handleEditRequest() {
+  function handleEditRequest(compra: PurchaseInvoice) {
     updatePurchaseInvoice.reset();
-    setEditing(viewing);
+    setEditing(compra);
   }
 
-  // Guardada, se cierra el formulario y el detalle muestra la compra como quedó
+  // Guardada, se cierra el formulario y la lista se actualiza sola
   function handleSaveEdit(data: PurchaseInvoiceUpdate) {
     if (!editing) {
       return;
     }
     updatePurchaseInvoice.mutate(
       { id: editing.id, data },
-      {
-        onSuccess: (compra) => {
-          setEditing(null);
-          setViewing(compra);
-        },
-      },
+      { onSuccess: () => setEditing(null) },
     );
   }
 
-  // Como al cancelar: el detalle se cierra y queda abierta solo la confirmación
-  function handleDeleteRequest() {
+  function handleDeleteRequest(compra: PurchaseInvoice) {
     deletePurchaseInvoice.reset();
-    setDeleting(viewing);
-    setViewing(null);
+    setDeleting(compra);
   }
 
   function handleConfirmDelete() {
@@ -306,6 +299,9 @@ export function PurchaseInvoicesPage() {
               <PurchaseInvoiceTable
                 purchaseInvoices={pageCompras}
                 onView={setViewing}
+                onEdit={handleEditRequest}
+                onCancel={handleCancelRequest}
+                onDelete={handleDeleteRequest}
               />
               <TablePagination
                 itemsPerPageLabel="Compras por página"
@@ -323,9 +319,6 @@ export function PurchaseInvoicesPage() {
         <PurchaseInvoiceDetailDialog
           purchaseInvoice={viewing}
           onClose={() => setViewing(null)}
-          onCancelRequest={handleCancelRequest}
-          onEditRequest={handleEditRequest}
-          onDeleteRequest={handleDeleteRequest}
         />
       )}
       {editing && (

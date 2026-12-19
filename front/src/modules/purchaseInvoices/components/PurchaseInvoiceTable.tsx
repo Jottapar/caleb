@@ -8,9 +8,18 @@ import type { PurchaseInvoice } from "../types";
 type Props = {
   purchaseInvoices: PurchaseInvoice[];
   onView: (purchaseInvoice: PurchaseInvoice) => void;
+  onEdit: (purchaseInvoice: PurchaseInvoice) => void;
+  onCancel: (purchaseInvoice: PurchaseInvoice) => void;
+  onDelete: (purchaseInvoice: PurchaseInvoice) => void;
 };
 
-export function PurchaseInvoiceTable({ purchaseInvoices, onView }: Props) {
+export function PurchaseInvoiceTable({
+  purchaseInvoices,
+  onView,
+  onEdit,
+  onCancel,
+  onDelete,
+}: Props) {
   return (
     <Table.Root>
       <Table.Header>
@@ -41,6 +50,33 @@ export function PurchaseInvoiceTable({ purchaseInvoices, onView }: Props) {
               <Button size="sm" variant="ghost" onClick={() => onView(compra)}>
                 Ver
               </Button>
+              {/* Como en Productos: las acciones en la fila, solo las que aplican (2026-12-19).
+                  Una activa se edita o se cancela; una cancelada solo se elimina. */}
+              {compra.estado === "emitido" && (
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => onEdit(compra)}>
+                    Editar
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    colorPalette="red"
+                    onClick={() => onCancel(compra)}
+                  >
+                    Cancelar
+                  </Button>
+                </>
+              )}
+              {compra.estado === "anulado" && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  colorPalette="red"
+                  onClick={() => onDelete(compra)}
+                >
+                  Eliminar
+                </Button>
+              )}
             </Table.Cell>
           </Table.Row>
         ))}

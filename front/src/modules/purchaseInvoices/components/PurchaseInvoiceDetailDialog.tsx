@@ -1,6 +1,5 @@
 import {
   Badge,
-  Button,
   Dialog,
   HStack,
   Stack,
@@ -20,20 +19,12 @@ import type { PurchaseInvoice } from "../types";
 type Props = {
   purchaseInvoice: PurchaseInvoice;
   onClose: () => void;
-  onCancelRequest: () => void;
-  onEditRequest: () => void;
-  onDeleteRequest: () => void;
 };
 
 // El detalle de una compra (historia 8i). Muestra lo que se copió al comprar: no depende de cómo
-// estén hoy el producto o el proveedor.
-export function PurchaseInvoiceDetailDialog({
-  purchaseInvoice,
-  onClose,
-  onCancelRequest,
-  onEditRequest,
-  onDeleteRequest,
-}: Props) {
+// estén hoy el producto o el proveedor. Solo muestra: las acciones van en la fila de la lista
+// (2026-12-19).
+export function PurchaseInvoiceDetailDialog({ purchaseInvoice, onClose }: Props) {
   return (
     <Dialog.Root
       open
@@ -102,31 +93,6 @@ export function PurchaseInvoiceDetailDialog({
               </Text>
             </Stack>
           </Dialog.Body>
-          <Dialog.Footer>
-            {/* Solo en el detalle, nunca en la lista, para que no se pulse por accidente; y solo
-                si la compra está activa: una cancelada no se cancela de nuevo */}
-            {purchaseInvoice.estado === "emitido" && (
-              <HStack>
-                {/* Corrige el encabezado (historia 8d); una cancelada no se edita */}
-                <Button variant="outline" onClick={onEditRequest}>
-                  Editar
-                </Button>
-                <Button
-                  colorPalette="red"
-                  variant="outline"
-                  onClick={onCancelRequest}
-                >
-                  Cancelar compra
-                </Button>
-              </HStack>
-            )}
-            {/* Solo una cancelada se elimina (historia 8e): una activa primero se cancela */}
-            {purchaseInvoice.estado === "anulado" && (
-              <Button colorPalette="red" variant="outline" onClick={onDeleteRequest}>
-                Eliminar
-              </Button>
-            )}
-          </Dialog.Footer>
         </Dialog.Content>
       </Dialog.Positioner>
     </Dialog.Root>

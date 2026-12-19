@@ -495,7 +495,7 @@ it("muestra la lista con número de factura, fecha, proveedor, condición y tota
     "Crédito",
     "50.000 COP",
     "Activa",
-    "Ver",
+    "VerEditarCancelar",
   ]);
   expect(
     within(filas[2])
@@ -508,7 +508,7 @@ it("muestra la lista con número de factura, fecha, proveedor, condición y tota
     "Contado",
     "178.500 COP",
     "Activa",
-    "Ver",
+    "VerEditarCancelar",
   ]);
 });
 
@@ -606,15 +606,20 @@ const COMPRA_DETALLE = {
   ],
 };
 
-async function openDetail(
-  compra: object,
-  user: ReturnType<typeof userEvent.setup>,
-) {
+// La lista con una sola compra
+function renderList(compra: object) {
   mockBase();
   server.use(
     http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([compra])),
   );
   renderPage();
+}
+
+async function openDetail(
+  compra: object,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  renderList(compra);
   await user.click(await screen.findByRole("button", { name: "Ver" }));
   return screen.findByRole("dialog", {
     name: `Compra ${(compra as { numero_documento: string }).numero_documento}`,
@@ -754,7 +759,7 @@ it("el detalle muestra el estado de la compra", async () => {
   expect(within(dialog).getByText("Cancelada")).toBeInTheDocument();
 });
 
-it("cancela una compra desde el detalle tras confirmar y queda Cancelada", async () => {
+it("cancela una compra desde su fila tras confirmar y queda Cancelada", async () => {
   let compra = { ...COMPRA_DETALLE };
   let canceladaId: string | readonly string[] | undefined;
   mockBase();
@@ -769,11 +774,7 @@ it("cancela una compra desde el detalle tras confirmar y queda Cancelada", async
   const user = userEvent.setup();
 
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const dialog = await screen.findByRole("dialog", { name: "Compra FAC-100" });
-  await user.click(
-    within(dialog).getByRole("button", { name: "Cancelar compra" }),
-  );
+  await user.click(await screen.findByRole("button", { name: "Cancelar" }));
   const confirmDialog = await screen.findByRole("alertdialog");
   await user.click(
     within(confirmDialog).getByRole("button", { name: "Cancelar compra" }),
@@ -801,11 +802,7 @@ it("no cancela la compra si cierro la confirmación sin confirmar", async () => 
   const user = userEvent.setup();
 
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const dialog = await screen.findByRole("dialog", { name: "Compra FAC-100" });
-  await user.click(
-    within(dialog).getByRole("button", { name: "Cancelar compra" }),
-  );
+  await user.click(await screen.findByRole("button", { name: "Cancelar" }));
   const confirmDialog = await screen.findByRole("alertdialog");
   await user.click(
     within(confirmDialog).getByRole("button", { name: "Cancelar" }),
@@ -818,17 +815,38 @@ it("no cancela la compra si cierro la confirmación sin confirmar", async () => 
   expect(screen.getByRole("cell", { name: "Activa" })).toBeInTheDocument();
 });
 
-it("una compra cancelada no ofrece Cancelar compra", async () => {
-  const user = userEvent.setup();
-
-  const dialog = await openDetail(
-    { ...COMPRA_DETALLE, estado: "anulado" },
-    user,
+it("cada fila muestra solo las acciones que aplican: una activa Ver, Editar y Cancelar; una cancelada Ver y Eliminar", async () => {
+  mockBase();
+  server.use(
+    http.get(PURCHASE_INVOICES_URL, () =>
+      HttpResponse.json([
+        COMPRA_DETALLE,
+        { ...COMPRA_DETALLE, id: 2, numero_documento: "FAC-200", estado: "anulado" },
+      ]),
+    ),
   );
 
-  expect(
-    within(dialog).queryByRole("button", { name: "Cancelar compra" }),
-  ).not.toBeInTheDocument();
+  renderPage();
+
+  const filas = await screen.findAllByRole("row");
+  const botones = (fila: HTMLElement) =>
+    within(fila)
+      .getAllByRole("button")
+      .map((boton) => boton.textContent);
+  expect(botones(filas[1])).toEqual(["Ver", "Editar", "Cancelar"]);
+  // Una cancelada no se edita ni se cancela otra vez; una activa no se elimina sin cancelarla
+  expect(botones(filas[2])).toEqual(["Ver", "Eliminar"]);
+});
+
+it.each([
+  ["activa", "emitido"],
+  ["cancelada", "anulado"],
+])("el detalle de una compra %s solo muestra: no tiene botones de acción", async (_, estado) => {
+  const user = userEvent.setup();
+
+  const dialog = await openDetail({ ...COMPRA_DETALLE, estado }, user);
+
+  expect(within(dialog).queryAllByRole("button")).toEqual([]);
 });
 
 it("muestra el error del backend en la confirmación si no se puede cancelar", async () => {
@@ -849,11 +867,7 @@ it("muestra el error del backend en la confirmación si no se puede cancelar", a
   const user = userEvent.setup();
 
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const dialog = await screen.findByRole("dialog", { name: "Compra FAC-100" });
-  await user.click(
-    within(dialog).getByRole("button", { name: "Cancelar compra" }),
-  );
+  await user.click(await screen.findByRole("button", { name: "Cancelar" }));
   const confirmDialog = await screen.findByRole("alertdialog");
   await user.click(
     within(confirmDialog).getByRole("button", { name: "Cancelar compra" }),
@@ -2106,7 +2120,7 @@ it("escribir «xyz» dice «No hay productos con ese nombre» y no elige ninguno
 // Historia 8d: editar el encabezado de una compra
 const PROVEEDOR_TRES = { ...PROVEEDOR, id: 3, nombre: "Distribuidora Tres", documento: "900333333" };
 
-it("en el detalle de una compra activa, «Editar» muestra el número sin dejar cambiarlo y el proveedor y las notas llenos, y al guardar el detalle y la lista muestran lo nuevo", async () => {
+it("«Editar» en la fila de una compra activa muestra el número sin dejar cambiarlo y el proveedor y las notas llenos, y al guardar la lista muestra lo nuevo", async () => {
   let compra = { ...COMPRA_DETALLE };
   let enviado: Record<string, unknown> = {};
   mockBase();
@@ -2127,9 +2141,7 @@ it("en el detalle de una compra activa, «Editar» muestra el número sin dejar 
   const user = userEvent.setup();
 
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
-  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  await user.click(await screen.findByRole("button", { name: "Editar" }));
   const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
 
   // El número se ve, pero no se edita: identifica la compra (decisión 7 del 2026-12-18)
@@ -2157,11 +2169,8 @@ it("en el detalle de una compra activa, «Editar» muestra el número sin dejar 
     // La condición también va siempre (historia 8o); a contado, sin vencimiento
     condicion: "contado",
   });
-  const nuevoDetalle = screen.getByRole("dialog", { name: "Compra FAC-100" });
-  expect(within(nuevoDetalle).getByText("Proveedor: Distribuidora Tres")).toBeInTheDocument();
-  expect(within(nuevoDetalle).getByText("Notas: Corregida")).toBeInTheDocument();
-  // Con el detalle cerrado, la lista también muestra el proveedor nuevo
-  await user.keyboard("{Escape}");
+  // No se reabre el detalle: la lista muestra el proveedor nuevo
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(await screen.findByRole("cell", { name: "Distribuidora Tres" })).toBeInTheDocument();
 });
 
@@ -2180,9 +2189,7 @@ it("si el backend rechaza el proveedor nuevo porque ya tiene ese número, se ve 
   const user = userEvent.setup();
 
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
-  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  await user.click(await screen.findByRole("button", { name: "Editar" }));
   const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
   await user.selectOptions(within(form).getByLabelText("Proveedor"), "Distribuidora Tres");
   await user.click(within(form).getByRole("button", { name: "Guardar" }));
@@ -2191,15 +2198,6 @@ it("si el backend rechaza el proveedor nuevo porque ya tiene ese número, se ve 
     await within(form).findByText("Ya registraste la factura FAC-100 de este proveedor"),
   ).toBeInTheDocument();
   expect(screen.getByRole("dialog", { name: "Editar compra FAC-100" })).toBeInTheDocument();
-  expect(screen.getByRole("dialog", { name: "Compra FAC-100", hidden: true })).toBeInTheDocument();
-});
-
-it("el detalle de una compra cancelada no tiene «Editar»", async () => {
-  const user = userEvent.setup();
-
-  const dialog = await openDetail({ ...COMPRA_DETALLE, estado: "anulado" }, user);
-
-  expect(within(dialog).queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
 });
 
 it("al editar, el proveedor actual inactivo aparece en el desplegable con su nombre", async () => {
@@ -2212,9 +2210,7 @@ it("al editar, el proveedor actual inactivo aparece en el desplegable con su nom
   const user = userEvent.setup();
 
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
-  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  await user.click(await screen.findByRole("button", { name: "Editar" }));
   const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
   const proveedor = within(form).getByLabelText("Proveedor");
 
@@ -2230,8 +2226,8 @@ async function openEditForm(
   compra: object,
   user: ReturnType<typeof userEvent.setup>,
 ) {
-  const detalle = await openDetail(compra, user);
-  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  renderList(compra);
+  await user.click(await screen.findByRole("button", { name: "Editar" }));
   return screen.findByRole("dialog", { name: "Editar compra FAC-100" });
 }
 
@@ -2288,9 +2284,7 @@ it("al editar, quita una línea y agrega otra con el buscador por nombre", async
   );
   const user = userEvent.setup();
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
-  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  await user.click(await screen.findByRole("button", { name: "Editar" }));
   const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
 
   // La harina no venía en la factura; el azúcar sí: 10 kg a $4.000
@@ -2352,9 +2346,7 @@ it("al corregir una compra, vuelve a pedir los productos para ver sus existencia
   );
   const user = userEvent.setup();
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
-  await user.click(within(detalle).getByRole("button", { name: "Editar" }));
+  await user.click(await screen.findByRole("button", { name: "Editar" }));
   const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
   const antes = pedidosDeProductos;
 
@@ -2412,7 +2404,7 @@ it("al editar una compra a crédito, pasarla a contado esconde el vencimiento y 
 });
 
 // Historia 8e: eliminar una compra cancelada
-it("el detalle de una compra cancelada tiene «Eliminar»; la confirmación dice que se oculta y no se puede restaurar, y al confirmar se cierra y la compra deja de verse en la lista", async () => {
+it("una compra cancelada se elimina desde su fila; la confirmación dice que se oculta y no se puede restaurar, y al confirmar se cierra y la compra deja de verse en la lista", async () => {
   let compras = [{ ...COMPRA_DETALLE, estado: "anulado" }];
   mockBase();
   server.use(
@@ -2424,10 +2416,8 @@ it("el detalle de una compra cancelada tiene «Eliminar»; la confirmación dice
   );
   const user = userEvent.setup();
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
 
-  await user.click(within(detalle).getByRole("button", { name: "Eliminar" }));
+  await user.click(await screen.findByRole("button", { name: "Eliminar" }));
   const confirmacion = await screen.findByRole("alertdialog", { name: "Eliminar compra FAC-100" });
   expect(
     within(confirmacion).getByText(/Se oculta de la lista y no se puede restaurar/),
@@ -2436,15 +2426,6 @@ it("el detalle de una compra cancelada tiene «Eliminar»; la confirmación dice
 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(await screen.findByText("No tienes compras registradas")).toBeInTheDocument();
-});
-
-it("el detalle de una compra activa no tiene «Eliminar»", async () => {
-  const user = userEvent.setup();
-
-  const dialog = await openDetail(COMPRA_DETALLE, user);
-
-  // Una activa primero se cancela
-  expect(within(dialog).queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
 });
 
 it("si el backend rechaza la eliminación, se ve su mensaje y la confirmación sigue abierta", async () => {
@@ -2462,9 +2443,7 @@ it("si el backend rechaza la eliminación, se ve su mensaje y la confirmación s
   );
   const user = userEvent.setup();
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Ver" }));
-  const detalle = await screen.findByRole("dialog", { name: "Compra FAC-100" });
-  await user.click(within(detalle).getByRole("button", { name: "Eliminar" }));
+  await user.click(await screen.findByRole("button", { name: "Eliminar" }));
   const confirmacion = await screen.findByRole("alertdialog", { name: "Eliminar compra FAC-100" });
 
   await user.click(within(confirmacion).getByRole("button", { name: "Eliminar compra" }));
