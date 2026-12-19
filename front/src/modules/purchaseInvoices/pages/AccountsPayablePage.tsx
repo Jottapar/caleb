@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { AccountsPayableTable } from "../components/AccountsPayableTable";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
+import { PurchasePaymentDialog } from "../components/PurchasePaymentDialog";
 import { PurchasePaymentSummaryDialog } from "../components/PurchasePaymentSummaryDialog";
 import { useAccountsPayable } from "../hooks/useAccountsPayable";
 import type { PurchaseInvoice } from "../types";
@@ -14,6 +15,8 @@ export function AccountsPayablePage() {
   const [viewingPurchase, setViewingPurchase] = useState<PurchaseInvoice | null>(null);
   // La compra cuyo resumen de pago está abierto (historia 9c); null si no hay ninguna
   const [summaryPurchase, setSummaryPurchase] = useState<PurchaseInvoice | null>(null);
+  // La compra a la que se le está registrando un abono (historia 9b); null si no hay ninguna
+  const [paymentPurchase, setPaymentPurchase] = useState<PurchaseInvoice | null>(null);
 
   return (
     <Stack gap="6">
@@ -38,6 +41,7 @@ export function AccountsPayablePage() {
           purchaseInvoices={accountsPayable.data}
           onView={setViewingPurchase}
           onPaymentSummary={setSummaryPurchase}
+          onPayment={setPaymentPurchase}
         />
       )}
 
@@ -45,6 +49,13 @@ export function AccountsPayablePage() {
         <PurchasePaymentSummaryDialog
           purchaseInvoice={summaryPurchase}
           onClose={() => setSummaryPurchase(null)}
+        />
+      )}
+
+      {paymentPurchase && (
+        <PurchasePaymentDialog
+          purchaseInvoice={paymentPurchase}
+          onClose={() => setPaymentPurchase(null)}
         />
       )}
 

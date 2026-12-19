@@ -45,6 +45,13 @@ class PurchaseInvoiceUpdate(SQLModel):
     fecha_vencimiento: date | None = None
 
 
+class PurchasePaymentCreate(SQLModel):
+    """Un abono a una compra a credito (historia 9b). La fecha no llega: la pone el backend."""
+
+    monto: Decimal
+    nota: str = ""
+
+
 class PurchaseInvoicePaymentRead(SQLModel):
     """Un pago activo de la compra, para su resumen de pago (historia 9c)."""
 

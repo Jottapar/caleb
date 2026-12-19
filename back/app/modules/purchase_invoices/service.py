@@ -24,6 +24,7 @@ from app.modules.purchase_invoices.schemas import (
     PurchaseInvoicePaymentRead,
     PurchaseInvoiceRead,
     PurchaseInvoiceUpdate,
+    PurchasePaymentCreate,
 )
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
@@ -34,6 +35,8 @@ VALID_CONDITIONS = {"contado", "credito"}
 # Lo que cabe en cada columna: mas largo, la base lo rechazaria con un error 500
 MAX_NUMBER_LENGTH = 30
 MAX_NOTES_LENGTH = 255
+# La nota de un abono (historia 9b): la columna `pagos_cuentas_por_pagar.nota` es varchar(255)
+MAX_PAYMENT_NOTE_LENGTH = 255
 
 
 def _round_cost(costo: Decimal) -> Decimal:
@@ -368,17 +371,55 @@ def list_accounts_payable(session: Session, empresa_id: int) -> list[PurchaseInv
     return [_with_lines(session, invoice) for invoice in invoices]
 
 
-def _get_purchase_invoice(session: Session, invoice_id: int, empresa_id: int) -> PurchaseInvoice:
+def _get_purchase_invoice(
+    session: Session, invoice_id: int, empresa_id: int, for_update: bool = False
+) -> PurchaseInvoice:
+    """La compra viva de la empresa, o 404. Con `for_update`, bloquea su fila hasta el commit: otra
+    peticion que quiera bloquear la misma compra espera a que esta termine."""
     # active_purchase_invoices(): una compra eliminada no se edita, no se cancela ni se vuelve a
     # eliminar; para la API no existe (historia 8e)
-    invoice = session.exec(
-        active_purchase_invoices().where(
-            PurchaseInvoice.id == invoice_id, PurchaseInvoice.empresa_id == empresa_id
-        )
-    ).first()
+    query = active_purchase_invoices().where(
+        PurchaseInvoice.id == invoice_id, PurchaseInvoice.empresa_id == empresa_id
+    )
+    if for_update:
+        query = query.with_for_update()
+    invoice = session.exec(query).first()
     if not invoice:
         raise NotFoundError("Compra", invoice_id)
     return invoice
+
+
+def register_payment(
+    session: Session, invoice_id: int, empresa_id: int, data: PurchasePaymentCreate
+) -> PurchaseInvoiceRead:
+    """Registra un abono a una compra a credito (historia 9b), con la fecha de hoy en Colombia."""
+    # Se bloquea la compra: si llegan dos abonos a la vez, el segundo espera y ve la deuda ya
+    # rebajada por el primero, en vez de pasar los dos la validacion y pagar de mas.
+    invoice = _get_purchase_invoice(session, invoice_id, empresa_id, for_update=True)
+    if invoice.estado != "emitido" or invoice.condicion != "credito":
+        raise BusinessError("Solo se puede abonar a una compra activa a credito")
+    if data.monto <= 0:
+        raise BusinessError("El abono debe ser mayor que 0")
+    # El exponente de un Decimal dice cuantos decimales se escribieron: 1000.005 y 20.000 tienen -3.
+    # Se rechaza aunque sean ceros: "20.000" casi siempre quiso decir veinte mil, no veinte pesos.
+    if data.monto.as_tuple().exponent < -2:
+        raise BusinessError("Escribe el monto sin puntos de miles, por ejemplo 20000")
+    pagado = sum((pago.monto for pago in _active_payments(session, invoice)), Decimal("0.00"))
+    if data.monto > invoice.total - pagado:
+        raise BusinessError("El abono no puede ser mayor que la deuda de la compra")
+    if len(data.nota) > MAX_PAYMENT_NOTE_LENGTH:
+        raise BusinessError(f"La nota no puede tener mas de {MAX_PAYMENT_NOTE_LENGTH} caracteres")
+    session.add(
+        AccountPayablePayment(
+            empresa_id=empresa_id,
+            factura_compra_id=invoice.id,
+            monto=data.monto,
+            fecha=today_in_colombia(),
+            nota=data.nota,
+        )
+    )
+    session.commit()
+    return _with_lines(session, invoice)
 
 
 def update_purchase_invoice(

@@ -8,6 +8,7 @@ from app.modules.purchase_invoices.schemas import (
     PurchaseInvoiceCreate,
     PurchaseInvoiceRead,
     PurchaseInvoiceUpdate,
+    PurchasePaymentCreate,
 )
 
 router = APIRouter(
@@ -56,3 +57,17 @@ def delete_purchase_invoice(
     purchase_invoice_id: int, session: SessionDep, empresa_id: CurrentCompanyId
 ):
     service.delete_purchase_invoice(session, purchase_invoice_id, empresa_id)
+
+
+@router.post(
+    "/{purchase_invoice_id}/payments",
+    response_model=PurchaseInvoiceRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_payment(
+    purchase_invoice_id: int,
+    data: PurchasePaymentCreate,
+    session: SessionDep,
+    empresa_id: CurrentCompanyId,
+):
+    return service.register_payment(session, purchase_invoice_id, empresa_id, data)
