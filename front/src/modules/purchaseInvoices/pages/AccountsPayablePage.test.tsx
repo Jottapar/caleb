@@ -426,6 +426,8 @@ it("sin coincidencias dice No hay cuentas por pagar que coincidan con los filtro
     screen.getByText("No hay cuentas por pagar que coincidan con los filtros"),
   ).toBeInTheDocument();
   expect(screen.queryByText("No tienes cuentas por pagar pendientes.")).not.toBeInTheDocument();
+  // Sin coincidencias no queda una tabla vacía con solo los encabezados
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
 
   await user.clear(screen.getByLabelText("Buscar proveedor"));
 

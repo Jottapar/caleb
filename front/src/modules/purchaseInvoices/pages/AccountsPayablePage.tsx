@@ -122,7 +122,8 @@ export function AccountsPayablePage() {
         <Text color="fg.muted">No hay cuentas por pagar que coincidan con los filtros</Text>
       )}
 
-      {accountsPayable.data && accountsPayable.data.length > 0 && (
+      {/* Sin coincidencias no se muestra la tabla: quedaría solo con los encabezados */}
+      {filtered.length > 0 && (
         <AccountsPayableTable
           purchaseInvoices={filtered}
           onView={setViewingPurchase}
