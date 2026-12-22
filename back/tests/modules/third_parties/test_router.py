@@ -563,7 +563,6 @@ def test_update_third_party_can_reactivate(logged_in_client):
     assert response.json()["activo"] is True
 
 
-
 # ---------- editar y desactivar un acreedor (historia 2n) ----------
 
 
@@ -610,6 +609,7 @@ def test_update_creditor_rejects_type_change(logged_in_client, otro_tipo):
     assert response.status_code == 422
     assert response.json()["message"] == "El tipo de un tercero no se puede cambiar"
     assert logged_in_client.get(URL).json()[0]["tipo"] == "acreedor"
+
 
 # ---------- cuenta bancaria al editar ----------
 

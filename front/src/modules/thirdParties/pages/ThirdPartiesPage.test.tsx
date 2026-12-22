@@ -966,6 +966,46 @@ it("al restaurar un cliente sale del diálogo y vuelve a aparecer en la lista de
   expect(await screen.findByText("Carlos Soto")).toBeInTheDocument();
 });
 
+// Historia 2p: restaurar un acreedor usa el mismo diálogo, con sus propios textos.
+const ACREEDOR_SOFT_ELIMINADO = {
+  ...CLIENTE_SOFT_ELIMINADO,
+  id: 9,
+  tipo: "acreedor",
+  nombre: "Arrendamientos del Valle",
+};
+
+it("«Restaurar acreedores» muestra solo los acreedores soft eliminados, y al restaurar vuelve a la lista", async () => {
+  let restaurado = false;
+  server.use(
+    http.get(URL, () => HttpResponse.json(restaurado ? [ACREEDOR_SOFT_ELIMINADO] : [])),
+    http.get(DELETED_URL, () =>
+      HttpResponse.json(
+        restaurado
+          ? [CLIENTE_SOFT_ELIMINADO, PROVEEDOR_SOFT_ELIMINADO]
+          : [CLIENTE_SOFT_ELIMINADO, PROVEEDOR_SOFT_ELIMINADO, ACREEDOR_SOFT_ELIMINADO],
+      ),
+    ),
+    http.post(`${URL}/9/restore`, () => {
+      restaurado = true;
+      return HttpResponse.json(ACREEDOR_SOFT_ELIMINADO);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage("acreedor");
+  await user.click(await screen.findByRole("button", { name: "Restaurar acreedores" }));
+  const dialog = await screen.findByRole("dialog", { name: /acreedores soft eliminados/i });
+  expect(await within(dialog).findByText("Arrendamientos del Valle")).toBeInTheDocument();
+  expect(within(dialog).queryByText("Carlos Soto")).not.toBeInTheDocument();
+  expect(within(dialog).queryByText("Luis Proveedor")).not.toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Restaurar" }));
+
+  // Ya no queda ningún acreedor eliminado: sale el mensaje de vacío de acreedores.
+  expect(await within(dialog).findByText("No tienes acreedores soft eliminados.")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: /cerrar/i }));
+  expect(await screen.findByText("Arrendamientos del Valle")).toBeInTheDocument();
+});
+
 const MENSAJE_DOCUMENTO_REPETIDO =
   "No se puede restaurar: ya existe un cliente con el documento 555. Cambia o elimina ese cliente primero";
 
