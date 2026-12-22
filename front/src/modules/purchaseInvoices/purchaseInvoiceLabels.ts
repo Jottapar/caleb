@@ -48,6 +48,8 @@ export function purchaseUnit(product: Pick<Item, "presentacion" | "contenido" | 
 // Una compra está pagada cuando ya no debe nada (historia 9b). No se guarda: se deduce de la deuda
 // que manda el backend. `saldo` llega como texto ("0.00"): se pasa a número para compararlo con 0.
 // La usan la columna «Pago» y el filtro de estado de pago (historia 9e) de Cuentas por pagar.
+// Se compara con `<=` y no con `===`: si por un error la deuda llegara negativa (se pagó de más),
+// la compra tampoco debe nada, y no debe ofrecer un «Abono» que el backend siempre rechazaría.
 export function isPaid(compra: { saldo: string }) {
-  return Number(compra.saldo) === 0;
+  return Number(compra.saldo) <= 0;
 }

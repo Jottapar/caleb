@@ -276,6 +276,23 @@ it("una compra pagada no tiene botón Abono", async () => {
   expect(within(row).queryByRole("button", { name: "Abono" })).not.toBeInTheDocument();
 });
 
+it("una compra con deuda negativa (se pagó de más) se muestra Pagado y no tiene botón Abono", async () => {
+  const pagadaDeMas = {
+    ...COMPRA_CREDITO,
+    pagado: "15000.00",
+    total: "10000.00",
+    saldo: "-5000.00",
+    pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "-5000.00", ...EN_EFECTIVO }],
+  };
+  server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([pagadaDeMas])));
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /FAC-100/ });
+  expect(row).toHaveTextContent("Pagado");
+  expect(within(row).queryByRole("button", { name: "Abono" })).not.toBeInTheDocument();
+});
+
 // ---------- Buscar y filtrar por fechas (historia 9d) ----------
 
 // Tres compras con proveedor, número, fecha y vencimiento distintos: cada filtro deja unas y saca
