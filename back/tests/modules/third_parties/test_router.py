@@ -562,6 +562,54 @@ def test_update_third_party_can_reactivate(logged_in_client):
     assert response.json()["activo"] is True
 
 
+
+# ---------- editar y desactivar un acreedor (historia 2n) ----------
+
+
+def test_update_creditor_returns_new_data_and_keeps_it_as_acreedor(logged_in_client):
+    acreedor = _create(logged_in_client, tipo="acreedor", nombre="Arrendamientos SAS")
+
+    response = logged_in_client.patch(
+        f"{URL}/{acreedor['id']}",
+        json={"nombre": "Arrendamientos del Valle SAS", "direccion": "Carrera 9"},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["nombre"] == "Arrendamientos del Valle SAS"
+    assert body["direccion"] == "Carrera 9"
+    assert body["tipo"] == "acreedor"
+    listado = logged_in_client.get(URL).json()
+    assert [(t["nombre"], t["tipo"]) for t in listado] == [("Arrendamientos del Valle SAS", "acreedor")]
+
+
+def test_creditor_can_be_deactivated_and_reactivated(logged_in_client):
+    acreedor = _create(logged_in_client, tipo="acreedor")
+    url = f"{URL}/{acreedor['id']}"
+
+    apagado = logged_in_client.patch(url, json={"activo": False}, headers=_csrf_headers(logged_in_client))
+    assert apagado.status_code == 200
+    # Desactivar no lo saca de la lista: sigue ahi, apagado.
+    assert [(t["id"], t["activo"]) for t in logged_in_client.get(URL).json()] == [(acreedor["id"], False)]
+
+    prendido = logged_in_client.patch(url, json={"activo": True}, headers=_csrf_headers(logged_in_client))
+    assert prendido.status_code == 200
+    assert [(t["id"], t["activo"]) for t in logged_in_client.get(URL).json()] == [(acreedor["id"], True)]
+
+
+@pytest.mark.parametrize("otro_tipo", ["proveedor", "cliente"])
+def test_update_creditor_rejects_type_change(logged_in_client, otro_tipo):
+    acreedor = _create(logged_in_client, tipo="acreedor")
+
+    response = logged_in_client.patch(
+        f"{URL}/{acreedor['id']}", json={"tipo": otro_tipo}, headers=_csrf_headers(logged_in_client)
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "El tipo de un tercero no se puede cambiar"
+    assert logged_in_client.get(URL).json()[0]["tipo"] == "acreedor"
+
 # ---------- cuenta bancaria al editar ----------
 
 

@@ -792,6 +792,59 @@ it("en Acreedores la busqueda solo encuentra acreedores", async () => {
   expect(screen.getByText("Mostrando 1–1 de 1")).toBeInTheDocument();
 });
 
+// Historia 2n: editar y desactivar un acreedor usan el mismo drawer y el mismo switch.
+const ACREEDOR = { ...ANA, id: 3, tipo: "acreedor" as const, nombre: "Arrendamientos del Valle" };
+
+it("editar un acreedor abre Editar acreedor, guarda y la fila queda actualizada", async () => {
+  let enviado: Record<string, unknown> = {};
+  let terceros = [ACREEDOR];
+  server.use(
+    http.get(URL, () => HttpResponse.json(terceros)),
+    http.patch(`${URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      terceros = [{ ...ACREEDOR, ...enviado }];
+      return HttpResponse.json(terceros[0]);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage("acreedor");
+  await user.click(await screen.findByRole("button", { name: /editar/i }));
+  await screen.findByRole("heading", { name: /editar acreedor/i });
+  const nombreInput = screen.getByDisplayValue("Arrendamientos del Valle");
+  await user.clear(nombreInput);
+  await user.type(nombreInput, "Arrendamientos del Pacífico");
+  await user.click(screen.getByRole("button", { name: /guardar/i }));
+
+  expect(await screen.findByText("Arrendamientos del Pacífico")).toBeInTheDocument();
+  expect(enviado).toMatchObject({ tipo: "acreedor", nombre: "Arrendamientos del Pacífico" });
+});
+
+it("desactivar un acreedor con el switch lo deja apagado, y se puede volver a activar", async () => {
+  let tercero = { ...ACREEDOR };
+  server.use(
+    http.get(URL, () => HttpResponse.json([tercero])),
+    http.patch(`${URL}/:id`, async ({ request }) => {
+      const data = (await request.json()) as Record<string, unknown>;
+      tercero = { ...tercero, ...data };
+      return HttpResponse.json(tercero);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage("acreedor");
+  const switchInput = await screen.findByRole("checkbox");
+  expect(switchInput).toBeChecked();
+  await user.click(switchInput);
+  await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
+  // Apagado sigue en la lista de acreedores.
+  expect(screen.getByText("Arrendamientos del Valle")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("checkbox"));
+
+  await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+});
+
 it("avisa cuando ningun tercero coincide con el filtro", async () => {
   server.use(http.get(URL, () => HttpResponse.json([ANA])));
   const user = userEvent.setup();
