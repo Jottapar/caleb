@@ -41,8 +41,9 @@ type Props = {
   // Documento con el que arranca el formulario al crear (por ejemplo, el que no se encontró en
   // la búsqueda del recibo). Si hay initialValues (editar), manda el de initialValues.
   initialDocumento?: string;
-  // El tipo no se pregunta: lo pone quien abre el formulario (la pantalla de Clientes o la de
-  // Proveedores, o el recibo, que siempre crea un cliente). Un tercero no cambia de tipo.
+  // El tipo no se pregunta: lo pone quien abre el formulario (la pantalla de Clientes, Proveedores
+  // o Acreedores, el recibo, que siempre crea un cliente, o la compra, que crea un proveedor). Un
+  // tercero no cambia de tipo.
   tipo: ThirdPartyType;
   onSubmit: (data: ThirdPartyCreate) => void;
   onCancel?: () => void;

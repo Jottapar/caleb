@@ -163,7 +163,8 @@ def update_third_party(
     session: Session, third_party_id: int, data: ThirdPartyUpdate, empresa_id: int
 ) -> ThirdParty:
     third_party = get_by_id(session, third_party_id, empresa_id)
-    # Un tercero no cambia de tipo: cada pantalla (Clientes o Proveedores) maneja solo el suyo.
+    # Un tercero no cambia de tipo: cada pantalla (Clientes, Proveedores o
+    # Acreedores) maneja solo el suyo.
     # Se acepta que llegue el mismo tipo, porque el formulario de editar lo manda completo.
     if data.tipo is not None and data.tipo.strip() != third_party.tipo:
         raise BusinessError("El tipo de un tercero no se puede cambiar")

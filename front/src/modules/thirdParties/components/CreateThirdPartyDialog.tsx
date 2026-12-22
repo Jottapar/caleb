@@ -19,8 +19,8 @@ type Props = {
   onClose: () => void;
 };
 
-// La ventana de crear un cliente o proveedor. La usan las pantallas de Clientes, de Proveedores
-// y la de Recibos, así el formulario y sus reglas viven en un solo lugar.
+// La ventana de crear un tercero. La usan las pantallas de Clientes, Proveedores y Acreedores,
+// Recibos y Compras, así el formulario y sus reglas viven en un solo lugar.
 export function CreateThirdPartyDialog({
   title,
   tipo,

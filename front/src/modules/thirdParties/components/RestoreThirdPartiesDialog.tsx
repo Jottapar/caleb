@@ -16,7 +16,7 @@ type Props = {
 export function RestoreThirdPartiesDialog({ title, emptyMessage, errorMessage, tipo, onClose }: Props) {
   const deletedThirdParties = useDeletedThirdParties();
   const restoreThirdParty = useRestoreThirdParty();
-  // La API devuelve los dos tipos juntos: aquí se queda solo el de esta pantalla.
+  // La API devuelve todos los tipos juntos: aquí se queda solo el de esta pantalla.
   const ofType = (deletedThirdParties.data ?? []).filter((thirdParty) => thirdParty.tipo === tipo);
   // Si restaurar se rechaza (otro ya tiene su documento), el backend dice que hacer.
   const restoreError = restoreThirdParty.isError

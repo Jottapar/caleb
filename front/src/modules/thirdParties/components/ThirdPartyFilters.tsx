@@ -6,7 +6,7 @@ type Props = {
   onNameChange: (name: string) => void;
 };
 
-// Solo se busca por nombre: el tipo ya lo filtra la pantalla (Clientes o Proveedores).
+// Solo se busca por nombre: el tipo ya lo filtra la pantalla (Clientes, Proveedores o Acreedores).
 export function ThirdPartyFilters({ label, name, onNameChange }: Props) {
   return (
     <HStack gap="4" align="end" wrap="wrap">
