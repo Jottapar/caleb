@@ -319,6 +319,12 @@ def _active_payments(session: Session, invoice: PurchaseInvoice) -> list[Account
     ).all()
 
 
+def _paid(activos: list[AccountPayablePayment]) -> Decimal:
+    """Lo pagado: la suma de los pagos activos que llegan. Empieza en 0.00 (no en 0) para que, sin
+    pagos, la API devuelva "0.00" como cualquier monto."""
+    return sum((pago.monto for pago in activos), Decimal("0.00"))
+
+
 def _payments_with_remaining(
     invoice: PurchaseInvoice, activos: list[AccountPayablePayment]
 ) -> list[PurchaseInvoicePaymentRead]:
@@ -389,8 +395,7 @@ def _read_many(session: Session, invoices: list[PurchaseInvoice]) -> list[Purcha
     for invoice in invoices:
         proveedor = proveedores[invoice.tercero_id]
         activos = pagos_por_compra[invoice.id]
-        # La suma empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00"
-        pagado = sum((pago.monto for pago in activos), Decimal("0.00"))
+        pagado = _paid(activos)
         saldo = invoice.total - pagado
         # Vencida (historia 9g): activa, todavia debe y su vencimiento es anterior a hoy en
         # Colombia. La que vence hoy no esta vencida. Una cancelada nunca: al cancelarla sus pagos
@@ -488,7 +493,7 @@ def register_payment(
     # Se rechaza aunque sean ceros: "20.000" casi siempre quiso decir veinte mil, no veinte pesos.
     if data.monto.as_tuple().exponent < -2:
         raise BusinessError("Escribe el monto sin puntos de miles, por ejemplo 20000")
-    pagado = sum((pago.monto for pago in _active_payments(session, invoice)), Decimal("0.00"))
+    pagado = _paid(_active_payments(session, invoice))
     if data.monto > invoice.total - pagado:
         raise BusinessError("El abono no puede ser mayor que la deuda de la compra")
     if len(data.nota) > MAX_PAYMENT_NOTE_LENGTH:
