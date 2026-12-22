@@ -845,6 +845,45 @@ it("desactivar un acreedor con el switch lo deja apagado, y se puede volver a ac
   await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
 });
 
+// Historia 2o: eliminar un acreedor usa el mismo diálogo que clientes y proveedores.
+it("eliminar un acreedor al confirmar lo saca de la lista, y el aviso dice que se restaura desde «Restaurar acreedores»", async () => {
+  const otro = { ...ACREEDOR, id: 4, nombre: "Energía de Occidente" };
+  let terceros = [ACREEDOR, otro];
+  server.use(
+    http.get(URL, () => HttpResponse.json(terceros)),
+    http.delete(`${URL}/:id`, ({ params }) => {
+      terceros = terceros.filter((tercero) => tercero.id !== Number(params.id));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage("acreedor");
+  // El botón se busca dentro de la fila del acreedor, no por posición: no depende del orden.
+  const fila = (await screen.findByText("Arrendamientos del Valle")).closest("tr")!;
+  await user.click(within(fila).getByRole("button", { name: /^eliminar$/i }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent(/podrás restaurarlo desde «Restaurar acreedores»/i);
+  await user.click(within(dialog).getByRole("button", { name: /eliminar/i }));
+
+  await waitFor(() => expect(screen.queryByText("Arrendamientos del Valle")).not.toBeInTheDocument());
+  expect(screen.getByText("Energía de Occidente")).toBeInTheDocument();
+});
+
+it("cancelar la eliminación de un acreedor lo deja en la lista", async () => {
+  server.use(http.get(URL, () => HttpResponse.json([ACREEDOR])));
+  const user = userEvent.setup();
+
+  renderPage("acreedor");
+  await user.click(await screen.findByRole("button", { name: /^eliminar$/i }));
+  await screen.findByRole("heading", { name: /eliminar a arrendamientos del valle/i });
+  await user.click(screen.getByRole("button", { name: /cancelar/i }));
+
+  // El diálogo puede tardar en salir por su animación de cierre: se espera.
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(screen.getByText("Arrendamientos del Valle")).toBeInTheDocument();
+});
+
 it("avisa cuando ningun tercero coincide con el filtro", async () => {
   server.use(http.get(URL, () => HttpResponse.json([ANA])));
   const user = userEvent.setup();

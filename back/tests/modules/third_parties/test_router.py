@@ -160,11 +160,12 @@ def test_create_rejects_document_with_surrounding_spaces_of_existing_one(logged_
     assert response.json()["message"] == "Ya existe un cliente con el documento 123"
 
 
-def test_create_allows_document_of_a_deleted_third_party(logged_in_client):
-    eliminado = _create(logged_in_client, nombre="Carlos", documento="123")
+@pytest.mark.parametrize("tipo", ["cliente", "proveedor", "acreedor"])
+def test_create_allows_document_of_a_deleted_third_party(logged_in_client, tipo):
+    eliminado = _create(logged_in_client, tipo=tipo, nombre="Carlos", documento="123")
     _soft_delete(logged_in_client, eliminado["id"])
 
-    nuevo = _create(logged_in_client, nombre="Otro Carlos", documento="123")
+    nuevo = _create(logged_in_client, tipo=tipo, nombre="Otro Carlos", documento="123")
 
     assert nuevo["documento"] == "123"
 
@@ -679,8 +680,9 @@ def test_update_third_party_without_bank_field_keeps_bank_account(logged_in_clie
 # ---------- borrar ----------
 
 
-def test_delete_third_party_returns_204_and_removes_it(logged_in_client):
-    created = _create(logged_in_client)
+@pytest.mark.parametrize("tipo", ["cliente", "proveedor", "acreedor"])
+def test_delete_third_party_returns_204_and_removes_it(logged_in_client, tipo):
+    created = _create(logged_in_client, tipo=tipo)
 
     response = logged_in_client.delete(
         f"{URL}/{created['id']}", headers=_csrf_headers(logged_in_client)
@@ -793,14 +795,16 @@ def _restore(logged_in_client, third_party_id: int):
     )
 
 
-def test_restore_third_party_returns_200_and_it_appears_again_in_the_list(logged_in_client):
-    created = _create(logged_in_client, nombre="Carlos")
+@pytest.mark.parametrize("tipo", ["cliente", "proveedor", "acreedor"])
+def test_restore_third_party_returns_200_and_it_appears_again_in_the_list(logged_in_client, tipo):
+    created = _create(logged_in_client, tipo=tipo, nombre="Carlos")
     _soft_delete(logged_in_client, created["id"])
 
     response = _restore(logged_in_client, created["id"])
 
     assert response.status_code == 200
     assert response.json()["nombre"] == "Carlos"
+    assert response.json()["tipo"] == tipo
     nombres = [tercero["nombre"] for tercero in logged_in_client.get(URL).json()]
     assert "Carlos" in nombres
     assert logged_in_client.get(f"{URL}/deleted").json() == []
@@ -829,7 +833,7 @@ def test_restore_third_party_keeps_its_activo_value(logged_in_client):
     assert response.json()["activo"] is False
 
 
-@pytest.mark.parametrize("tipo", ["cliente", "proveedor"])
+@pytest.mark.parametrize("tipo", ["cliente", "proveedor", "acreedor"])
 def test_restore_rejects_when_another_third_party_of_same_type_has_its_document(
     logged_in_client, tipo
 ):
