@@ -12,13 +12,14 @@ from app.modules.third_parties.schemas import (
     ThirdPartyUpdate,
 )
 
-# Sin "ambos": quien es cliente y proveedor se registra dos veces, una con cada tipo.
-VALID_TYPES = {"cliente", "proveedor"}
+# Sin "ambos": quien es dos cosas (cliente y proveedor, proveedor y acreedor) se registra una
+# vez con cada tipo. El acreedor es a quien se le paga un gasto, no mercancia (historia 2m).
+VALID_TYPES = {"cliente", "proveedor", "acreedor"}
 VALID_ACCOUNT_TYPES = {"ahorros", "corriente"}
 MAX_ACCOUNT_DIGITS = 20
 
 # Columna -> como se le nombra al usuario en el mensaje de error.
-# Obligatorios para todo tercero, sea cliente o proveedor.
+# Obligatorios para todo tercero, sea del tipo que sea.
 REQUIRED_FIELDS = {
     "nombre": "nombre",
     "documento": "documento",

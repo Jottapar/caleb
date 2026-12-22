@@ -574,6 +574,15 @@ def _client(logged_in_client, session) -> int:
     ).json()["id"]
 
 
+def _creditor(logged_in_client, session) -> int:
+    # Historia 2m: a un acreedor se le paga un gasto, nunca una compra.
+    return logged_in_client.post(
+        THIRD_PARTIES_URL,
+        json={"tipo": "acreedor", "nombre": "Acreedor", **THIRD_PARTY_DATA, "documento": "790"},
+        headers=_csrf_headers(logged_in_client),
+    ).json()["id"]
+
+
 @pytest.mark.parametrize(
     ("crear_tercero", "status_code", "message"),
     [
@@ -581,10 +590,11 @@ def _client(logged_in_client, session) -> int:
         (_deleted_supplier, 404, "Proveedor con id {id} no encontrado"),
         (_other_company_supplier, 404, "Proveedor con id {id} no encontrado"),
         (_client, 422, "El tercero de la compra debe ser un proveedor"),
+        (_creditor, 422, "El tercero de la compra debe ser un proveedor"),
     ],
-    ids=["inactivo", "eliminado", "de_otra_empresa", "cliente"],
+    ids=["inactivo", "eliminado", "de_otra_empresa", "cliente", "acreedor"],
 )
-def test_rejects_supplier_inactive_deleted_other_company_or_client(
+def test_rejects_supplier_inactive_deleted_other_company_client_or_creditor(
     logged_in_client, session, crear_tercero, status_code, message
 ):
     pan = _create_item(logged_in_client, session)

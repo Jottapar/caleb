@@ -27,6 +27,9 @@ const nav = (
       <RouterLink to="/proveedores">Proveedores</RouterLink>
     </Link>
     <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
+      <RouterLink to="/acreedores">Acreedores</RouterLink>
+    </Link>
+    <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
       <RouterLink to="/productos">Productos</RouterLink>
     </Link>
     <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
@@ -94,6 +97,7 @@ export const router = createBrowserRouter([
       // que al pasar de una a otra arranque de cero, sin arrastrar errores ni filtros de la otra.
       { path: "clientes", element: <ThirdPartiesPage key="cliente" tipo="cliente" /> },
       { path: "proveedores", element: <ThirdPartiesPage key="proveedor" tipo="proveedor" /> },
+      { path: "acreedores", element: <ThirdPartiesPage key="acreedor" tipo="acreedor" /> },
       // También la misma página dos veces. El key distinto hace que al pasar de una a otra
       // arranque de cero (búsqueda, página, carrito) en vez de arrastrar lo de la anterior.
       { path: "productos", element: <ItemsPage key="products" kind="products" /> },

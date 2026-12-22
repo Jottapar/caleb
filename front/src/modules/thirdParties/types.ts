@@ -1,5 +1,6 @@
-// Sin "ambos": quien es cliente y proveedor se registra dos veces, una con cada tipo.
-export type ThirdPartyType = "cliente" | "proveedor";
+// Sin "ambos": quien es dos cosas (cliente y proveedor, proveedor y acreedor) se registra una vez
+// con cada tipo. El acreedor es a quien se le paga un gasto, no mercancía (historia 2m).
+export type ThirdPartyType = "cliente" | "proveedor" | "acreedor";
 
 export type AccountType = "ahorros" | "corriente";
 

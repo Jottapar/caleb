@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
+import type { ThirdPartyType } from "../types";
 import { ThirdPartiesPage } from "./ThirdPartiesPage";
 
 const URL = "/api/v1/third-parties";
@@ -14,8 +15,9 @@ const BANKS = [
   { id: 2, nombre: "Davivienda" },
 ];
 
-// La mayoria de los tests usa la pantalla de Clientes; los de abajo prueban tambien Proveedores.
-function renderPage(tipo: "cliente" | "proveedor" = "cliente") {
+// La mayoria de los tests usa la pantalla de Clientes; los de abajo prueban tambien Proveedores
+// y Acreedores.
+function renderPage(tipo: ThirdPartyType = "cliente") {
   // El formulario siempre pide la lista de bancos para el desplegable.
   server.use(http.get(BANKS_URL, () => HttpResponse.json(BANKS)));
   renderWithProviders([{ path: "/", element: <ThirdPartiesPage tipo={tipo} /> }]);
@@ -728,6 +730,66 @@ it("en Proveedores la busqueda solo encuentra proveedores", async () => {
   expect(screen.getByText("Proveedor 02")).toBeInTheDocument();
   expect(screen.queryByText("Cliente 02")).not.toBeInTheDocument();
   expect(screen.getByText("Mostrando 1–10 de 12")).toBeInTheDocument();
+});
+
+// Historia 2m: un cliente, un proveedor y dos acreedores, para ver que cada pantalla se queda
+// solo con los suyos.
+const TRES_TIPOS = [
+  { ...ANA, id: 1, tipo: "cliente" as const, nombre: "Ana Pérez" },
+  { ...ANA, id: 2, tipo: "proveedor" as const, nombre: "Distribuidora del Valle" },
+  { ...ANA, id: 3, tipo: "acreedor" as const, nombre: "Arrendamientos del Valle" },
+  { ...ANA, id: 4, tipo: "acreedor" as const, nombre: "Energía de Occidente" },
+];
+
+it("la pantalla de Acreedores muestra solo acreedores", async () => {
+  server.use(http.get(URL, () => HttpResponse.json(TRES_TIPOS)));
+
+  renderPage("acreedor");
+
+  expect(await screen.findByText("Arrendamientos del Valle")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Acreedores" })).toBeInTheDocument();
+  expect(screen.getByText("Energía de Occidente")).toBeInTheDocument();
+  expect(screen.queryByText("Ana Pérez")).not.toBeInTheDocument();
+  expect(screen.queryByText("Distribuidora del Valle")).not.toBeInTheDocument();
+  expect(screen.getByText("Mostrando 1–2 de 2")).toBeInTheDocument();
+});
+
+it("crear desde Acreedores no pregunta el tipo y envia acreedor", async () => {
+  let enviado: Record<string, unknown> = {};
+  server.use(
+    http.get(URL, () => HttpResponse.json([])),
+    http.post(URL, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({ id: 1, activo: true, ...enviado }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage("acreedor");
+  await user.click(await screen.findByRole("button", { name: /crear acreedor/i }));
+  await screen.findByRole("heading", { name: /crear acreedor/i });
+  expect(screen.queryByLabelText("Tipo")).not.toBeInTheDocument();
+  await user.type(screen.getByLabelText(/nombre/i), "Arrendamientos del Valle");
+  await user.click(screen.getByRole("button", { name: /guardar/i }));
+
+  await vi.waitFor(() =>
+    expect(enviado).toMatchObject({ tipo: "acreedor", nombre: "Arrendamientos del Valle" }),
+  );
+});
+
+it("en Acreedores la busqueda solo encuentra acreedores", async () => {
+  server.use(http.get(URL, () => HttpResponse.json(TRES_TIPOS)));
+  const user = userEvent.setup();
+
+  renderPage("acreedor");
+  await screen.findByText("Arrendamientos del Valle");
+  // "valle" está en un proveedor y en un acreedor: solo debe salir el acreedor.
+  await user.type(screen.getByLabelText(/buscar acreedor/i), "valle");
+
+  expect(screen.getByText("Arrendamientos del Valle")).toBeInTheDocument();
+  expect(screen.queryByText("Energía de Occidente")).not.toBeInTheDocument();
+  expect(screen.queryByText("Distribuidora del Valle")).not.toBeInTheDocument();
+  expect(screen.getByText("Mostrando 1–1 de 1")).toBeInTheDocument();
 });
 
 it("avisa cuando ningun tercero coincide con el filtro", async () => {

@@ -15,8 +15,8 @@ import { useThirdParties } from "../hooks/useThirdParties";
 import { useUpdateThirdParty } from "../hooks/useUpdateThirdParty";
 import type { ThirdParty, ThirdPartyCreate, ThirdPartyType } from "../types";
 
-// Los textos de cada pantalla. Clientes y Proveedores son la misma página: solo cambian esto y
-// el tipo que se muestra y se crea.
+// Los textos de cada pantalla. Clientes, Proveedores y Acreedores son la misma página: solo
+// cambian esto y el tipo que se muestra y se crea.
 type Textos = {
   titulo: string;
   crear: string;
@@ -61,6 +61,20 @@ const TEXTOS: Record<ThirdPartyType, Textos> = {
     vacio: "No tienes proveedores registrados todavía.",
     sinCoincidencias: "Ningún proveedor coincide con la búsqueda.",
   },
+  acreedor: {
+    titulo: "Acreedores",
+    crear: "Crear acreedor",
+    restaurar: "Restaurar acreedores",
+    restaurarTitulo: "Acreedores soft eliminados",
+    sinSoftEliminados: "No tienes acreedores soft eliminados.",
+    errorSoftEliminados: "No pudimos cargar tus acreedores soft eliminados. Intenta de nuevo.",
+    editar: "Editar acreedor",
+    buscar: "Buscar acreedor",
+    porPagina: "Acreedores por página",
+    errorCarga: "No pudimos cargar tus acreedores. Intenta de nuevo.",
+    vacio: "No tienes acreedores registrados todavía.",
+    sinCoincidencias: "Ningún acreedor coincide con la búsqueda.",
+  },
 };
 
 const GENERIC_SAVE_ERROR = "No se pudo guardar el tercero. Intenta de nuevo.";
@@ -79,7 +93,7 @@ function filterByName(thirdParties: ThirdParty[], name: string) {
 }
 
 type Props = {
-  // La pantalla de Clientes o la de Proveedores: muestra, crea y edita solo este tipo.
+  // La pantalla de Clientes, Proveedores o Acreedores: muestra, crea y edita solo este tipo.
   tipo: ThirdPartyType;
 };
 
@@ -97,7 +111,7 @@ export function ThirdPartiesPage({ tipo }: Props) {
   const [pageSize, setPageSize] = useState(10);
   const [nameFilter, setNameFilter] = useState("");
 
-  // La API devuelve todos los terceros de la empresa, clientes y proveedores juntos. Aqui se
+  // La API devuelve todos los terceros de la empresa, de todos los tipos juntos. Aqui se
   // quedan solo los del tipo de esta pantalla; despues se busca por nombre y al final se
   // pagina: la pagina se corta del resultado filtrado, no de la lista completa.
   const ofType = (thirdParties.data ?? []).filter((thirdParty) => thirdParty.tipo === tipo);

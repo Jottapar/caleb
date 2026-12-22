@@ -291,6 +291,30 @@ def test_create_receipt_rejects_third_party_of_type_proveedor(logged_in_client, 
     assert response.json()["message"] == "El tercero del recibo debe ser un cliente"
 
 
+def test_create_receipt_rejects_creditor(logged_in_client, session):
+    # Historia 2m: a un acreedor se le paga un gasto, nunca se le vende.
+    item = _create_item(logged_in_client, session)
+    acreedor = logged_in_client.post(
+        THIRD_PARTIES_URL,
+        json={"tipo": "acreedor", "nombre": "Acreedor de prueba", **THIRD_PARTY_DATA},
+        headers=_csrf_headers(logged_in_client),
+    ).json()
+
+    response = logged_in_client.post(
+        URL,
+        json={
+            "tercero_id": acreedor["id"],
+            "lineas": [
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+            ],
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "El tercero del recibo debe ser un cliente"
+
+
 def test_create_receipt_rejects_item_from_other_company(logged_in_client, session):
     cliente_id = _create_cliente(logged_in_client)
     otra_empresa = Company(nombre="Otra Empresa")

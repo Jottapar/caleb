@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 
 class ThirdParty(AuditMixin, table=True):
-    """Un cliente o proveedor de una empresa. `tipo` lo valida el servicio, no hay enum."""
+    """Un cliente, proveedor o acreedor de una empresa. `tipo` lo valida el servicio, no hay enum."""
 
     __tablename__ = "terceros"
 

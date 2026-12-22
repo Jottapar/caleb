@@ -107,7 +107,31 @@ def test_same_person_can_be_registered_as_client_and_supplier(logged_in_client):
     assert tipos == ["cliente", "proveedor"]
 
 
-@pytest.mark.parametrize("tipo", ["cliente", "proveedor"])
+def test_create_creditor_returns_201_and_appears_in_list_as_acreedor(logged_in_client):
+    # Historia 2m: el acreedor es un tercer tipo de tercero, a quien se le paga un gasto.
+    response = logged_in_client.post(
+        URL,
+        json=_payload(tipo="acreedor", nombre="Arrendamientos SAS"),
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["tipo"] == "acreedor"
+    listado = logged_in_client.get(URL).json()
+    assert [(t["nombre"], t["tipo"]) for t in listado] == [("Arrendamientos SAS", "acreedor")]
+
+
+def test_creditor_can_share_document_with_supplier_and_client(logged_in_client):
+    # El documento no se repite dentro de un tipo (historia 2k), pero si entre tipos.
+    _create(logged_in_client, tipo="cliente", documento="900123")
+    _create(logged_in_client, tipo="proveedor", documento="900123")
+
+    acreedor = _create(logged_in_client, tipo="acreedor", documento="900123")
+
+    assert acreedor["documento"] == "900123"
+
+
+@pytest.mark.parametrize("tipo", ["cliente", "proveedor", "acreedor"])
 def test_create_rejects_document_of_another_third_party_of_same_type(logged_in_client, tipo):
     _create(logged_in_client, tipo=tipo, nombre="Carlos", documento="123")
 
