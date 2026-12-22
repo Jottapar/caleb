@@ -406,18 +406,18 @@ def list_accounts_payable(session: Session, empresa_id: int) -> list[PurchaseInv
     return [_with_lines(session, invoice) for invoice in invoices]
 
 
-def _get_purchase_invoice(
-    session: Session, invoice_id: int, empresa_id: int, for_update: bool = False
-) -> PurchaseInvoice:
-    """La compra viva de la empresa, o 404. Con `for_update`, bloquea su fila hasta el commit: otra
-    peticion que quiera bloquear la misma compra espera a que esta termine."""
+def _get_purchase_invoice(session: Session, invoice_id: int, empresa_id: int) -> PurchaseInvoice:
+    """La compra viva de la empresa, o 404, con su fila bloqueada hasta el commit: otra peticion
+    que pida la misma compra espera a que esta termine. Siempre bloquea porque quien la pide va a
+    escribir (abonar, editar, cancelar, eliminar): si una sola de esas operaciones no bloqueara,
+    podria validar contra datos que otra esta cambiando a la vez."""
     # active_purchase_invoices(): una compra eliminada no se edita, no se cancela ni se vuelve a
     # eliminar; para la API no existe (historia 8e)
-    query = active_purchase_invoices().where(
-        PurchaseInvoice.id == invoice_id, PurchaseInvoice.empresa_id == empresa_id
+    query = (
+        active_purchase_invoices()
+        .where(PurchaseInvoice.id == invoice_id, PurchaseInvoice.empresa_id == empresa_id)
+        .with_for_update()
     )
-    if for_update:
-        query = query.with_for_update()
     invoice = session.exec(query).first()
     if not invoice:
         raise NotFoundError("Compra", invoice_id)
@@ -428,9 +428,9 @@ def register_payment(
     session: Session, invoice_id: int, empresa_id: int, data: PurchasePaymentCreate
 ) -> PurchaseInvoiceRead:
     """Registra un abono a una compra a credito (historia 9b), con la fecha de hoy en Colombia."""
-    # Se bloquea la compra: si llegan dos abonos a la vez, el segundo espera y ve la deuda ya
-    # rebajada por el primero, en vez de pasar los dos la validacion y pagar de mas.
-    invoice = _get_purchase_invoice(session, invoice_id, empresa_id, for_update=True)
+    # La compra llega bloqueada: si llegan dos abonos a la vez, o un abono y una edicion, el segundo
+    # espera y valida contra lo que dejo el primero, en vez de pasar los dos la validacion.
+    invoice = _get_purchase_invoice(session, invoice_id, empresa_id)
     if invoice.estado != "emitido" or invoice.condicion != "credito":
         raise BusinessError("Solo se puede abonar a una compra activa a credito")
     if data.monto <= 0:
