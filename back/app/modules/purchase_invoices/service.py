@@ -568,6 +568,10 @@ def update_purchase_invoice(
     if tercero_id != invoice.tercero_id:
         _validate_supplier(session, tercero_id, empresa_id)
         _validate_number_not_repeated(session, empresa_id, tercero_id, invoice.numero_documento)
+    # Las lineas que llegan se comparan con las guardadas una sola vez: lo usan la regla de los
+    # abonos y la decision de rehacer las lineas. Si llegan las mismas (el formulario las manda
+    # siempre), no son un cambio.
+    lineas_cambian = data.lineas is not None and not _same_lines(session, invoice, data.lineas)
     # Con abonos no se corrigen las lineas ni el impuesto (historia 9h): cambian el total contra el
     # que se pago. Los mismos que ya tiene no son un cambio: el formulario los manda siempre. Tampoco
     # el proveedor: los abonos se le pagaron al de antes.
@@ -576,17 +580,17 @@ def update_purchase_invoice(
             raise BusinessError("No se puede cambiar el proveedor de una compra con abonos")
         if cambios.get("condicion", invoice.condicion) != invoice.condicion:
             raise BusinessError("No se puede cambiar la condicion de una compra con abonos")
-        lineas_cambian = data.lineas is not None and not _same_lines(session, invoice, data.lineas)
         impuesto_cambia = (
             "impuestos_total" in cambios and cambios["impuestos_total"] != invoice.impuestos_total
         )
         if lineas_cambian or impuesto_cambia:
             raise BusinessError("No se puede corregir una compra con abonos")
-    lineas = cambios.pop("lineas", None)
-    # Si llegan las mismas lineas (el formulario las manda siempre), no se rehace nada: ni el
-    # inventario, ni el costo del producto, ni la copia de las lineas (decision 8 de la 8n).
+    # Las lineas no son una columna de la compra: salen de los cambios del encabezado
+    cambios.pop("lineas", None)
+    # Si llegan las mismas lineas, no se rehace nada: ni el inventario, ni el costo del producto,
+    # ni la copia de las lineas (decision 8 de la 8n).
     # Va antes de tocar el encabezado: `_replace_lines` valida las lineas antes de escribir.
-    if lineas is not None and not _same_lines(session, invoice, data.lineas):
+    if lineas_cambian:
         _replace_lines(session, invoice, empresa_id, data.lineas)
     condicion_antes = invoice.condicion
     invoice.sqlmodel_update(cambios)
