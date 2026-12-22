@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.core import dates
+from app.modules.banks.models import Bank
 from app.modules.items import service as items_service
 from app.modules.purchase_invoices import service as purchase_invoices_service
 from app.modules.purchase_invoices.models import AccountPayablePayment, PurchaseInvoice
@@ -15,7 +16,9 @@ from app.modules.purchase_invoices.schemas import PurchaseInvoiceCreate, Purchas
 from app.modules.taxes.models import Tax
 from app.modules.third_parties import service as third_parties_service
 from app.modules.third_parties.schemas import ThirdPartyCreate
+from tests.modules.purchase_invoices.test_locking import _sql_sent
 from tests.modules.purchase_invoices.test_router import (
+    THIRD_PARTIES_URL,
     THIRD_PARTY_DATA,
     URL,
     _cancel,
@@ -181,6 +184,63 @@ def test_accounts_payable_requires_authentication(client):
     response = client.get(ACCOUNTS_PAYABLE_URL)
 
     assert response.status_code == 401
+
+
+def _credit_purchase_with_payment(logged_in_client, banco_id: int, pan: dict, numero: str) -> None:
+    """Una compra a credito con una linea y un abono, a un proveedor nuevo con cuenta bancaria: asi
+    cada compra trae todo lo que la respuesta tiene que leer."""
+    proveedor_id = logged_in_client.post(
+        THIRD_PARTIES_URL,
+        json={
+            "tipo": "proveedor",
+            "nombre": f"Proveedor {numero}",
+            **THIRD_PARTY_DATA,
+            "documento": numero,
+            "cuenta_bancaria": {
+                "banco_id": banco_id,
+                "tipo_cuenta": "ahorros",
+                "numero_cuenta": f"000{numero}",
+            },
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()["id"]
+    compra = _register(
+        logged_in_client,
+        proveedor_id,
+        [_line(pan, cantidad="10", costo_unitario="1000")],
+        numero_documento=f"FAC-{numero}",
+        condicion="credito",
+        fecha_vencimiento=_vence(),
+    )
+    logged_in_client.post(
+        f"{URL}/{compra['id']}/payments",
+        json={"monto": "1000", "medio": "Efectivo"},
+        headers=_csrf_headers(logged_in_client),
+    )
+
+
+def test_accounts_payable_reads_the_same_number_of_queries_with_more_purchases(
+    logged_in_client, session, connection
+):
+    # La lista no hace unas consultas por cada compra: con una o con tres, salen las mismas
+    bancolombia = Bank(nombre="Bancolombia")
+    session.add(bancolombia)
+    session.commit()
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+    _credit_purchase_with_payment(logged_in_client, bancolombia.id, pan, "1")
+    session.expire_all()
+    with _sql_sent(connection) as con_una:
+        assert len(logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()) == 1
+
+    _credit_purchase_with_payment(logged_in_client, bancolombia.id, pan, "2")
+    _credit_purchase_with_payment(logged_in_client, bancolombia.id, pan, "3")
+    session.expire_all()
+    with _sql_sent(connection) as con_tres:
+        cuentas = logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()
+
+    assert len(cuentas) == 3
+    assert all(cuenta["proveedor_cuenta"] is not None for cuenta in cuentas)
+    assert len(con_tres) == len(con_una)
 
 
 # ---------- Resumen de pago (historia 9c) ----------

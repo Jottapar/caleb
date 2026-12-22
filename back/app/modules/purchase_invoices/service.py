@@ -1,7 +1,9 @@
+from collections import defaultdict
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from app.core.dates import today_in_colombia
@@ -27,7 +29,7 @@ from app.modules.purchase_invoices.schemas import (
     PurchaseInvoiceUpdate,
     PurchasePaymentCreate,
 )
-from app.modules.third_parties.models import ThirdParty
+from app.modules.third_parties.models import ThirdParty, ThirdPartyBankAccount
 from app.modules.third_parties.service import (
     active_third_parties,
     is_third_party_account,
@@ -338,39 +340,86 @@ def _payments_with_remaining(
     return pagos
 
 
-def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRead:
-    session.refresh(invoice)
-    lineas = session.exec(
+def _read_many(session: Session, invoices: list[PurchaseInvoice]) -> list[PurchaseInvoiceRead]:
+    """Arma la respuesta de varias compras con un numero fijo de consultas, no unas cuantas por
+    compra: las lineas, los pagos y los proveedores (con su cuenta y su banco) de todas se leen de
+    una vez con `IN (...)` y despues se reparten por compra en memoria."""
+    if not invoices:
+        return []
+    ids = [invoice.id for invoice in invoices]
+
+    lineas_por_compra: dict[int, list[PurchaseInvoiceItem]] = defaultdict(list)
+    for linea in session.exec(
         active_purchase_lines()
-        .where(PurchaseInvoiceItem.factura_compra_id == invoice.id)
+        .where(PurchaseInvoiceItem.factura_compra_id.in_(ids))
         .order_by(PurchaseInvoiceItem.id)
-    ).all()
-    # `session.get` lee al proveedor sin el filtro de eliminados: una compra vieja conserva su nombre
-    proveedor = session.get(ThirdParty, invoice.tercero_id)
-    # Los pagos activos se leen una sola vez: de ellos salen lo pagado, la deuda y el resumen.
-    # La suma empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00".
-    activos = _active_payments(session, invoice)
-    pagado = sum((pago.monto for pago in activos), Decimal("0.00"))
-    saldo = invoice.total - pagado
-    # Vencida (historia 9g): activa, todavia debe y su vencimiento es anterior a hoy en Colombia.
-    # La que vence hoy no esta vencida. Una cancelada nunca: al cancelarla sus pagos se anulan y
-    # vuelve a "deber" su total, pero ya no se va a pagar. Una de contado tampoco: nace pagada.
-    # Se calcula, no se guarda.
-    vencida = (
-        invoice.estado == "emitido"
-        and saldo > 0
-        and invoice.fecha_vencimiento < today_in_colombia()
-    )
-    return PurchaseInvoiceRead(
-        **invoice.model_dump(),
-        proveedor_nombre=proveedor.nombre,
-        proveedor_cuenta=third_party_account(proveedor),
-        pagado=pagado,
-        saldo=saldo,
-        vencida=vencida,
-        pagos=_payments_with_remaining(invoice, activos),
-        lineas=[PurchaseInvoiceItemRead(**linea.model_dump()) for linea in lineas],
-    )
+    ).all():
+        lineas_por_compra[linea.factura_compra_id].append(linea)
+
+    # Del mas viejo al mas nuevo, como `_active_payments`: el resumen depende de ese orden
+    pagos_por_compra: dict[int, list[AccountPayablePayment]] = defaultdict(list)
+    for pago in session.exec(
+        select(AccountPayablePayment)
+        .where(
+            AccountPayablePayment.factura_compra_id.in_(ids),
+            AccountPayablePayment.estado == "activo",
+        )
+        .order_by(AccountPayablePayment.fecha, AccountPayablePayment.id)
+    ).all():
+        pagos_por_compra[pago.factura_compra_id].append(pago)
+
+    # Sin el filtro de eliminados, como antes con `session.get`: una compra vieja conserva el nombre
+    # de su proveedor. `selectinload` trae su cuenta y el banco de la cuenta en dos consultas para
+    # todos, en vez de una por proveedor cuando `third_party_account` las tocara.
+    proveedores = {
+        proveedor.id: proveedor
+        for proveedor in session.exec(
+            select(ThirdParty)
+            .where(ThirdParty.id.in_({invoice.tercero_id for invoice in invoices}))
+            .options(
+                selectinload(ThirdParty.cuentas_bancarias).selectinload(
+                    ThirdPartyBankAccount.banco
+                )
+            )
+        ).all()
+    }
+
+    hoy = today_in_colombia()
+    respuestas = []
+    for invoice in invoices:
+        proveedor = proveedores[invoice.tercero_id]
+        activos = pagos_por_compra[invoice.id]
+        # La suma empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00"
+        pagado = sum((pago.monto for pago in activos), Decimal("0.00"))
+        saldo = invoice.total - pagado
+        # Vencida (historia 9g): activa, todavia debe y su vencimiento es anterior a hoy en
+        # Colombia. La que vence hoy no esta vencida. Una cancelada nunca: al cancelarla sus pagos
+        # se anulan y vuelve a "deber" su total, pero ya no se va a pagar. Una de contado tampoco:
+        # nace pagada. Se calcula, no se guarda.
+        vencida = invoice.estado == "emitido" and saldo > 0 and invoice.fecha_vencimiento < hoy
+        respuestas.append(
+            PurchaseInvoiceRead(
+                **invoice.model_dump(),
+                proveedor_nombre=proveedor.nombre,
+                proveedor_cuenta=third_party_account(proveedor),
+                pagado=pagado,
+                saldo=saldo,
+                vencida=vencida,
+                pagos=_payments_with_remaining(invoice, activos),
+                lineas=[
+                    PurchaseInvoiceItemRead(**linea.model_dump())
+                    for linea in lineas_por_compra[invoice.id]
+                ],
+            )
+        )
+    return respuestas
+
+
+def _with_lines(session: Session, invoice: PurchaseInvoice) -> PurchaseInvoiceRead:
+    """La respuesta de una sola compra, recien escrita: se relee de la base porque el commit dejo
+    vencidos sus atributos."""
+    session.refresh(invoice)
+    return _read_many(session, [invoice])[0]
 
 
 def active_purchase_invoices():
@@ -387,7 +436,7 @@ def list_purchase_invoices(session: Session, empresa_id: int) -> list[PurchaseIn
         .where(PurchaseInvoice.empresa_id == empresa_id)
         .order_by(PurchaseInvoice.fecha.desc(), PurchaseInvoice.id.desc())
     ).all()
-    return [_with_lines(session, invoice) for invoice in invoices]
+    return _read_many(session, invoices)
 
 
 def list_accounts_payable(session: Session, empresa_id: int) -> list[PurchaseInvoiceRead]:
@@ -403,7 +452,7 @@ def list_accounts_payable(session: Session, empresa_id: int) -> list[PurchaseInv
         )
         .order_by(PurchaseInvoice.fecha.desc(), PurchaseInvoice.id.desc())
     ).all()
-    return [_with_lines(session, invoice) for invoice in invoices]
+    return _read_many(session, invoices)
 
 
 def _get_purchase_invoice(session: Session, invoice_id: int, empresa_id: int) -> PurchaseInvoice:
