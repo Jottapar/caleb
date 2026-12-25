@@ -21,10 +21,27 @@ const TERCEROS = [
   { id: 13, tipo: "cliente", activo: true, nombre: "Cliente Ana" },
 ];
 
-function serveCatalogs() {
+// Tal como lo devuelve GET /expenses
+const GASTO = {
+  id: 1,
+  tipo_gasto_id: 2,
+  tipo_gasto_nombre: "Marketing",
+  tercero_id: 10,
+  tercero_nombre: "Arrendador",
+  numero_documento: "FE-100",
+  descripcion: "Pauta en redes",
+  monto: "200000.00",
+  fecha: "2026-12-01",
+  condicion: "contado",
+  fecha_vencimiento: "2026-12-01",
+};
+
+// Los catálogos del formulario y la lista de gastos (por defecto, vacía).
+function serve(gastos: unknown[] = []) {
   server.use(
     http.get("/api/v1/expense-types", () => HttpResponse.json(TIPOS)),
     http.get("/api/v1/third-parties", () => HttpResponse.json(TERCEROS)),
+    http.get(URL, () => HttpResponse.json(gastos)),
   );
 }
 
@@ -32,32 +49,82 @@ function renderPage() {
   renderWithProviders([{ path: "/", element: <ExpensesPage /> }]);
 }
 
-async function fillForm() {
-  const user = userEvent.setup();
-  await screen.findByRole("option", { name: "Arrendador" });
-  await user.selectOptions(screen.getByLabelText("Tipo de gasto"), "Marketing");
-  await user.selectOptions(screen.getByLabelText("Acreedor"), "Arrendador");
-  await user.type(screen.getByLabelText("Número de factura"), "FE-100");
-  await user.type(screen.getByLabelText("Descripción"), "Pauta en redes");
-  await user.type(screen.getByLabelText("Monto"), "200000");
-  await user.type(screen.getByLabelText("Fecha"), "2026-12-01");
-  await user.click(screen.getByRole("button", { name: /registrar gasto/i }));
+// Abre el diálogo de registrar y espera a que el formulario tenga sus catálogos.
+async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Registrar gasto" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Arrendador" });
+  return dialog;
 }
 
-it("registra el gasto y muestra «Gasto registrado» con el formulario vacío", async () => {
-  serveCatalogs();
-  let recibido: unknown = null;
-  server.use(
-    http.post(URL, async ({ request }) => {
-      recibido = await request.json();
-      return HttpResponse.json({ id: 1 }, { status: 201 });
-    }),
-  );
+async function fillAndSubmit(dialog: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
+  await user.type(within(dialog).getByLabelText("Fecha"), "2026-12-01");
+  await user.type(within(dialog).getByLabelText("Número de factura"), "FE-100");
+  await user.selectOptions(within(dialog).getByLabelText("Acreedor"), "Arrendador");
+  await user.type(within(dialog).getByLabelText("Descripción"), "Pauta en redes");
+  await user.type(within(dialog).getByLabelText("Monto"), "200000");
+  await user.selectOptions(within(dialog).getByLabelText("Tipo de gasto"), "Marketing");
+  await user.click(within(dialog).getByRole("button", { name: "Registrar gasto" }));
+}
+
+// ---------- Listar (historia 10b) ----------
+
+it("muestra los gastos con fecha, factura, acreedor, tipo, monto y condición", async () => {
+  serve([GASTO]);
+
   renderPage();
 
-  await fillForm();
+  const fila = (await screen.findByRole("cell", { name: "FE-100" })).closest("tr")!;
+  const celdas = within(fila)
+    .getAllByRole("cell")
+    .map((celda) => celda.textContent);
+  expect(celdas).toEqual([
+    "2026-12-01",
+    "FE-100",
+    "Arrendador",
+    "Marketing",
+    "200.000 COP",
+    "Contado",
+  ]);
+});
 
-  expect(await screen.findByText("Gasto registrado")).toBeInTheDocument();
+it("pagina de a 10 y deja ampliar a 50", async () => {
+  const doce = Array.from({ length: 12 }, (_, index) => ({
+    ...GASTO,
+    id: index + 1,
+    numero_documento: `FE-${index + 1}`,
+  }));
+  serve(doce);
+  const user = userEvent.setup();
+
+  renderPage();
+
+  // 10 gastos más la fila del encabezado
+  expect(await screen.findAllByRole("row")).toHaveLength(11);
+  await user.selectOptions(screen.getByLabelText("Gastos por página"), "50");
+  expect(screen.getAllByRole("row")).toHaveLength(13);
+});
+
+it("al registrar un gasto desde el diálogo, se cierra y el gasto aparece en la lista", async () => {
+  let gastos: unknown[] = [];
+  serve();
+  let recibido: unknown = null;
+  server.use(
+    http.get(URL, () => HttpResponse.json(gastos)),
+    http.post(URL, async ({ request }) => {
+      recibido = await request.json();
+      gastos = [GASTO];
+      return HttpResponse.json(GASTO, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  await fillAndSubmit(dialog, user);
+
+  expect(await screen.findByRole("cell", { name: "FE-100" })).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(recibido).toEqual({
     tipo_gasto_id: 2,
     tercero_id: 10,
@@ -66,29 +133,51 @@ it("registra el gasto y muestra «Gasto registrado» con el formulario vacío", 
     monto: "200000",
     fecha: "2026-12-01",
   });
-  expect(screen.getByLabelText("Tipo de gasto")).toHaveValue("");
-  expect(screen.getByLabelText("Acreedor")).toHaveValue("");
-  expect(screen.getByLabelText("Número de factura")).toHaveValue("");
-  expect(screen.getByLabelText("Descripción")).toHaveValue("");
-  expect(screen.getByLabelText("Monto")).toHaveValue("");
-  expect(screen.getByLabelText("Fecha")).toHaveValue("");
 });
 
-it("solo ofrece acreedores activos en el desplegable", async () => {
-  serveCatalogs();
+it("muestra un mensaje cuando no hay gastos", async () => {
+  serve();
+
   renderPage();
 
-  const acreedor = await screen.findByLabelText("Acreedor");
-  await within(acreedor).findByRole("option", { name: "Arrendador" });
+  expect(await screen.findByText("No tienes gastos registrados")).toBeInTheDocument();
+});
 
-  const nombres = within(acreedor)
+it("muestra un mensaje cuando la lista no carga", async () => {
+  serve();
+  server.use(
+    http.get(URL, () =>
+      HttpResponse.json(
+        { error: "internal_error", message: "Error interno del servidor" },
+        { status: 500 },
+      ),
+    ),
+  );
+
+  renderPage();
+
+  expect(
+    await screen.findByText("No pudimos cargar tus gastos. Intenta de nuevo."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("No tienes gastos registrados")).not.toBeInTheDocument();
+});
+
+// ---------- Registrar (historia 10), ahora dentro del diálogo ----------
+
+it("solo ofrece acreedores activos en el desplegable", async () => {
+  serve();
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+
+  const nombres = within(within(dialog).getByLabelText("Acreedor"))
     .getAllByRole("option")
     .map((option) => option.textContent);
   expect(nombres).toEqual(["Elige un acreedor", "Arrendador"]);
 });
 
 it("muestra el mensaje de la API cuando rechaza el gasto", async () => {
-  serveCatalogs();
+  serve();
   server.use(
     http.post(URL, () =>
       HttpResponse.json(
@@ -97,22 +186,24 @@ it("muestra el mensaje de la API cuando rechaza el gasto", async () => {
       ),
     ),
   );
-  renderPage();
+  const user = userEvent.setup();
 
-  await fillForm();
+  const dialog = await openDialog(user);
+  await fillAndSubmit(dialog, user);
 
   expect(
-    await screen.findByText("Ya registraste la factura FE-100 de este acreedor"),
+    await within(dialog).findByText("Ya registraste la factura FE-100 de este acreedor"),
   ).toBeInTheDocument();
-  expect(screen.queryByText("Gasto registrado")).not.toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 
 it("muestra los campos en orden: fecha, factura, acreedor, descripción, monto y tipo", async () => {
-  serveCatalogs();
-  renderPage();
-  await screen.findByLabelText("Fecha");
+  serve();
+  const user = userEvent.setup();
 
-  const etiquetas = Array.from(document.querySelectorAll("form label")).map(
+  const dialog = await openDialog(user);
+
+  const etiquetas = Array.from(dialog.querySelectorAll("form label")).map(
     (label) => label.textContent,
   );
   expect(etiquetas).toEqual([
@@ -126,11 +217,12 @@ it("muestra los campos en orden: fecha, factura, acreedor, descripción, monto y
 });
 
 it("en el monto solo deja escribir números", async () => {
-  serveCatalogs();
-  renderPage();
-  const monto = await screen.findByLabelText("Monto");
+  serve();
+  const user = userEvent.setup();
 
-  await userEvent.type(monto, "1.500.000 pesos");
+  const dialog = await openDialog(user);
+  const monto = within(dialog).getByLabelText("Monto");
+  await user.type(monto, "1.500.000 pesos");
 
   expect(monto).toHaveValue("1500000");
 });

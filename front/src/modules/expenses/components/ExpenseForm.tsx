@@ -8,8 +8,7 @@ import type { ExpenseCreate } from "../types";
 type Props = {
   expenseTypes: ExpenseType[];
   creditors: ThirdParty[];
-  // `onSaved` lo llama la página cuando el gasto quedó guardado: ahí se vacía el formulario
-  onSubmit: (data: ExpenseCreate, onSaved: () => void) => void;
+  onSubmit: (data: ExpenseCreate) => void;
   isSubmitting: boolean;
   errorMessage: string | null;
 };
@@ -33,17 +32,14 @@ export function ExpenseForm({ expenseTypes, creditors, onSubmit, isSubmitting, e
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     // Se manda tal cual: las reglas (obligatorios, monto, fecha, repetidos) las valida el backend
-    onSubmit(
-      {
-        tipo_gasto_id: Number(values.tipoGastoId),
-        tercero_id: Number(values.terceroId),
-        numero_documento: values.numeroDocumento,
-        descripcion: values.descripcion,
-        monto: values.monto,
-        fecha: values.fecha,
-      },
-      () => setValues(EMPTY),
-    );
+    onSubmit({
+      tipo_gasto_id: Number(values.tipoGastoId),
+      tercero_id: Number(values.terceroId),
+      numero_documento: values.numeroDocumento,
+      descripcion: values.descripcion,
+      monto: values.monto,
+      fecha: values.fecha,
+    });
   }
 
   return (

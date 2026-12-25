@@ -6,7 +6,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.core.logger import logger
 from app.modules.expense_types.models import ExpenseType
 from app.modules.expenses.models import Expense, ExpensePayment
-from app.modules.expenses.schemas import ExpenseCreate
+from app.modules.expenses.schemas import ExpenseCreate, ExpenseRead
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
@@ -54,7 +54,54 @@ def _validate_number_not_repeated(
         raise BusinessError(f"Ya registraste la factura {numero_documento} de este acreedor")
 
 
-def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> Expense:
+def active_expenses():
+    """El `select` de los gastos que NO estan eliminados. Es el unico filtro de borrado logico de
+    los gastos: la lista parte de aqui. La validacion del numero de factura no lo usa: el numero
+    de un gasto eliminado sigue ocupado, como en compras."""
+    return select(Expense).where(Expense.deleted_at.is_(None))
+
+
+def _read_many(session: Session, expenses: list[Expense]) -> list[ExpenseRead]:
+    """Arma la respuesta de varios gastos con dos consultas fijas, no dos por gasto: los tipos y
+    los acreedores de todos se leen de una vez con `IN (...)`."""
+    if not expenses:
+        return []
+    tipos = {
+        tipo.id: tipo.nombre
+        for tipo in session.exec(
+            select(ExpenseType).where(ExpenseType.id.in_({e.tipo_gasto_id for e in expenses}))
+        ).all()
+    }
+    # Sin el filtro de eliminados: un gasto viejo conserva el nombre de su acreedor (historia 2o)
+    acreedores = {
+        tercero.id: tercero.nombre
+        for tercero in session.exec(
+            select(ThirdParty).where(ThirdParty.id.in_({e.tercero_id for e in expenses}))
+        ).all()
+    }
+    return [
+        ExpenseRead.model_validate(
+            expense,
+            update={
+                "tipo_gasto_nombre": tipos[expense.tipo_gasto_id],
+                "tercero_nombre": acreedores[expense.tercero_id],
+            },
+        )
+        for expense in expenses
+    ]
+
+
+def list_expenses(session: Session, empresa_id: int) -> list[ExpenseRead]:
+    # La fecha mas reciente primero; con la misma fecha, el ultimo registrado (historia 10b)
+    expenses = session.exec(
+        active_expenses()
+        .where(Expense.empresa_id == empresa_id)
+        .order_by(Expense.fecha.desc(), Expense.id.desc())
+    ).all()
+    return _read_many(session, list(expenses))
+
+
+def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> ExpenseRead:
     logger.debug(f"Creando gasto {data.numero_documento}")
     numero_documento = data.numero_documento.strip()
     descripcion = data.descripcion.strip()
@@ -106,4 +153,4 @@ def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> Ex
     session.commit()
     session.refresh(expense)
     logger.info(f"Gasto creado | id={expense.id}")
-    return expense
+    return _read_many(session, [expense])[0]

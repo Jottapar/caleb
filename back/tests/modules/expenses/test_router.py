@@ -81,7 +81,9 @@ def test_create_expense_returns_201_as_cash_due_on_its_date(logged_in_client):
     assert response.json() == {
         "id": response.json()["id"],
         "tipo_gasto_id": tipo_id,
+        "tipo_gasto_nombre": "Administrativo",
         "tercero_id": acreedor_id,
+        "tercero_nombre": "Arrendador",
         "numero_documento": "FE-100",
         "descripcion": "Arriendo de diciembre",
         "monto": "1500000.00",
@@ -284,5 +286,106 @@ def test_create_expense_allows_the_same_invoice_number_for_another_creditor(logg
 
 def test_create_expense_requires_authentication(client):
     response = client.post(URL, json={})
+
+    assert response.status_code == 401
+
+
+def _list(logged_in_client) -> list[dict]:
+    response = logged_in_client.get(URL)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_list_expenses_returns_newest_date_first_and_latest_registered_on_ties(logged_in_client):
+    acreedor_id = _create_third_party(logged_in_client)
+    for numero, fecha in [
+        ("VIEJO", "2026-11-01"),
+        ("MISMO-DIA-1", "2026-12-10"),
+        ("RECIENTE", "2026-12-15"),
+        ("MISMO-DIA-2", "2026-12-10"),
+    ]:
+        _post(
+            logged_in_client,
+            _expense(logged_in_client, acreedor_id, numero_documento=numero, fecha=fecha),
+        )
+
+    numeros = [gasto["numero_documento"] for gasto in _list(logged_in_client)]
+
+    assert numeros == ["RECIENTE", "MISMO-DIA-2", "MISMO-DIA-1", "VIEJO"]
+
+
+def test_list_expenses_includes_the_type_and_creditor_names(logged_in_client):
+    acreedor_id = _create_third_party(logged_in_client)
+    marketing_id = _type_id(logged_in_client, "Marketing")
+    _post(logged_in_client, _expense(logged_in_client, acreedor_id, tipo_gasto_id=marketing_id))
+
+    [gasto] = _list(logged_in_client)
+
+    assert gasto["fecha"] == FECHA
+    assert gasto["numero_documento"] == "FE-100"
+    assert gasto["tercero_nombre"] == "Arrendador"
+    assert gasto["tipo_gasto_nombre"] == "Marketing"
+    assert gasto["monto"] == "1500000.00"
+    assert gasto["condicion"] == "contado"
+
+
+def test_list_expenses_keeps_the_name_of_a_deleted_creditor(logged_in_client):
+    acreedor_id = _create_third_party(logged_in_client)
+    _post(logged_in_client, _expense(logged_in_client, acreedor_id))
+    logged_in_client.delete(
+        f"{THIRD_PARTIES_URL}/{acreedor_id}", headers=_csrf_headers(logged_in_client)
+    )
+
+    [gasto] = _list(logged_in_client)
+
+    assert gasto["tercero_nombre"] == "Arrendador"
+
+
+def test_list_expenses_hides_deleted_expenses(logged_in_client, session):
+    acreedor_id = _create_third_party(logged_in_client)
+    _post(logged_in_client, _expense(logged_in_client, acreedor_id, numero_documento="VIVO"))
+    borrado = _post(
+        logged_in_client, _expense(logged_in_client, acreedor_id, numero_documento="BORRADO")
+    ).json()
+    # Eliminar un gasto es la 10d: aqui se marca a mano, como lo dejaria el borrado logico
+    gasto = session.get(Expense, borrado["id"])
+    gasto.deleted_at = datetime.now(ZoneInfo("UTC"))
+    session.add(gasto)
+    session.flush()
+
+    numeros = [g["numero_documento"] for g in _list(logged_in_client)]
+
+    assert numeros == ["VIVO"]
+
+
+def test_list_expenses_hides_other_companies_expenses(logged_in_client, session):
+    otra = _other_company(session)
+    ajeno = third_parties_service.create_third_party(
+        session,
+        otra.id,
+        ThirdPartyCreate(tipo="acreedor", nombre="Acreedor Ajeno", **THIRD_PARTY_DATA),
+    )
+    tipo_ajeno = ExpenseType(empresa_id=otra.id, nombre="Ajeno")
+    session.add(tipo_ajeno)
+    session.flush()
+    session.add(
+        Expense(
+            empresa_id=otra.id,
+            tipo_gasto_id=tipo_ajeno.id,
+            tercero_id=ajeno.id,
+            numero_documento="AJENO",
+            descripcion="De otra empresa",
+            monto=Decimal("1000"),
+            fecha=_today_in_colombia(),
+            fecha_vencimiento=_today_in_colombia(),
+        )
+    )
+    session.flush()
+
+    assert _list(logged_in_client) == []
+
+
+def test_list_expenses_requires_authentication(client):
+    response = client.get(URL)
 
     assert response.status_code == 401

@@ -16,3 +16,8 @@ router = APIRouter(
 @router.post("", response_model=ExpenseRead, status_code=status.HTTP_201_CREATED)
 def create_expense(data: ExpenseCreate, session: SessionDep, empresa_id: CurrentCompanyId):
     return service.create_expense(session, empresa_id, data)
+
+
+@router.get("", response_model=list[ExpenseRead])
+def list_expenses(session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.list_expenses(session, empresa_id)

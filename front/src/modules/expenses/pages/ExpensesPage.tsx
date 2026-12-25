@@ -1,53 +1,116 @@
-import { Heading, Stack, Text } from "@chakra-ui/react";
+import { Button, Dialog, HStack, Heading, Stack, Text } from "@chakra-ui/react";
+import { useState } from "react";
 
+import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useExpenseTypes } from "../../expenseTypes";
 import { useThirdParties } from "../../thirdParties";
 import { ExpenseForm } from "../components/ExpenseForm";
+import { ExpenseTable } from "../components/ExpenseTable";
 import { useCreateExpense } from "../hooks/useCreateExpense";
+import { useExpenses } from "../hooks/useExpenses";
 
 const GENERIC_ERROR = "No se pudo registrar el gasto. Intenta de nuevo.";
 
 export function ExpensesPage() {
+  const expenses = useExpenses();
   const expenseTypes = useExpenseTypes();
   const thirdParties = useThirdParties();
   const createExpense = useCreateExpense();
+  const [creating, setCreating] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Un gasto solo se le registra a un acreedor activo, igual que la compra con los proveedores
   const creditors = (thirdParties.data ?? []).filter(
     (thirdParty) => thirdParty.tipo === "acreedor" && thirdParty.activo,
   );
 
+  // La lista ya llega ordenada del backend; aquí solo se corta la página
+  const gastos = expenses.data ?? [];
+  const totalPages = Math.max(1, Math.ceil(gastos.length / pageSize));
+  // Si la página quedó fuera de rango (por ejemplo, al ampliar a 50), se muestra la última
+  const currentPage = Math.min(page, totalPages);
+  const pageGastos = gastos.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  function handlePageSizeChange(newPageSize: number) {
+    setPageSize(newPageSize);
+    setPage(1);
+  }
+
+  // Al cerrar se limpia el error, para que el siguiente intento no herede el mensaje anterior
+  function closeDialog() {
+    setCreating(false);
+    createExpense.reset();
+  }
+
   return (
     <Stack gap="6">
-      <Heading size="xl">Gastos</Heading>
+      <HStack justify="space-between">
+        <Heading size="xl">Gastos</Heading>
+        <Button colorPalette="brand" onClick={() => setCreating(true)}>
+          Registrar gasto
+        </Button>
+      </HStack>
 
-      {(expenseTypes.isPending || thirdParties.isPending) && (
-        <Text color="fg.muted">Cargando el formulario…</Text>
+      {expenses.isPending && <Text color="fg.muted">Cargando tus gastos…</Text>}
+      {expenses.isError && (
+        <Text color="fg.error">No pudimos cargar tus gastos. Intenta de nuevo.</Text>
       )}
-      {(expenseTypes.isError || thirdParties.isError) && (
-        <Text color="fg.error">
-          No pudimos cargar los tipos de gasto o los acreedores. Intenta de nuevo.
-        </Text>
+      {expenses.data?.length === 0 && (
+        <Text color="fg.muted">No tienes gastos registrados</Text>
       )}
-      {expenseTypes.data && thirdParties.data && (
-        <ExpenseForm
-          expenseTypes={expenseTypes.data}
-          creditors={creditors}
-          onSubmit={(data, onSaved) => {
-            createExpense.reset();
-            createExpense.mutate(data, { onSuccess: onSaved });
-          }}
-          isSubmitting={createExpense.isPending}
-          errorMessage={
-            createExpense.isError ? (backendMessage(createExpense.error) ?? GENERIC_ERROR) : null
-          }
-        />
+      {gastos.length > 0 && (
+        <>
+          <ExpenseTable expenses={pageGastos} />
+          <TablePagination
+            itemsPerPageLabel="Gastos por página"
+            count={gastos.length}
+            page={currentPage}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={handlePageSizeChange}
+          />
+        </>
       )}
-      {createExpense.isSuccess && (
-        <Text role="status" color="fg.success">
-          Gasto registrado
-        </Text>
+
+      {creating && (
+        <Dialog.Root open onOpenChange={(details) => !details.open && closeDialog()}>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Registrar gasto</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                {(expenseTypes.isPending || thirdParties.isPending) && (
+                  <Text color="fg.muted">Cargando el formulario…</Text>
+                )}
+                {(expenseTypes.isError || thirdParties.isError) && (
+                  <Text color="fg.error">
+                    No pudimos cargar los tipos de gasto o los acreedores. Intenta de nuevo.
+                  </Text>
+                )}
+                {expenseTypes.data && thirdParties.data && (
+                  <ExpenseForm
+                    expenseTypes={expenseTypes.data}
+                    creditors={creditors}
+                    onSubmit={(data) => {
+                      createExpense.reset();
+                      createExpense.mutate(data, { onSuccess: closeDialog });
+                    }}
+                    isSubmitting={createExpense.isPending}
+                    errorMessage={
+                      createExpense.isError
+                        ? (backendMessage(createExpense.error) ?? GENERIC_ERROR)
+                        : null
+                    }
+                  />
+                )}
+              </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
       )}
     </Stack>
   );
