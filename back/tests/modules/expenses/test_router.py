@@ -53,6 +53,7 @@ def _expense(logged_in_client, tercero_id: int, **overrides) -> dict:
         "descripcion": "Arriendo de diciembre",
         "monto": "1500000",
         "fecha": FECHA,
+        "condicion": "contado",
     }
     body.update(overrides)
     return body
@@ -139,7 +140,7 @@ def test_create_expense_returns_422_when_amount_is_not_greater_than_zero(
 
 @pytest.mark.parametrize(
     "campo",
-    ["tipo_gasto_id", "tercero_id", "numero_documento", "descripcion", "monto", "fecha"],
+    ["tipo_gasto_id", "tercero_id", "numero_documento", "descripcion", "monto", "fecha", "condicion"],
 )
 def test_create_expense_returns_422_when_a_field_is_missing(logged_in_client, session, campo):
     acreedor_id = _create_third_party(logged_in_client)
@@ -389,3 +390,88 @@ def test_list_expenses_requires_authentication(client):
     response = client.get(URL)
 
     assert response.status_code == 401
+
+
+# ---------- A credito (historia 10e) ----------
+
+
+def test_create_expense_on_credit_returns_201_without_payments(logged_in_client, session):
+    acreedor_id = _create_third_party(logged_in_client)
+
+    response = _post(
+        logged_in_client,
+        _expense(
+            logged_in_client, acreedor_id, condicion="credito", fecha_vencimiento="2026-12-31"
+        ),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["condicion"] == "credito"
+    assert response.json()["fecha_vencimiento"] == "2026-12-31"
+    assert session.exec(select(ExpensePayment)).all() == []
+
+
+def test_create_expense_on_credit_accepts_a_due_date_that_already_passed(logged_in_client):
+    acreedor_id = _create_third_party(logged_in_client)
+
+    response = _post(
+        logged_in_client,
+        _expense(
+            logged_in_client,
+            acreedor_id,
+            fecha="2026-11-01",
+            condicion="credito",
+            fecha_vencimiento="2026-11-15",
+        ),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["fecha_vencimiento"] == "2026-11-15"
+
+
+def test_create_expense_on_credit_accepts_a_due_date_equal_to_its_date(logged_in_client):
+    acreedor_id = _create_third_party(logged_in_client)
+
+    response = _post(
+        logged_in_client,
+        _expense(logged_in_client, acreedor_id, condicion="credito", fecha_vencimiento=FECHA),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["fecha_vencimiento"] == FECHA
+
+
+def test_create_expense_returns_422_when_credit_has_no_due_date(logged_in_client, session):
+    acreedor_id = _create_third_party(logged_in_client)
+
+    response = _post(logged_in_client, _expense(logged_in_client, acreedor_id, condicion="credito"))
+
+    _assert_rejected(
+        session, response, 422, "La fecha de vencimiento es obligatoria en un gasto a credito"
+    )
+
+
+def test_create_expense_returns_422_when_due_date_is_before_its_date(logged_in_client, session):
+    acreedor_id = _create_third_party(logged_in_client)
+
+    response = _post(
+        logged_in_client,
+        _expense(
+            logged_in_client, acreedor_id, condicion="credito", fecha_vencimiento="2026-11-30"
+        ),
+    )
+
+    _assert_rejected(
+        session,
+        response,
+        422,
+        "La fecha de vencimiento no puede ser anterior a la fecha del gasto",
+    )
+
+
+def test_create_expense_returns_422_when_condition_is_invalid(logged_in_client, session):
+    acreedor_id = _create_third_party(logged_in_client)
+
+    response = _post(logged_in_client, _expense(logged_in_client, acreedor_id, condicion="fiado"))
+
+    _assert_rejected(session, response, 422, "Condicion invalida: fiado")

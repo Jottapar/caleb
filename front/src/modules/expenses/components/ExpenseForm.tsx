@@ -20,6 +20,8 @@ const EMPTY = {
   descripcion: "",
   monto: "",
   fecha: "",
+  condicion: "",
+  fechaVencimiento: "",
 };
 
 export function ExpenseForm({ expenseTypes, creditors, onSubmit, isSubmitting, errorMessage }: Props) {
@@ -39,6 +41,9 @@ export function ExpenseForm({ expenseTypes, creditors, onSubmit, isSubmitting, e
       descripcion: values.descripcion,
       monto: values.monto,
       fecha: values.fecha,
+      condicion: values.condicion,
+      // A contado vence el mismo día: el vencimiento solo viaja a crédito
+      ...(values.condicion === "credito" && { fecha_vencimiento: values.fechaVencimiento }),
     });
   }
 
@@ -113,6 +118,31 @@ export function ExpenseForm({ expenseTypes, creditors, onSubmit, isSubmitting, e
             </NativeSelect.Field>
           </NativeSelect.Root>
         </Field.Root>
+
+        <Field.Root>
+          <Field.Label>Condición</Field.Label>
+          <NativeSelect.Root>
+            <NativeSelect.Field
+              value={values.condicion}
+              onChange={(event) => change("condicion", event.target.value)}
+            >
+              <option value="">Elige la condición</option>
+              <option value="contado">Contado</option>
+              <option value="credito">Crédito</option>
+            </NativeSelect.Field>
+          </NativeSelect.Root>
+        </Field.Root>
+
+        {values.condicion === "credito" && (
+          <Field.Root>
+            <Field.Label>Vencimiento</Field.Label>
+            <Input
+              type="date"
+              value={values.fechaVencimiento}
+              onChange={(event) => change("fechaVencimiento", event.target.value)}
+            />
+          </Field.Root>
+        )}
 
         {errorMessage && <Text color="fg.error">{errorMessage}</Text>}
 

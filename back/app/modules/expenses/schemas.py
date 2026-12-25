@@ -5,13 +5,16 @@ from sqlmodel import SQLModel
 
 
 class ExpenseCreate(SQLModel):
-    # Los seis son obligatorios: si falta uno, la peticion se rechaza (422)
+    # Los siete primeros son obligatorios: si falta uno, la peticion se rechaza (422)
     tipo_gasto_id: int
     tercero_id: int
     numero_documento: str
     descripcion: str
     monto: Decimal
     fecha: date
+    condicion: str  # contado o credito; no se asume ninguna (historia 10e)
+    # Solo se mira a credito, donde es obligatorio; a contado vence el mismo dia de `fecha`
+    fecha_vencimiento: date | None = None
 
 
 class ExpenseRead(SQLModel):

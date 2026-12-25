@@ -6,6 +6,8 @@ export type ExpenseCreate = {
   descripcion: string;
   monto: string; // → "200000": texto, como lo escribio el usuario; el backend lo vuelve decimal
   fecha: string; // → "2026-12-01"
+  condicion: string; // contado o credito
+  fecha_vencimiento?: string; // → "2026-12-31"; solo se envía a crédito
 };
 
 // Tal como lo devuelve GET /expenses (ExpenseRead en el backend)

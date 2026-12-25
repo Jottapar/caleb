@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -65,6 +65,7 @@ async function fillAndSubmit(dialog: HTMLElement, user: ReturnType<typeof userEv
   await user.type(within(dialog).getByLabelText("Descripción"), "Pauta en redes");
   await user.type(within(dialog).getByLabelText("Monto"), "200000");
   await user.selectOptions(within(dialog).getByLabelText("Tipo de gasto"), "Marketing");
+  await user.selectOptions(within(dialog).getByLabelText("Condición"), "Contado");
   await user.click(within(dialog).getByRole("button", { name: "Registrar gasto" }));
 }
 
@@ -132,6 +133,7 @@ it("al registrar un gasto desde el diálogo, se cierra y el gasto aparece en la 
     descripcion: "Pauta en redes",
     monto: "200000",
     fecha: "2026-12-01",
+    condicion: "contado",
   });
 });
 
@@ -213,6 +215,7 @@ it("muestra los campos en orden: fecha, factura, acreedor, descripción, monto y
     "Descripción",
     "Monto",
     "Tipo de gasto",
+    "Condición",
   ]);
 });
 
@@ -225,4 +228,56 @@ it("en el monto solo deja escribir números", async () => {
   await user.type(monto, "1.500.000 pesos");
 
   expect(monto).toHaveValue("1500000");
+});
+
+// ---------- A crédito (historia 10e) ----------
+
+it("registra un gasto a crédito con su vencimiento", async () => {
+  serve();
+  let recibido: unknown = null;
+  server.use(
+    http.post(URL, async ({ request }) => {
+      recibido = await request.json();
+      return HttpResponse.json({ ...GASTO, condicion: "credito" }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  await user.type(within(dialog).getByLabelText("Fecha"), "2026-12-01");
+  await user.type(within(dialog).getByLabelText("Número de factura"), "FE-100");
+  await user.selectOptions(within(dialog).getByLabelText("Acreedor"), "Arrendador");
+  await user.type(within(dialog).getByLabelText("Descripción"), "Pauta en redes");
+  await user.type(within(dialog).getByLabelText("Monto"), "200000");
+  await user.selectOptions(within(dialog).getByLabelText("Tipo de gasto"), "Marketing");
+  await user.selectOptions(within(dialog).getByLabelText("Condición"), "Crédito");
+  await user.type(within(dialog).getByLabelText("Vencimiento"), "2026-12-31");
+  await user.click(within(dialog).getByRole("button", { name: "Registrar gasto" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(recibido).toEqual({
+    tipo_gasto_id: 2,
+    tercero_id: 10,
+    numero_documento: "FE-100",
+    descripcion: "Pauta en redes",
+    monto: "200000",
+    fecha: "2026-12-01",
+    condicion: "credito",
+    fecha_vencimiento: "2026-12-31",
+  });
+});
+
+it("la condición empieza vacía y «Vencimiento» solo aparece a crédito", async () => {
+  serve();
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  const condicion = within(dialog).getByLabelText("Condición");
+
+  expect(condicion).toHaveValue("");
+  expect(within(dialog).queryByLabelText("Vencimiento")).not.toBeInTheDocument();
+  await user.selectOptions(condicion, "Crédito");
+  expect(within(dialog).getByLabelText("Vencimiento")).toBeInTheDocument();
+  await user.selectOptions(condicion, "Contado");
+  expect(within(dialog).queryByLabelText("Vencimiento")).not.toBeInTheDocument();
 });

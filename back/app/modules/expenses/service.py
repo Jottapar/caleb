@@ -1,3 +1,5 @@
+from datetime import date
+
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -13,6 +15,8 @@ from app.modules.third_parties.service import active_third_parties
 # Largos de las columnas `gastos.numero_documento` y `gastos.descripcion`: si uno cambia, el otro tambien.
 MAX_NUMBER_LENGTH = 30
 MAX_DESCRIPTION_LENGTH = 255
+# Valores validos de `gastos.condicion` (sin enum: los valida el backend)
+VALID_CONDITIONS = {"contado", "credito"}
 # El pago de contado no pide medio de pago, igual que el de una compra de contado
 SIN_REGISTRAR = "Sin registrar"
 
@@ -30,6 +34,17 @@ def _validate_creditor(session: Session, tercero_id: int, empresa_id: int) -> No
         raise BusinessError("El tercero del gasto debe ser un acreedor")
     if not tercero.activo:
         raise BusinessError(f"El acreedor {tercero.nombre} esta inactivo")
+
+
+def _validate_condition(condicion: str, fecha_vencimiento: date | None, fecha_gasto: date) -> None:
+    """Contado o credito, y a credito un vencimiento obligatorio que no sea anterior a la fecha del
+    gasto (puede ser una fecha ya pasada: el gasto nace vencido). Copiada de la compra (10e)."""
+    if condicion not in VALID_CONDITIONS:
+        raise BusinessError(f"Condicion invalida: {condicion}")
+    if condicion == "credito" and fecha_vencimiento is None:
+        raise BusinessError("La fecha de vencimiento es obligatoria en un gasto a credito")
+    if condicion == "credito" and fecha_vencimiento < fecha_gasto:
+        raise BusinessError("La fecha de vencimiento no puede ser anterior a la fecha del gasto")
 
 
 def _validate_expense_type(session: Session, tipo_gasto_id: int, empresa_id: int) -> None:
@@ -121,6 +136,7 @@ def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> Ex
         raise BusinessError("El monto del gasto debe ser mayor que 0")
     if data.fecha > today_in_colombia():
         raise BusinessError("La fecha del gasto no puede ser posterior a hoy")
+    _validate_condition(data.condicion, data.fecha_vencimiento, data.fecha)
     _validate_expense_type(session, data.tipo_gasto_id, empresa_id)
     _validate_creditor(session, data.tercero_id, empresa_id)
     _validate_number_not_repeated(session, empresa_id, data.tercero_id, numero_documento)
@@ -133,23 +149,25 @@ def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> Ex
         descripcion=descripcion,
         monto=data.monto,
         fecha=data.fecha,
-        condicion="contado",
-        # De contado vence el mismo dia de la factura
-        fecha_vencimiento=data.fecha,
+        condicion=data.condicion,
+        # De contado vence el mismo dia de la factura; a credito, la fecha que se escribio
+        fecha_vencimiento=data.fecha_vencimiento if data.condicion == "credito" else data.fecha,
     )
     session.add(expense)
     session.flush()
-    # El gasto de contado nace pagado: sin este pago, la deuda y el flujo de caja lo verian pendiente
-    session.add(
-        ExpensePayment(
-            empresa_id=empresa_id,
-            gasto_id=expense.id,
-            monto=expense.monto,
-            fecha=expense.fecha,
-            nota="Pago de contado",
-            medio=SIN_REGISTRAR,
+    if data.condicion == "contado":
+        # Nace pagado: sin este pago, la deuda y el flujo de caja lo verian pendiente.
+        # A credito no hay pago: queda debiendo el monto completo.
+        session.add(
+            ExpensePayment(
+                empresa_id=empresa_id,
+                gasto_id=expense.id,
+                monto=expense.monto,
+                fecha=expense.fecha,
+                nota="Pago de contado",
+                medio=SIN_REGISTRAR,
+            )
         )
-    )
     session.commit()
     session.refresh(expense)
     logger.info(f"Gasto creado | id={expense.id}")

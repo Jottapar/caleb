@@ -138,6 +138,7 @@ def test_delete_expense_type_returns_422_when_it_has_expenses(logged_in_client):
             "descripcion": "Pauta en redes",
             "monto": "200000",
             "fecha": "2026-12-01",
+            "condicion": "contado",
         },
         headers=_csrf_headers(logged_in_client),
     )
