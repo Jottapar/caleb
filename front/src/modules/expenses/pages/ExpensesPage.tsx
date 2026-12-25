@@ -7,17 +7,26 @@ import { useExpenseTypes } from "../../expenseTypes";
 import { useThirdParties } from "../../thirdParties";
 import { ExpenseForm } from "../components/ExpenseForm";
 import { ExpenseTable } from "../components/ExpenseTable";
-import { useCreateExpense } from "../hooks/useCreateExpense";
+import {
+  ExpenseDocumentSaveError,
+  useCreateExpense,
+} from "../hooks/useCreateExpense";
 import { useExpenses } from "../hooks/useExpenses";
+import { useUploadExpenseDocument } from "../hooks/useUploadExpenseDocument";
 
 const GENERIC_ERROR = "No se pudo registrar el gasto. Intenta de nuevo.";
+const GENERIC_UPLOAD_ERROR =
+  "No se pudo adjuntar el documento. Intenta de nuevo.";
 
 export function ExpensesPage() {
   const expenses = useExpenses();
   const expenseTypes = useExpenseTypes();
   const thirdParties = useThirdParties();
   const createExpense = useCreateExpense();
+  const uploadDocument = useUploadExpenseDocument();
   const [creating, setCreating] = useState(false);
+  // El aviso de un gasto que se registró sin su documento; queda encima de la lista
+  const [documentWarning, setDocumentWarning] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -31,7 +40,10 @@ export function ExpensesPage() {
   const totalPages = Math.max(1, Math.ceil(gastos.length / pageSize));
   // Si la página quedó fuera de rango (por ejemplo, al ampliar a 50), se muestra la última
   const currentPage = Math.min(page, totalPages);
-  const pageGastos = gastos.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pageGastos = gastos.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
 
   function handlePageSizeChange(newPageSize: number) {
     setPageSize(newPageSize);
@@ -53,16 +65,34 @@ export function ExpensesPage() {
         </Button>
       </HStack>
 
+      {documentWarning && <Text color="fg.warning">{documentWarning}</Text>}
       {expenses.isPending && <Text color="fg.muted">Cargando tus gastos…</Text>}
       {expenses.isError && (
-        <Text color="fg.error">No pudimos cargar tus gastos. Intenta de nuevo.</Text>
+        <Text color="fg.error">
+          No pudimos cargar tus gastos. Intenta de nuevo.
+        </Text>
       )}
       {expenses.data?.length === 0 && (
         <Text color="fg.muted">No tienes gastos registrados</Text>
       )}
       {gastos.length > 0 && (
         <>
-          <ExpenseTable expenses={pageGastos} />
+          {uploadDocument.isError && (
+            <Text color="fg.error">
+              {backendMessage(uploadDocument.error) ?? GENERIC_UPLOAD_ERROR}
+            </Text>
+          )}
+          <ExpenseTable
+            expenses={pageGastos}
+            onUploadDocument={(expense, file) =>
+              uploadDocument.mutate({ id: expense.id, file })
+            }
+            uploadingId={
+              uploadDocument.isPending
+                ? (uploadDocument.variables?.id ?? null)
+                : null
+            }
+          />
           <TablePagination
             itemsPerPageLabel="Gastos por página"
             count={gastos.length}
@@ -75,7 +105,10 @@ export function ExpensesPage() {
       )}
 
       {creating && (
-        <Dialog.Root open onOpenChange={(details) => !details.open && closeDialog()}>
+        <Dialog.Root
+          open
+          onOpenChange={(details) => !details.open && closeDialog()}
+        >
           <Dialog.Backdrop />
           <Dialog.Positioner>
             <Dialog.Content>
@@ -88,16 +121,34 @@ export function ExpensesPage() {
                 )}
                 {(expenseTypes.isError || thirdParties.isError) && (
                   <Text color="fg.error">
-                    No pudimos cargar los tipos de gasto o los acreedores. Intenta de nuevo.
+                    No pudimos cargar los tipos de gasto o los acreedores.
+                    Intenta de nuevo.
                   </Text>
                 )}
                 {expenseTypes.data && thirdParties.data && (
                   <ExpenseForm
                     expenseTypes={expenseTypes.data}
                     creditors={creditors}
-                    onSubmit={(data) => {
+                    onSubmit={(data, documento) => {
                       createExpense.reset();
-                      createExpense.mutate(data, { onSuccess: closeDialog });
+                      setDocumentWarning(null);
+                      createExpense.mutate(
+                        { data, documento },
+                        {
+                          onSuccess: closeDialog,
+                          // El gasto ya quedó registrado: el diálogo se cierra para que guardar
+                          // otra vez no lo repita, y el aviso queda encima de la lista. El
+                          // documento se adjunta después desde «Adjuntar».
+                          onError: (error) => {
+                            if (error instanceof ExpenseDocumentSaveError) {
+                              closeDialog();
+                              setDocumentWarning(
+                                `El gasto se registró, pero el documento no: ${backendMessage(error.original) ?? "no se pudo guardar"}`,
+                              );
+                            }
+                          },
+                        },
+                      );
                     }}
                     isSubmitting={createExpense.isPending}
                     errorMessage={

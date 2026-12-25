@@ -91,6 +91,7 @@ def test_create_expense_returns_201_as_cash_due_on_its_date(logged_in_client):
         "fecha": FECHA,
         "condicion": "contado",
         "fecha_vencimiento": FECHA,
+        "adjunto_ruta": "",
     }
 
 

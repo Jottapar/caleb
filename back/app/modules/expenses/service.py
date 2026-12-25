@@ -4,7 +4,17 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.core.dates import today_in_colombia
+from uuid import uuid4
+
 from app.core.errors import BusinessError, NotFoundError
+from app.core.images import (
+    MAX_FILE_SIZE,
+    company_folder,
+    delete_unused_file,
+    prepare_image,
+)
+from app.core.storage import Storage
+from app.modules.companies.models import Company
 from app.core.logger import logger
 from app.modules.expense_types.models import ExpenseType
 from app.modules.expenses.models import Expense, ExpensePayment
@@ -17,6 +27,11 @@ MAX_NUMBER_LENGTH = 30
 MAX_DESCRIPTION_LENGTH = 255
 # Valores validos de `gastos.condicion` (sin enum: los valida el backend)
 VALID_CONDITIONS = {"contado", "credito"}
+# El documento (historia 10f): las fotos se achican a 1600 px para que la factura se pueda leer
+DOCUMENT_MAX_SIDE = 1600
+DOCUMENT_TYPE_MESSAGE = "El documento debe ser JPG, PNG, WebP o PDF"
+# Todo PDF empieza con esta firma: asi se reconoce por su contenido, no por su nombre
+PDF_SIGNATURE = b"%PDF-"
 # El pago de contado no pide medio de pago, igual que el de una compra de contado
 SIN_REGISTRAR = "Sin registrar"
 
@@ -172,3 +187,76 @@ def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> Ex
     session.refresh(expense)
     logger.info(f"Gasto creado | id={expense.id}")
     return _read_many(session, [expense])[0]
+
+
+def _get_expense(session: Session, expense_id: int, empresa_id: int) -> Expense:
+    """Un gasto vivo de la empresa. Si no existe, es de otra empresa o esta eliminado: 404."""
+    expense = session.exec(
+        active_expenses().where(Expense.id == expense_id, Expense.empresa_id == empresa_id)
+    ).first()
+    if not expense:
+        raise NotFoundError("Gasto", expense_id)
+    return expense
+
+
+def _prepare_document(contenido: bytes, content_type: str) -> tuple[bytes, str, str]:
+    """Valida el documento y lo deja listo para guardar: los bytes, la extension y el tipo.
+
+    Un PDF se guarda tal cual. Una imagen pasa por la misma validacion del logo y los productos
+    (formato real, pixeles), pero achicada a 1600 px en vez de 512, y sin recorte.
+    """
+    if len(contenido) > MAX_FILE_SIZE:
+        raise BusinessError("El documento no puede pesar mas de 5 MB")
+    if contenido.startswith(PDF_SIGNATURE):
+        return contenido, "pdf", "application/pdf"
+    return prepare_image(
+        contenido, content_type, "El documento", DOCUMENT_TYPE_MESSAGE, DOCUMENT_MAX_SIDE
+    )
+
+
+def save_document(
+    session: Session,
+    storage: Storage,
+    expense_id: int,
+    empresa_id: int,
+    contenido: bytes,
+    content_type: str,
+) -> None:
+    """Guarda el documento del gasto en la carpeta `gastos/` de su empresa y anota su ruta.
+
+    Si ya tenia uno, lo reemplaza y borra el anterior, como la imagen de productos.
+    """
+    expense = _get_expense(session, expense_id, empresa_id)
+    documento, extension, tipo = _prepare_document(contenido, content_type)
+    empresa = session.get(Company, empresa_id)
+    # El id dice de que gasto es con solo mirar el bucket; el uuid da una ruta nueva en cada subida
+    ruta = f"{company_folder(empresa.nombre, empresa_id)}/gastos/{expense.id}-{uuid4().hex}.{extension}"
+    storage.save(ruta, documento, tipo)
+    ruta_anterior = expense.adjunto_ruta
+    expense.adjunto_ruta = ruta
+    session.add(expense)
+    session.commit()
+    # El anterior se borra al final: si algo fallara antes, el gasto no se queda sin documento
+    if ruta_anterior:
+        delete_unused_file(storage, ruta_anterior)
+    logger.info(f"Documento del gasto guardado | id={expense.id}")
+
+
+# La extension con que se guardo -> el tipo con que se entrega
+DOCUMENT_CONTENT_TYPES = {
+    "pdf": "application/pdf",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "webp": "image/webp",
+}
+
+
+def read_document(
+    session: Session, storage: Storage, expense_id: int, empresa_id: int
+) -> tuple[bytes, str]:
+    """El documento del gasto: sus bytes y su tipo (`application/pdf`...). 404 si no tiene."""
+    expense = _get_expense(session, expense_id, empresa_id)
+    contenido = storage.read(expense.adjunto_ruta) if expense.adjunto_ruta else None
+    if contenido is None:
+        raise NotFoundError("Documento")
+    return contenido, DOCUMENT_CONTENT_TYPES[expense.adjunto_ruta.rsplit(".", 1)[1]]

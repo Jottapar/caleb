@@ -23,4 +23,5 @@ export type Expense = {
   fecha: string; // → "2026-12-01"
   condicion: string; // contado o credito
   fecha_vencimiento: string;
+  adjunto_ruta: string; // la ruta del documento en el bucket; "" si no tiene
 };

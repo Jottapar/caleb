@@ -34,6 +34,7 @@ const GASTO = {
   fecha: "2026-12-01",
   condicion: "contado",
   fecha_vencimiento: "2026-12-01",
+  adjunto_ruta: "",
 };
 
 // Los catálogos del formulario y la lista de gastos (por defecto, vacía).
@@ -52,21 +53,40 @@ function renderPage() {
 // Abre el diálogo de registrar y espera a que el formulario tenga sus catálogos.
 async function openDialog(user: ReturnType<typeof userEvent.setup>) {
   renderPage();
-  await user.click(await screen.findByRole("button", { name: "Registrar gasto" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Registrar gasto" }),
+  );
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByRole("option", { name: "Arrendador" });
   return dialog;
 }
 
-async function fillAndSubmit(dialog: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
+async function fillAndSubmit(
+  dialog: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+) {
   await user.type(within(dialog).getByLabelText("Fecha"), "2026-12-01");
   await user.type(within(dialog).getByLabelText("Número de factura"), "FE-100");
-  await user.selectOptions(within(dialog).getByLabelText("Acreedor"), "Arrendador");
-  await user.type(within(dialog).getByLabelText("Descripción"), "Pauta en redes");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Acreedor"),
+    "Arrendador",
+  );
+  await user.type(
+    within(dialog).getByLabelText("Descripción"),
+    "Pauta en redes",
+  );
   await user.type(within(dialog).getByLabelText("Monto"), "200000");
-  await user.selectOptions(within(dialog).getByLabelText("Tipo de gasto"), "Marketing");
-  await user.selectOptions(within(dialog).getByLabelText("Condición"), "Contado");
-  await user.click(within(dialog).getByRole("button", { name: "Registrar gasto" }));
+  await user.selectOptions(
+    within(dialog).getByLabelText("Tipo de gasto"),
+    "Marketing",
+  );
+  await user.selectOptions(
+    within(dialog).getByLabelText("Condición"),
+    "Contado",
+  );
+  await user.click(
+    within(dialog).getByRole("button", { name: "Registrar gasto" }),
+  );
 }
 
 // ---------- Listar (historia 10b) ----------
@@ -76,7 +96,9 @@ it("muestra los gastos con fecha, factura, acreedor, tipo, monto y condición", 
 
   renderPage();
 
-  const fila = (await screen.findByRole("cell", { name: "FE-100" })).closest("tr")!;
+  const fila = (await screen.findByRole("cell", { name: "FE-100" })).closest(
+    "tr",
+  )!;
   const celdas = within(fila)
     .getAllByRole("cell")
     .map((celda) => celda.textContent);
@@ -87,6 +109,7 @@ it("muestra los gastos con fecha, factura, acreedor, tipo, monto y condición", 
     "Marketing",
     "200.000 COP",
     "Contado",
+    "Adjuntar",
   ]);
 });
 
@@ -124,7 +147,9 @@ it("al registrar un gasto desde el diálogo, se cierra y el gasto aparece en la 
   const dialog = await openDialog(user);
   await fillAndSubmit(dialog, user);
 
-  expect(await screen.findByRole("cell", { name: "FE-100" })).toBeInTheDocument();
+  expect(
+    await screen.findByRole("cell", { name: "FE-100" }),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(recibido).toEqual({
     tipo_gasto_id: 2,
@@ -142,7 +167,9 @@ it("muestra un mensaje cuando no hay gastos", async () => {
 
   renderPage();
 
-  expect(await screen.findByText("No tienes gastos registrados")).toBeInTheDocument();
+  expect(
+    await screen.findByText("No tienes gastos registrados"),
+  ).toBeInTheDocument();
 });
 
 it("muestra un mensaje cuando la lista no carga", async () => {
@@ -161,7 +188,9 @@ it("muestra un mensaje cuando la lista no carga", async () => {
   expect(
     await screen.findByText("No pudimos cargar tus gastos. Intenta de nuevo."),
   ).toBeInTheDocument();
-  expect(screen.queryByText("No tienes gastos registrados")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("No tienes gastos registrados"),
+  ).not.toBeInTheDocument();
 });
 
 // ---------- Registrar (historia 10), ahora dentro del diálogo ----------
@@ -183,7 +212,10 @@ it("muestra el mensaje de la API cuando rechaza el gasto", async () => {
   server.use(
     http.post(URL, () =>
       HttpResponse.json(
-        { error: "business_error", message: "Ya registraste la factura FE-100 de este acreedor" },
+        {
+          error: "business_error",
+          message: "Ya registraste la factura FE-100 de este acreedor",
+        },
         { status: 422 },
       ),
     ),
@@ -194,7 +226,9 @@ it("muestra el mensaje de la API cuando rechaza el gasto", async () => {
   await fillAndSubmit(dialog, user);
 
   expect(
-    await within(dialog).findByText("Ya registraste la factura FE-100 de este acreedor"),
+    await within(dialog).findByText(
+      "Ya registraste la factura FE-100 de este acreedor",
+    ),
   ).toBeInTheDocument();
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
@@ -209,6 +243,7 @@ it("muestra los campos en orden: fecha, factura, acreedor, descripción, monto y
     (label) => label.textContent,
   );
   expect(etiquetas).toEqual([
+    "Documento",
     "Fecha",
     "Número de factura",
     "Acreedor",
@@ -238,7 +273,10 @@ it("registra un gasto a crédito con su vencimiento", async () => {
   server.use(
     http.post(URL, async ({ request }) => {
       recibido = await request.json();
-      return HttpResponse.json({ ...GASTO, condicion: "credito" }, { status: 201 });
+      return HttpResponse.json(
+        { ...GASTO, condicion: "credito" },
+        { status: 201 },
+      );
     }),
   );
   const user = userEvent.setup();
@@ -246,15 +284,31 @@ it("registra un gasto a crédito con su vencimiento", async () => {
   const dialog = await openDialog(user);
   await user.type(within(dialog).getByLabelText("Fecha"), "2026-12-01");
   await user.type(within(dialog).getByLabelText("Número de factura"), "FE-100");
-  await user.selectOptions(within(dialog).getByLabelText("Acreedor"), "Arrendador");
-  await user.type(within(dialog).getByLabelText("Descripción"), "Pauta en redes");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Acreedor"),
+    "Arrendador",
+  );
+  await user.type(
+    within(dialog).getByLabelText("Descripción"),
+    "Pauta en redes",
+  );
   await user.type(within(dialog).getByLabelText("Monto"), "200000");
-  await user.selectOptions(within(dialog).getByLabelText("Tipo de gasto"), "Marketing");
-  await user.selectOptions(within(dialog).getByLabelText("Condición"), "Crédito");
+  await user.selectOptions(
+    within(dialog).getByLabelText("Tipo de gasto"),
+    "Marketing",
+  );
+  await user.selectOptions(
+    within(dialog).getByLabelText("Condición"),
+    "Crédito",
+  );
   await user.type(within(dialog).getByLabelText("Vencimiento"), "2026-12-31");
-  await user.click(within(dialog).getByRole("button", { name: "Registrar gasto" }));
+  await user.click(
+    within(dialog).getByRole("button", { name: "Registrar gasto" }),
+  );
 
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
   expect(recibido).toEqual({
     tipo_gasto_id: 2,
     tercero_id: 10,
@@ -275,9 +329,154 @@ it("la condición empieza vacía y «Vencimiento» solo aparece a crédito", asy
   const condicion = within(dialog).getByLabelText("Condición");
 
   expect(condicion).toHaveValue("");
-  expect(within(dialog).queryByLabelText("Vencimiento")).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByLabelText("Vencimiento"),
+  ).not.toBeInTheDocument();
   await user.selectOptions(condicion, "Crédito");
   expect(within(dialog).getByLabelText("Vencimiento")).toBeInTheDocument();
   await user.selectOptions(condicion, "Contado");
-  expect(within(dialog).queryByLabelText("Vencimiento")).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByLabelText("Vencimiento"),
+  ).not.toBeInTheDocument();
+});
+
+// ---------- Documento del gasto (historia 10f) ----------
+
+const PDF = () =>
+  new File(["%PDF-1.4 factura"], "factura.pdf", { type: "application/pdf" });
+
+it("adjunta un PDF desde «Adjuntar» y la fila pasa a mostrar «Ver documento»", async () => {
+  let gastos = [GASTO];
+  serve();
+  let subido = "";
+  server.use(
+    http.get(URL, () => HttpResponse.json(gastos)),
+    http.put(`${URL}/1/document`, async ({ request }) => {
+      // Como en las pruebas de productos: el cuerpo multipart se lee como texto (jsdom y MSW no
+      // se entienden con `formData()`)
+      subido = await request.text();
+      gastos = [{ ...GASTO, adjunto_ruta: "empresas/luna-1/gastos/1-abc.pdf" }];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.upload(
+    await screen.findByLabelText("Adjuntar documento de FE-100"),
+    PDF(),
+  );
+
+  expect(
+    await screen.findByRole("link", { name: "Ver documento" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Adjuntar" }),
+  ).not.toBeInTheDocument();
+  // jsdom pierde el nombre y el contenido del archivo al armar el envio; el tipo si llega
+  expect(subido).toContain("Content-Type: application/pdf");
+});
+
+it("«Ver documento» abre el documento del gasto", async () => {
+  serve([{ ...GASTO, adjunto_ruta: "empresas/luna-1/gastos/1-abc.pdf" }]);
+
+  renderPage();
+
+  const enlace = await screen.findByRole("link", { name: "Ver documento" });
+  expect(enlace.getAttribute("href")).toContain("/expenses/1/document");
+  expect(enlace).toHaveAttribute("target", "_blank");
+});
+
+it("muestra el motivo cuando el backend rechaza el documento", async () => {
+  serve([GASTO]);
+  server.use(
+    http.put(`${URL}/1/document`, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message: "El documento no puede pesar mas de 5 MB",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.upload(
+    await screen.findByLabelText("Adjuntar documento de FE-100"),
+    PDF(),
+  );
+
+  expect(
+    await screen.findByText("El documento no puede pesar mas de 5 MB"),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Adjuntar" })).toBeInTheDocument();
+});
+
+it("al registrar con un documento, se crea el gasto y se sube su documento", async () => {
+  let gastos: unknown[] = [];
+  const pedidos: string[] = [];
+  serve();
+  server.use(
+    http.get(URL, () => HttpResponse.json(gastos)),
+    http.post(URL, () => {
+      pedidos.push("gasto");
+      gastos = [GASTO];
+      return HttpResponse.json(GASTO, { status: 201 });
+    }),
+    http.put(`${URL}/1/document`, () => {
+      pedidos.push("documento");
+      gastos = [{ ...GASTO, adjunto_ruta: "empresas/luna-1/gastos/1-abc.pdf" }];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  await user.upload(within(dialog).getByLabelText("Documento"), PDF());
+  await fillAndSubmit(dialog, user);
+
+  expect(
+    await screen.findByRole("link", { name: "Ver documento" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  // El documento se sube a un gasto que ya existe: primero se crea el gasto
+  expect(pedidos).toEqual(["gasto", "documento"]);
+});
+
+it("si el documento falla al registrar, el gasto queda y se avisa el motivo", async () => {
+  let gastos: unknown[] = [];
+  serve();
+  server.use(
+    http.get(URL, () => HttpResponse.json(gastos)),
+    http.post(URL, () => {
+      gastos = [GASTO];
+      return HttpResponse.json(GASTO, { status: 201 });
+    }),
+    http.put(`${URL}/1/document`, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message: "El documento no puede pesar mas de 5 MB",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  await user.upload(within(dialog).getByLabelText("Documento"), PDF());
+  await fillAndSubmit(dialog, user);
+
+  expect(
+    await screen.findByText(
+      "El gasto se registró, pero el documento no: El documento no puede pesar mas de 5 MB",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(
+    await screen.findByRole("cell", { name: "FE-100" }),
+  ).toBeInTheDocument();
 });

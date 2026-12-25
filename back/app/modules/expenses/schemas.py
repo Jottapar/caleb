@@ -29,3 +29,6 @@ class ExpenseRead(SQLModel):
     fecha: date
     condicion: str
     fecha_vencimiento: date
+    # La ruta del documento en el bucket ('' si no tiene). Cambia con cada documento nuevo: el front
+    # la usa para saber si mostrar «Adjuntar» o «Ver documento», y como version en la URL.
+    adjunto_ruta: str

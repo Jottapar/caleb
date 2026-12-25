@@ -3,12 +3,19 @@ import { Table } from "@chakra-ui/react";
 import { condicionLabel } from "../../../shared/lib/conditionLabel";
 import { formatCop } from "../../../shared/lib/formatters";
 import type { Expense } from "../types";
+import { ExpenseDocumentCell } from "./ExpenseDocumentCell";
 
 type Props = {
   expenses: Expense[];
+  onUploadDocument: (expense: Expense, file: File) => void;
+  uploadingId: number | null; // el gasto cuyo documento se está subiendo
 };
 
-export function ExpenseTable({ expenses }: Props) {
+export function ExpenseTable({
+  expenses,
+  onUploadDocument,
+  uploadingId,
+}: Props) {
   return (
     <Table.Root>
       <Table.Header>
@@ -19,6 +26,7 @@ export function ExpenseTable({ expenses }: Props) {
           <Table.ColumnHeader>Tipo</Table.ColumnHeader>
           <Table.ColumnHeader>Monto</Table.ColumnHeader>
           <Table.ColumnHeader>Condición</Table.ColumnHeader>
+          <Table.ColumnHeader>Documento</Table.ColumnHeader>
         </Table.Row>
       </Table.Header>
       <Table.Body>
@@ -30,6 +38,13 @@ export function ExpenseTable({ expenses }: Props) {
             <Table.Cell>{gasto.tipo_gasto_nombre}</Table.Cell>
             <Table.Cell>{formatCop(gasto.monto)}</Table.Cell>
             <Table.Cell>{condicionLabel(gasto.condicion)}</Table.Cell>
+            <Table.Cell>
+              <ExpenseDocumentCell
+                expense={gasto}
+                onUpload={(file) => onUploadDocument(gasto, file)}
+                isUploading={uploadingId === gasto.id}
+              />
+            </Table.Cell>
           </Table.Row>
         ))}
       </Table.Body>

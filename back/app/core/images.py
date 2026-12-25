@@ -38,8 +38,8 @@ PIXELS_MESSAGE = (
 MAX_FILE_SIZE = 5 * 1024 * 1024  # bytes que puede pesar el archivo que sube el usuario
 
 
-def _resize(contenido: bytes, mensaje_tipo: str) -> tuple[bytes, str]:
-    """Achica la imagen para que su lado mas largo mida a lo sumo 512 px, en su mismo formato.
+def _resize(contenido: bytes, mensaje_tipo: str, max_side: int) -> tuple[bytes, str]:
+    """Achica la imagen para que su lado mas largo mida a lo sumo `max_side` px, en su mismo formato.
 
     Devuelve los bytes nuevos y el formato real (`"PNG"`, `"JPEG"` o `"WEBP"`).
 
@@ -55,7 +55,7 @@ def _resize(contenido: bytes, mensaje_tipo: str) -> tuple[bytes, str]:
         # pequena en bytes puede declarar dimensiones enormes; se frena antes de abrirla de verdad.
         if imagen.width * imagen.height > MAX_PIXELS:
             raise BusinessError(PIXELS_MESSAGE)
-        imagen.thumbnail((MAX_SIDE, MAX_SIDE))
+        imagen.thumbnail((max_side, max_side))
         # Las fotos de celular guardan los pixeles acostados y una etiqueta EXIF que dice como
         # girarlos. Pillow no la aplica solo: sin esto la imagen saldria rotada. Al guardar sin EXIF,
         # tambien se pierden los metadatos (ubicacion GPS, modelo de camara).
@@ -73,13 +73,15 @@ def _resize(contenido: bytes, mensaje_tipo: str) -> tuple[bytes, str]:
 
 
 def prepare_image(
-    contenido: bytes, content_type: str, sujeto: str, mensaje_tipo: str
+    contenido: bytes, content_type: str, sujeto: str, mensaje_tipo: str, max_side: int = MAX_SIDE
 ) -> tuple[bytes, str, str]:
     """Valida la imagen que subio el usuario y la deja lista para guardar.
 
     Recibe los bytes, el tipo que declaro el navegador, de quien es la imagen («El logo»,
     «La imagen») para el mensaje del peso, y el mensaje completo para un tipo no permitido
-    (se pasa entero para que no quede «La imagen debe ser una imagen…»). Devuelve los bytes ya
+    (se pasa entero para que no quede «La imagen debe ser una imagen…»). `max_side` es el lado mas
+    largo en pixeles: 512 para logo, productos y fichas; 1600 para el documento de un gasto, que
+    tiene que poder leerse (historia 10f). Devuelve los bytes ya
     achicados, la extension con la que se guarda (`"png"`) y el tipo con el que se entrega
     (`"image/png"`). Lanza `BusinessError` con el motivo si no cumple.
     """
@@ -87,7 +89,7 @@ def prepare_image(
         raise BusinessError(mensaje_tipo)
     if len(contenido) > MAX_FILE_SIZE:
         raise BusinessError(f"{sujeto} no puede pesar más de 5 MB")
-    imagen, formato = _resize(contenido, mensaje_tipo)
+    imagen, formato = _resize(contenido, mensaje_tipo, max_side)
     extension, tipo = IMAGE_FORMATS[formato]
     return imagen, extension, tipo
 

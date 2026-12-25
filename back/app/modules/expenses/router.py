@@ -1,6 +1,8 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, UploadFile, status
 
 from app.core.database import SessionDep
+from app.core.images import MAX_FILE_SIZE
+from app.core.storage import StorageDep
 from app.core.security import auth
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.expenses import service
@@ -21,3 +23,24 @@ def create_expense(data: ExpenseCreate, session: SessionDep, empresa_id: Current
 @router.get("", response_model=list[ExpenseRead])
 def list_expenses(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_expenses(session, empresa_id)
+
+
+@router.put("/{expense_id}/document", status_code=status.HTTP_204_NO_CONTENT)
+def upload_expense_document(
+    expense_id: int,
+    file: UploadFile,
+    session: SessionDep,
+    storage: StorageDep,
+    empresa_id: CurrentCompanyId,
+):
+    # Se lee con tope (el maximo + 1 byte): nunca se carga en memoria mas que eso
+    contenido = file.file.read(MAX_FILE_SIZE + 1)
+    service.save_document(session, storage, expense_id, empresa_id, contenido, file.content_type)
+
+
+@router.get("/{expense_id}/document")
+def get_expense_document(
+    expense_id: int, session: SessionDep, storage: StorageDep, empresa_id: CurrentCompanyId
+):
+    contenido, media_type = service.read_document(session, storage, expense_id, empresa_id)
+    return Response(content=contenido, media_type=media_type)

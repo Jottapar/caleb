@@ -1,4 +1,11 @@
-import { Button, Field, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
+import {
+  Button,
+  Field,
+  Input,
+  NativeSelect,
+  Stack,
+  Text,
+} from "@chakra-ui/react";
 import { useState, type FormEvent } from "react";
 
 import type { ExpenseType } from "../../expenseTypes";
@@ -8,7 +15,8 @@ import type { ExpenseCreate } from "../types";
 type Props = {
   expenseTypes: ExpenseType[];
   creditors: ThirdParty[];
-  onSubmit: (data: ExpenseCreate) => void;
+  // `documento` es el archivo elegido en «Documento», o null si no se eligió ninguno
+  onSubmit: (data: ExpenseCreate, documento: File | null) => void;
   isSubmitting: boolean;
   errorMessage: string | null;
 };
@@ -24,8 +32,15 @@ const EMPTY = {
   fechaVencimiento: "",
 };
 
-export function ExpenseForm({ expenseTypes, creditors, onSubmit, isSubmitting, errorMessage }: Props) {
+export function ExpenseForm({
+  expenseTypes,
+  creditors,
+  onSubmit,
+  isSubmitting,
+  errorMessage,
+}: Props) {
   const [values, setValues] = useState(EMPTY);
+  const [documento, setDocumento] = useState<File | null>(null);
 
   function change(field: keyof typeof EMPTY, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -34,22 +49,40 @@ export function ExpenseForm({ expenseTypes, creditors, onSubmit, isSubmitting, e
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     // Se manda tal cual: las reglas (obligatorios, monto, fecha, repetidos) las valida el backend
-    onSubmit({
-      tipo_gasto_id: Number(values.tipoGastoId),
-      tercero_id: Number(values.terceroId),
-      numero_documento: values.numeroDocumento,
-      descripcion: values.descripcion,
-      monto: values.monto,
-      fecha: values.fecha,
-      condicion: values.condicion,
-      // A contado vence el mismo día: el vencimiento solo viaja a crédito
-      ...(values.condicion === "credito" && { fecha_vencimiento: values.fechaVencimiento }),
-    });
+    onSubmit(
+      {
+        tipo_gasto_id: Number(values.tipoGastoId),
+        tercero_id: Number(values.terceroId),
+        numero_documento: values.numeroDocumento,
+        descripcion: values.descripcion,
+        monto: values.monto,
+        fecha: values.fecha,
+        condicion: values.condicion,
+        // A contado vence el mismo día: el vencimiento solo viaja a crédito
+        ...(values.condicion === "credito" && {
+          fecha_vencimiento: values.fechaVencimiento,
+        }),
+      },
+      documento,
+    );
   }
 
   return (
     <form noValidate onSubmit={handleSubmit}>
       <Stack gap="4" maxW="md">
+        <Field.Root>
+          <Field.Label>Documento</Field.Label>
+          <Input
+            type="file"
+            // Lo que el navegador deja elegir; el backend igual revisa el tipo real del archivo
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            onChange={(event) => setDocumento(event.target.files?.[0] ?? null)}
+          />
+          <Field.HelperText>
+            Opcional: la foto o el PDF de la factura.
+          </Field.HelperText>
+        </Field.Root>
+
         <Field.Root>
           <Field.Label>Fecha</Field.Label>
           <Input
@@ -98,7 +131,9 @@ export function ExpenseForm({ expenseTypes, creditors, onSubmit, isSubmitting, e
             inputMode="numeric"
             value={values.monto}
             // Solo digitos: lo que no es numero (puntos, letras, espacios) se descarta al escribir
-            onChange={(event) => change("monto", event.target.value.replace(/\D/g, ""))}
+            onChange={(event) =>
+              change("monto", event.target.value.replace(/\D/g, ""))
+            }
           />
         </Field.Root>
 
@@ -139,14 +174,21 @@ export function ExpenseForm({ expenseTypes, creditors, onSubmit, isSubmitting, e
             <Input
               type="date"
               value={values.fechaVencimiento}
-              onChange={(event) => change("fechaVencimiento", event.target.value)}
+              onChange={(event) =>
+                change("fechaVencimiento", event.target.value)
+              }
             />
           </Field.Root>
         )}
 
         {errorMessage && <Text color="fg.error">{errorMessage}</Text>}
 
-        <Button type="submit" colorPalette="brand" alignSelf="start" loading={isSubmitting}>
+        <Button
+          type="submit"
+          colorPalette="brand"
+          alignSelf="start"
+          loading={isSubmitting}
+        >
           Registrar gasto
         </Button>
       </Stack>
