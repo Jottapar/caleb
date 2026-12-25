@@ -5,6 +5,8 @@ from app.core.errors import AlreadyExistsError, BusinessError, NotFoundError
 from app.core.logger import logger
 from app.modules.expense_types.models import ExpenseType
 from app.modules.expense_types.schemas import ExpenseTypeCreate
+# Solo el modelo, no el servicio: como items con las fichas, para saber si el tipo ya se usa
+from app.modules.expenses.models import Expense
 
 DEFAULTS = ("Administrativo", "Marketing", "Financiero")
 # Largo de la columna `tipos_gasto.nombre`: si uno cambia, el otro tambien.
@@ -57,6 +59,11 @@ def delete_expense_type(session: Session, expense_type_id: int, empresa_id: int)
     expense_type = session.get(ExpenseType, expense_type_id)
     if not expense_type or expense_type.empresa_id != empresa_id:
         raise NotFoundError("Tipo de gasto", expense_type_id)
+    # Los gastos eliminados tambien cuentan: el historial sigue mostrando su tipo
+    if session.exec(select(Expense.id).where(Expense.tipo_gasto_id == expense_type_id)).first():
+        raise BusinessError(
+            f"No se puede eliminar el tipo de gasto {expense_type.nombre} porque tiene gastos"
+        )
     session.delete(expense_type)
     session.commit()
     logger.info(f"Tipo de gasto eliminado | id={expense_type_id}")

@@ -4,6 +4,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.banks.router import router as banks_router
 from app.modules.companies.router import router as companies_router
 from app.modules.expense_types.router import router as expense_types_router
+from app.modules.expenses.router import router as expenses_router
 from app.modules.health.router import router as health_router
 from app.modules.items.router import router as items_router
 from app.modules.purchase_invoices.router import router as purchase_invoices_router
@@ -31,3 +32,4 @@ router.include_router(purchase_invoices_router)
 router.include_router(companies_router)
 router.include_router(users_router)
 router.include_router(expense_types_router)
+router.include_router(expenses_router)

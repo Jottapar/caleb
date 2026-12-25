@@ -5,6 +5,7 @@ import { createBrowserRouter, Link as RouterLink } from "react-router-dom";
 import { CompanyName, LoginPage, LogoutButton, RequireAuth } from "../modules/auth";
 import { CompanyPage } from "../modules/company";
 import { ExpenseTypesPage } from "../modules/expenseTypes";
+import { ExpensesPage } from "../modules/expenses";
 import { HomePage } from "../modules/home";
 import { ItemsPage } from "../modules/items";
 import { AccountsPayablePage, PurchaseInvoicesPage } from "../modules/purchaseInvoices";
@@ -47,6 +48,9 @@ const nav = (
     </Link>
     <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
       <RouterLink to="/cuentas-por-pagar">Cuentas por pagar</RouterLink>
+    </Link>
+    <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
+      <RouterLink to="/gastos">Gastos</RouterLink>
     </Link>
     <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
       <RouterLink to="/tipos-de-gasto">Tipos de gasto</RouterLink>
@@ -110,6 +114,7 @@ export const router = createBrowserRouter([
       { path: "cuentas-por-cobrar", element: <AccountsReceivablePage /> },
       { path: "compras", element: <PurchaseInvoicesPage /> },
       { path: "cuentas-por-pagar", element: <AccountsPayablePage /> },
+      { path: "gastos", element: <ExpensesPage /> },
       { path: "tipos-de-gasto", element: <ExpenseTypesPage /> },
       { path: "empresa", element: <CompanyPage /> },
       { path: "empresa/usuarios", element: <UsersPage /> },

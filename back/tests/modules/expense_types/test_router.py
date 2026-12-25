@@ -113,3 +113,42 @@ def test_delete_expense_type_returns_404_when_it_belongs_to_another_company(
 
     assert response.status_code == 404
     assert session.get(ExpenseType, ajeno.id) is not None
+
+
+def test_delete_expense_type_returns_422_when_it_has_expenses(logged_in_client):
+    acreedor_id = logged_in_client.post(
+        "/api/v1/third-parties",
+        json={
+            "tipo": "acreedor",
+            "nombre": "Arrendador",
+            "documento": "900",
+            "email": "arrendador@example.com",
+            "telefono": "3001234567",
+            "direccion": "Calle 1 # 2-3",
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()["id"]
+    marketing_id = _id_de(logged_in_client, "Marketing")
+    logged_in_client.post(
+        "/api/v1/expenses",
+        json={
+            "tipo_gasto_id": marketing_id,
+            "tercero_id": acreedor_id,
+            "numero_documento": "FE-1",
+            "descripcion": "Pauta en redes",
+            "monto": "200000",
+            "fecha": "2026-12-01",
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    response = logged_in_client.delete(
+        f"{URL}/{marketing_id}", headers=_csrf_headers(logged_in_client)
+    )
+
+    assert response.status_code == 422
+    assert (
+        response.json()["message"]
+        == "No se puede eliminar el tipo de gasto Marketing porque tiene gastos"
+    )
+    assert "Marketing" in _nombres(logged_in_client)

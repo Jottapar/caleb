@@ -8,6 +8,7 @@ todas las tablas del proyecto. Cada modelo nuevo se importa aqui; si no,
 from app.modules.banks.models import Bank  # noqa: F401
 from app.modules.companies.models import Company  # noqa: F401
 from app.modules.expense_types.models import ExpenseType  # noqa: F401
+from app.modules.expenses.models import Expense, ExpensePayment  # noqa: F401
 from app.modules.items.models import InventoryMovement, Item  # noqa: F401
 from app.modules.purchase_invoices.models import (  # noqa: F401
     AccountPayablePayment,

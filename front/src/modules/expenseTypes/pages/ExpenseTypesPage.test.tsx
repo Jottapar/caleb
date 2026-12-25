@@ -96,3 +96,31 @@ it("elimina un tipo de gasto al confirmar en el diálogo", async () => {
   await waitFor(() => expect(screen.queryByText("Marketing")).not.toBeInTheDocument());
   expect(screen.getByText("Administrativo")).toBeInTheDocument();
 });
+
+it("muestra el motivo cuando el tipo de gasto no se puede eliminar", async () => {
+  serveExpenseTypes([{ id: 2, nombre: "Marketing", activo: true }]);
+  server.use(
+    http.delete(`${URL}/:id`, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message: "No se puede eliminar el tipo de gasto Marketing porque tiene gastos",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  renderPage();
+  await screen.findByText("Marketing");
+
+  await userEvent.click(screen.getByRole("button", { name: /eliminar marketing/i }));
+  const dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: /eliminar/i }));
+
+  expect(
+    await within(dialog).findByText(
+      "No se puede eliminar el tipo de gasto Marketing porque tiene gastos",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Marketing")).toBeInTheDocument();
+});
