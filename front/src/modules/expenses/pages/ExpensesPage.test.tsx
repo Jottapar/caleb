@@ -480,3 +480,98 @@ it("si el documento falla al registrar, el gasto queda y se avisa el motivo", as
     await screen.findByRole("cell", { name: "FE-100" }),
   ).toBeInTheDocument();
 });
+
+// ---------- Cambiar y quitar el documento (historia 10k) ----------
+
+const CON_DOCUMENTO = { ...GASTO, adjunto_ruta: "empresas/luna-1/gastos/1-viejo.pdf" };
+
+it("«Cambiar» sube otro archivo y «Ver documento» abre el nuevo", async () => {
+  let gastos = [CON_DOCUMENTO];
+  serve();
+  server.use(
+    http.get(URL, () => HttpResponse.json(gastos)),
+    http.put(`${URL}/1/document`, () => {
+      gastos = [{ ...GASTO, adjunto_ruta: "empresas/luna-1/gastos/1-nuevo.pdf" }];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.upload(await screen.findByLabelText("Cambiar documento de FE-100"), PDF());
+
+  await waitFor(() =>
+    expect(screen.getByRole("link", { name: "Ver documento" }).getAttribute("href")).toContain(
+      "1-nuevo.pdf",
+    ),
+  );
+});
+
+it("«Quitar» pide confirmación y, al confirmar, la fila vuelve a mostrar «Adjuntar»", async () => {
+  let gastos = [CON_DOCUMENTO];
+  let quitado = false;
+  serve();
+  server.use(
+    http.get(URL, () => HttpResponse.json(gastos)),
+    http.delete(`${URL}/1/document`, () => {
+      quitado = true;
+      gastos = [GASTO];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.click(await screen.findByRole("button", { name: "Quitar" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(
+    within(dialog).getByText("¿Seguro que quieres quitar el documento? No se puede deshacer."),
+  ).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Quitar" }));
+
+  expect(await screen.findByRole("button", { name: "Adjuntar" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Ver documento" })).not.toBeInTheDocument();
+  expect(quitado).toBe(true);
+});
+
+it("al cancelar «Quitar», el documento se queda", async () => {
+  let quitado = false;
+  serve([CON_DOCUMENTO]);
+  server.use(
+    http.delete(`${URL}/1/document`, () => {
+      quitado = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.click(await screen.findByRole("button", { name: "Quitar" }));
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("link", { name: "Ver documento" })).toBeInTheDocument();
+  expect(quitado).toBe(false);
+});
+
+it("muestra el motivo cuando el documento nuevo se rechaza", async () => {
+  serve([CON_DOCUMENTO]);
+  server.use(
+    http.put(`${URL}/1/document`, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "El documento debe ser JPG, PNG, WebP o PDF" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.upload(await screen.findByLabelText("Cambiar documento de FE-100"), PDF());
+
+  expect(
+    await screen.findByText("El documento debe ser JPG, PNG, WebP o PDF"),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Ver documento" })).toBeInTheDocument();
+});

@@ -44,3 +44,10 @@ def get_expense_document(
 ):
     contenido, media_type = service.read_document(session, storage, expense_id, empresa_id)
     return Response(content=contenido, media_type=media_type)
+
+
+@router.delete("/{expense_id}/document", status_code=status.HTTP_204_NO_CONTENT)
+def remove_expense_document(
+    expense_id: int, session: SessionDep, storage: StorageDep, empresa_id: CurrentCompanyId
+):
+    service.remove_document(session, storage, expense_id, empresa_id)

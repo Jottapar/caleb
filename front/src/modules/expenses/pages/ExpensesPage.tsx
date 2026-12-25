@@ -12,9 +12,12 @@ import {
   useCreateExpense,
 } from "../hooks/useCreateExpense";
 import { useExpenses } from "../hooks/useExpenses";
+import { useRemoveExpenseDocument } from "../hooks/useRemoveExpenseDocument";
 import { useUploadExpenseDocument } from "../hooks/useUploadExpenseDocument";
+import type { Expense } from "../types";
 
 const GENERIC_ERROR = "No se pudo registrar el gasto. Intenta de nuevo.";
+const GENERIC_REMOVE_ERROR = "No se pudo quitar el documento. Intenta de nuevo.";
 const GENERIC_UPLOAD_ERROR =
   "No se pudo adjuntar el documento. Intenta de nuevo.";
 
@@ -24,6 +27,9 @@ export function ExpensesPage() {
   const thirdParties = useThirdParties();
   const createExpense = useCreateExpense();
   const uploadDocument = useUploadExpenseDocument();
+  const removeDocument = useRemoveExpenseDocument();
+  // El gasto cuyo documento se está por quitar: mientras no sea null, la confirmación está abierta
+  const [removing, setRemoving] = useState<Expense | null>(null);
   const [creating, setCreating] = useState(false);
   // El aviso de un gasto que se registró sin su documento; queda encima de la lista
   const [documentWarning, setDocumentWarning] = useState<string | null>(null);
@@ -48,6 +54,19 @@ export function ExpensesPage() {
   function handlePageSizeChange(newPageSize: number) {
     setPageSize(newPageSize);
     setPage(1);
+  }
+
+  function handleConfirmRemove() {
+    if (!removing) {
+      return;
+    }
+    removeDocument.mutate(removing.id, { onSuccess: () => setRemoving(null) });
+  }
+
+  // Al cerrar se limpia el error, para que el siguiente gasto no herede el mensaje del anterior
+  function closeRemoveDialog() {
+    setRemoving(null);
+    removeDocument.reset();
   }
 
   // Al cerrar se limpia el error, para que el siguiente intento no herede el mensaje anterior
@@ -87,6 +106,7 @@ export function ExpensesPage() {
             onUploadDocument={(expense, file) =>
               uploadDocument.mutate({ id: expense.id, file })
             }
+            onRemoveDocument={setRemoving}
             uploadingId={
               uploadDocument.isPending
                 ? (uploadDocument.variables?.id ?? null)
@@ -102,6 +122,45 @@ export function ExpensesPage() {
             onPageSizeChange={handlePageSizeChange}
           />
         </>
+      )}
+
+      {removing && (
+        <Dialog.Root
+          role="alertdialog"
+          open
+          onOpenChange={(details) => !details.open && closeRemoveDialog()}
+        >
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Quitar el documento de {removing.numero_documento}</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Text>¿Seguro que quieres quitar el documento? No se puede deshacer.</Text>
+                {removeDocument.isError && (
+                  <Text color="fg.error" mt="2">
+                    {backendMessage(removeDocument.error) ?? GENERIC_REMOVE_ERROR}
+                  </Text>
+                )}
+              </Dialog.Body>
+              <Dialog.Footer>
+                <HStack>
+                  <Button variant="outline" onClick={closeRemoveDialog}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    colorPalette="red"
+                    loading={removeDocument.isPending}
+                    onClick={handleConfirmRemove}
+                  >
+                    Quitar
+                  </Button>
+                </HStack>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
       )}
 
       {creating && (

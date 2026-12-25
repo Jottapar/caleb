@@ -8,12 +8,14 @@ import { ExpenseDocumentCell } from "./ExpenseDocumentCell";
 type Props = {
   expenses: Expense[];
   onUploadDocument: (expense: Expense, file: File) => void;
+  onRemoveDocument: (expense: Expense) => void;
   uploadingId: number | null; // el gasto cuyo documento se está subiendo
 };
 
 export function ExpenseTable({
   expenses,
   onUploadDocument,
+  onRemoveDocument,
   uploadingId,
 }: Props) {
   return (
@@ -42,6 +44,7 @@ export function ExpenseTable({
               <ExpenseDocumentCell
                 expense={gasto}
                 onUpload={(file) => onUploadDocument(gasto, file)}
+                onRemove={() => onRemoveDocument(gasto)}
                 isUploading={uploadingId === gasto.id}
               />
             </Table.Cell>

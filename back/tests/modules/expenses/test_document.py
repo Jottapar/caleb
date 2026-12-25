@@ -181,3 +181,107 @@ def test_a_document_cannot_be_attached_to_a_deleted_expense(logged_in_client, se
     response = _upload(logged_in_client, gasto["id"], PDF)
 
     assert response.status_code == 404
+
+
+# ---------- Cambiar y quitar (historia 10k) ----------
+
+
+def _remove(logged_in_client, expense_id):
+    return logged_in_client.delete(
+        f"{URL}/{expense_id}/document", headers=_csrf_headers(logged_in_client)
+    )
+
+
+def test_replacing_the_document_deletes_the_previous_file(logged_in_client, storage):
+    gasto = _create_expense(logged_in_client)
+    _upload(logged_in_client, gasto["id"], PDF)
+    ruta_vieja = _gasto(logged_in_client, gasto["id"])["adjunto_ruta"]
+
+    subida = _upload(logged_in_client, gasto["id"], _image(300, 400), "nueva.png", "image/png")
+
+    assert subida.status_code == 204
+    ruta_nueva = _gasto(logged_in_client, gasto["id"])["adjunto_ruta"]
+    assert ruta_nueva != ruta_vieja
+    assert ruta_nueva.endswith(".png")
+    assert storage.read(ruta_vieja) is None
+    descarga = logged_in_client.get(f"{URL}/{gasto['id']}/document")
+    assert descarga.headers["content-type"] == "image/png"
+
+
+def test_a_rejected_replacement_keeps_the_previous_document(logged_in_client, storage):
+    gasto = _create_expense(logged_in_client)
+    _upload(logged_in_client, gasto["id"], PDF)
+    ruta = _gasto(logged_in_client, gasto["id"])["adjunto_ruta"]
+
+    response = _upload(logged_in_client, gasto["id"], b"no soy un pdf")
+
+    assert response.status_code == 422
+    assert _gasto(logged_in_client, gasto["id"])["adjunto_ruta"] == ruta
+    assert storage.read(ruta) == PDF
+
+
+def test_removing_the_document_deletes_the_file_and_leaves_it_without_document(
+    logged_in_client, storage
+):
+    gasto = _create_expense(logged_in_client)
+    _upload(logged_in_client, gasto["id"], PDF)
+    ruta = _gasto(logged_in_client, gasto["id"])["adjunto_ruta"]
+
+    response = _remove(logged_in_client, gasto["id"])
+
+    assert response.status_code == 204
+    assert _gasto(logged_in_client, gasto["id"])["adjunto_ruta"] == ""
+    assert storage.read(ruta) is None
+    assert logged_in_client.get(f"{URL}/{gasto['id']}/document").status_code == 404
+
+
+def test_removing_when_there_is_no_document_does_nothing(logged_in_client, storage):
+    gasto = _create_expense(logged_in_client)
+
+    response = _remove(logged_in_client, gasto["id"])
+
+    assert response.status_code == 204
+    assert _gasto(logged_in_client, gasto["id"])["adjunto_ruta"] == ""
+
+
+def test_another_company_cannot_change_or_remove_my_expense_document(
+    logged_in_client, session, storage
+):
+    gasto = _create_expense(logged_in_client)
+    _upload(logged_in_client, gasto["id"], PDF)
+    ruta = _gasto(logged_in_client, gasto["id"])["adjunto_ruta"]
+    users_service.create_company_with_owner(
+        session,
+        company_name="Otra Empresa",
+        owner_name="Ana",
+        email="ana@example.com",
+        password="otra-clave-segura",
+    )
+    # El login de Ana reemplaza las cookies del cliente: desde aqui actua como ella.
+    logged_in_client.post(
+        "/api/v1/auth/login", json={"email": "ana@example.com", "password": "otra-clave-segura"}
+    )
+
+    cambio = _upload(logged_in_client, gasto["id"], _image(50, 50), "otra.png", "image/png")
+
+    assert cambio.status_code == 404
+    assert _remove(logged_in_client, gasto["id"]).status_code == 404
+    # El documento sigue intacto en el almacen y en el gasto
+    assert storage.read(ruta) == PDF
+    assert session.get(Expense, gasto["id"]).adjunto_ruta == ruta
+
+
+def test_a_document_cannot_be_removed_from_a_deleted_expense(logged_in_client, session, storage):
+    gasto = _create_expense(logged_in_client)
+    _upload(logged_in_client, gasto["id"], PDF)
+    ruta = _gasto(logged_in_client, gasto["id"])["adjunto_ruta"]
+    # Eliminar un gasto es la 10d: aqui se marca a mano, como lo dejaria el borrado logico
+    fila = session.get(Expense, gasto["id"])
+    fila.deleted_at = datetime.now(ZoneInfo("UTC"))
+    session.add(fila)
+    session.flush()
+
+    response = _remove(logged_in_client, gasto["id"])
+
+    assert response.status_code == 404
+    assert storage.read(ruta) == PDF

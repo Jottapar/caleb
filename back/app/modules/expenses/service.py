@@ -242,6 +242,23 @@ def save_document(
     logger.info(f"Documento del gasto guardado | id={expense.id}")
 
 
+def remove_document(session: Session, storage: Storage, expense_id: int, empresa_id: int) -> None:
+    """Deja el gasto sin documento (`adjunto_ruta` = '') y borra el archivo del almacen.
+
+    Si no tiene documento, no hace nada. El archivo se borra despues de guardar: si el almacen no
+    responde, el gasto ya quedo sin documento y el archivo queda huerfano (ver delete_unused_file).
+    """
+    expense = _get_expense(session, expense_id, empresa_id)
+    ruta = expense.adjunto_ruta
+    if not ruta:
+        return
+    expense.adjunto_ruta = ""
+    session.add(expense)
+    session.commit()
+    delete_unused_file(storage, ruta)
+    logger.info(f"Documento del gasto quitado | id={expense.id}")
+
+
 # La extension con que se guardo -> el tipo con que se entrega
 DOCUMENT_CONTENT_TYPES = {
     "pdf": "application/pdf",
