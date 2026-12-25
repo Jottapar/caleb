@@ -9,6 +9,7 @@ from app.core.errors import AlreadyExistsError, BusinessError, ForbiddenError, N
 from app.core.security import password_hash
 from app.core.validators import EMAIL_FORMAT
 from app.modules.companies.models import Company
+from app.modules.expense_types import service as expense_types_service
 from app.modules.taxes import service as taxes_service
 from app.modules.users.models import User, UserCompany
 from app.modules.users.schemas import UserCreate, UserListRead, UserRead, UserUpdate
@@ -46,6 +47,7 @@ def create_company_with_owner(
 
     session.add(UserCompany(usuario_id=user.id, empresa_id=company.id, rol="admin"))
     taxes_service.seed_default_taxes(session, company.id)
+    expense_types_service.seed_default_expense_types(session, company.id)
     session.commit()
 
 
