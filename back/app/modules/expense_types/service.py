@@ -1,6 +1,7 @@
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from app.core.database import save_or_raise
 from app.core.errors import AlreadyExistsError, BusinessError, NotFoundError
 from app.core.logger import logger
 from app.modules.expense_types.models import ExpenseType
@@ -26,21 +27,32 @@ def create_expense_type(session: Session, empresa_id: int, data: ExpenseTypeCrea
         raise BusinessError("El nombre del tipo de gasto es obligatorio")
     if len(nombre) > MAX_LENGTH:
         raise BusinessError(f"El nombre del tipo de gasto no puede tener mas de {MAX_LENGTH} caracteres")
+    if _name_taken(session, empresa_id, nombre):
+        raise _repeated_name(nombre)
+
+    expense_type = ExpenseType(empresa_id=empresa_id, nombre=nombre)
+    session.add(expense_type)
+    # Si la base frena el nombre (dos peticiones a la vez), el mismo mensaje de la busqueda
+    save_or_raise(session, "uq_tipos_gasto_empresa_nombre", _repeated_name(nombre), commit=True)
+    session.refresh(expense_type)
+    logger.info(f"Tipo de gasto creado | id={expense_type.id}")
+    return expense_type
+
+
+def _name_taken(session: Session, empresa_id: int, nombre: str) -> bool:
+    """¿La empresa ya tiene un tipo con ese nombre? Sin distinguir mayusculas."""
     repetido = session.exec(
         select(ExpenseType.id).where(
             ExpenseType.empresa_id == empresa_id,
             func.lower(ExpenseType.nombre) == nombre.lower(),
         )
     ).first()
-    if repetido:
-        raise AlreadyExistsError("Tipo de gasto", "nombre", nombre)
+    return repetido is not None
 
-    expense_type = ExpenseType(empresa_id=empresa_id, nombre=nombre)
-    session.add(expense_type)
-    session.commit()
-    session.refresh(expense_type)
-    logger.info(f"Tipo de gasto creado | id={expense_type.id}")
-    return expense_type
+
+def _repeated_name(nombre: str) -> AlreadyExistsError:
+    """El error de un nombre repetido: el mismo si lo encuentra la busqueda o si lo frena la base."""
+    return AlreadyExistsError("Tipo de gasto", "nombre", nombre)
 
 
 def list_expense_types(session: Session, empresa_id: int) -> list[ExpenseType]:
