@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Numeric
+from sqlalchemy import DateTime, Index, Numeric, text
 from sqlmodel import Field
 
 from app.core.mixins import AuditMixin
@@ -11,12 +11,23 @@ class PurchaseInvoice(AuditMixin, table=True):
     """Una factura de compra a un proveedor. `condicion` y `estado` los valida el servicio."""
 
     __tablename__ = "facturas_compra"
+    # El proveedor no repite numero de factura, sin distinguir mayusculas: tambien en la base
+    # (decision del 2026-12-26). Cuenta las canceladas y las eliminadas: su numero sigue ocupado.
+    __table_args__ = (
+        Index(
+            "uq_facturas_compra_empresa_tercero_numero",
+            "empresa_id",
+            "tercero_id",
+            text("lower(numero_documento)"),
+            unique=True,
+        ),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     empresa_id: int = Field(foreign_key="empresas.id")
     tercero_id: int = Field(foreign_key="terceros.id")  # el proveedor
     # El numero de la factura del proveedor; si no lo trae, el consecutivo FCC0001...
-    # Unico por empresa + proveedor (lo valida el servicio)
+    # Unico por empresa + proveedor (lo valida el servicio y la base)
     numero_documento: str = Field(max_length=30)
     fecha: date  # hoy en Colombia al registrar; no se escribe a mano
     # Valores validos (los valida el backend): contado, credito

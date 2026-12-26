@@ -6,6 +6,7 @@ from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
+from app.core.database import save_or_raise
 from app.core.dates import today_in_colombia
 from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
@@ -108,17 +109,40 @@ def _validate_supplier(session: Session, tercero_id: int, empresa_id: int) -> No
 def _validate_number_not_repeated(
     session: Session, empresa_id: int, tercero_id: int, numero_documento: str
 ) -> None:
-    """Un proveedor no repite numero de factura; dos proveedores distintos si pueden. Se compara
-    sin distinguir mayusculas: "FAC-12" y "fac-12" son la misma factura."""
+    """Un proveedor no repite numero de factura; dos proveedores distintos si pueden."""
+    if _number_taken(session, empresa_id, tercero_id, numero_documento):
+        raise _repeated_number(numero_documento)
+
+
+def _number_taken(
+    session: Session, empresa_id: int, tercero_id: int, numero_documento: str
+) -> bool:
+    """¿El proveedor ya tiene una compra con ese numero? Sin distinguir mayusculas: "FAC-12" y
+    "fac-12" son la misma factura. Cuenta las canceladas y las eliminadas."""
     repetida = session.exec(
-        select(PurchaseInvoice).where(
+        select(PurchaseInvoice.id).where(
             PurchaseInvoice.empresa_id == empresa_id,
             PurchaseInvoice.tercero_id == tercero_id,
             func.lower(PurchaseInvoice.numero_documento) == numero_documento.lower(),
         )
     ).first()
-    if repetida:
-        raise BusinessError(f"Ya registraste la factura {numero_documento} de este proveedor")
+    return repetida is not None
+
+
+def _repeated_number(numero_documento: str) -> BusinessError:
+    """El error de un numero repetido: el mismo si lo encuentra la busqueda o si lo frena la base."""
+    return BusinessError(f"Ya registraste la factura {numero_documento} de este proveedor")
+
+
+def _save(session: Session, invoice: PurchaseInvoice, commit: bool) -> None:
+    """Guarda la compra; si la base frena su numero, el mismo mensaje de la busqueda. Atrapa
+    tambien el FCC: la columna es una sola, y un FCC escrito a mano puede chocar con uno generado."""
+    save_or_raise(
+        session,
+        "uq_facturas_compra_empresa_tercero_numero",
+        _repeated_number(invoice.numero_documento),
+        commit,
+    )
 
 
 def _validate_new_codes_not_repeated(nuevos: list[ItemBase]) -> None:
@@ -241,7 +265,7 @@ def create_purchase_invoice(
         notas=data.notas,
     )
     session.add(invoice)
-    session.flush()
+    _save(session, invoice, commit=False)
 
     subtotal = Decimal(0)
     for linea, item in items_by_line:
@@ -609,6 +633,10 @@ def update_purchase_invoice(
         invoice.fecha_vencimiento = invoice.fecha
     # Con lineas nuevas o con otro impuesto, el total cambia
     invoice.total = invoice.subtotal + invoice.impuestos_total
+    # Se guarda aqui, antes de buscar el pago: esa consulta mandaria la compra a la base por su
+    # cuenta (autoflush), y un numero repetido se rechazaria fuera de `_save`, sin su mensaje
+    session.add(invoice)
+    _save(session, invoice, commit=False)
     pago_activo = session.exec(
         select(AccountPayablePayment).where(
             AccountPayablePayment.empresa_id == empresa_id,
@@ -638,7 +666,6 @@ def update_purchase_invoice(
         # El pago de contado es el mismo: solo cambia su monto, y conserva su fecha (historia 8n)
         pago_activo.monto = invoice.total
         session.add(pago_activo)
-    session.add(invoice)
     session.commit()
     return _with_lines(session, invoice)
 
