@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import func
 from sqlmodel import Session, select
@@ -18,7 +19,7 @@ from app.modules.companies.models import Company
 from app.core.logger import logger
 from app.modules.expense_types.models import ExpenseType
 from app.modules.expenses.models import Expense, ExpensePayment
-from app.modules.expenses.schemas import ExpenseCreate, ExpenseRead
+from app.modules.expenses.schemas import ExpenseCreate, ExpenseRead, ExpenseUpdate
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
@@ -84,6 +85,23 @@ def _validate_number_not_repeated(
         raise BusinessError(f"Ya registraste la factura {numero_documento} de este acreedor")
 
 
+def _validate_description(descripcion: str) -> None:
+    """La descripcion ya sin espacios a los lados: obligatoria y de hasta 255 caracteres."""
+    if not descripcion:
+        raise BusinessError("La descripcion del gasto es obligatoria")
+    if len(descripcion) > MAX_DESCRIPTION_LENGTH:
+        raise BusinessError(
+            f"La descripcion del gasto no puede tener mas de {MAX_DESCRIPTION_LENGTH} caracteres"
+        )
+
+
+def _validate_amount_and_date(monto: Decimal, fecha: date) -> None:
+    if monto <= 0:
+        raise BusinessError("El monto del gasto debe ser mayor que 0")
+    if fecha > today_in_colombia():
+        raise BusinessError("La fecha del gasto no puede ser posterior a hoy")
+
+
 def active_expenses():
     """El `select` de los gastos que NO estan eliminados. Es el unico filtro de borrado logico de
     los gastos: la lista parte de aqui. La validacion del numero de factura no lo usa: el numero
@@ -141,16 +159,8 @@ def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> Ex
         raise BusinessError(
             f"El numero de factura no puede tener mas de {MAX_NUMBER_LENGTH} caracteres"
         )
-    if not descripcion:
-        raise BusinessError("La descripcion del gasto es obligatoria")
-    if len(descripcion) > MAX_DESCRIPTION_LENGTH:
-        raise BusinessError(
-            f"La descripcion del gasto no puede tener mas de {MAX_DESCRIPTION_LENGTH} caracteres"
-        )
-    if data.monto <= 0:
-        raise BusinessError("El monto del gasto debe ser mayor que 0")
-    if data.fecha > today_in_colombia():
-        raise BusinessError("La fecha del gasto no puede ser posterior a hoy")
+    _validate_description(descripcion)
+    _validate_amount_and_date(data.monto, data.fecha)
     _validate_condition(data.condicion, data.fecha_vencimiento, data.fecha)
     _validate_expense_type(session, data.tipo_gasto_id, empresa_id)
     _validate_creditor(session, data.tercero_id, empresa_id)
@@ -197,6 +207,58 @@ def _get_expense(session: Session, expense_id: int, empresa_id: int) -> Expense:
     if not expense:
         raise NotFoundError("Gasto", expense_id)
     return expense
+
+
+def update_expense(
+    session: Session, expense_id: int, empresa_id: int, data: ExpenseUpdate
+) -> ExpenseRead:
+    """Corrige un gasto (historia 10c): solo cambia lo que llega en `data`."""
+    logger.debug(f"Editando gasto {expense_id}")
+    expense = _get_expense(session, expense_id, empresa_id)
+    # Un campo que no llega, o que llega en null, no cambia
+    cambios = data.model_dump(exclude_unset=True, exclude_none=True)
+    if "descripcion" in cambios:
+        cambios["descripcion"] = cambios["descripcion"].strip()
+        _validate_description(cambios["descripcion"])
+    # Se validan el monto y la fecha con que quedaria el gasto, hayan llegado o no
+    monto = cambios.get("monto", expense.monto)
+    fecha = cambios.get("fecha", expense.fecha)
+    _validate_amount_and_date(monto, fecha)
+    if expense.condicion == "credito":
+        # Con la fecha y el vencimiento con que quedaria, cambie uno o los dos (regla de registrar)
+        vencimiento = cambios.get("fecha_vencimiento", expense.fecha_vencimiento)
+        if vencimiento < fecha:
+            raise BusinessError("La fecha de vencimiento no puede ser anterior a la fecha del gasto")
+    else:
+        # De contado no se corrige el vencimiento: sigue a la fecha (se pone abajo)
+        cambios.pop("fecha_vencimiento", None)
+    if "tipo_gasto_id" in cambios:
+        _validate_expense_type(session, cambios["tipo_gasto_id"], empresa_id)
+    # El acreedor solo se valida si cambia: si el actual se desactivo despues, el gasto se edita
+    # igual sin cambiarlo (como en compras)
+    if cambios.get("tercero_id", expense.tercero_id) != expense.tercero_id:
+        _validate_creditor(session, cambios["tercero_id"], empresa_id)
+        _validate_number_not_repeated(
+            session, empresa_id, cambios["tercero_id"], expense.numero_documento
+        )
+    expense.sqlmodel_update(cambios)
+    if expense.condicion == "contado":
+        # De contado vence el mismo dia de la factura, y su pago la sigue para que siga pagado:
+        # se corrige el mismo pago, no se anula ni se crea otro
+        expense.fecha_vencimiento = fecha
+        pago = session.exec(
+            select(ExpensePayment).where(
+                ExpensePayment.gasto_id == expense.id, ExpensePayment.estado == "activo"
+            )
+        ).one()
+        pago.monto = monto
+        pago.fecha = fecha
+        session.add(pago)
+    session.add(expense)
+    session.commit()
+    session.refresh(expense)
+    logger.info(f"Gasto editado | id={expense.id}")
+    return _read_many(session, [expense])[0]
 
 
 def _prepare_document(contenido: bytes, content_type: str) -> tuple[bytes, str, str]:

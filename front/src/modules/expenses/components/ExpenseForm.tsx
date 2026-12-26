@@ -10,9 +10,12 @@ import { useState, type FormEvent } from "react";
 
 import type { ExpenseType } from "../../expenseTypes";
 import type { ThirdParty } from "../../thirdParties";
-import type { ExpenseCreate } from "../types";
+import type { Expense, ExpenseCreate } from "../types";
 
 type Props = {
+  // Al editar (historia 10c), el gasto a corregir: el formulario empieza con sus datos, la factura
+  // no se puede cambiar y no aparecen ni «Documento» ni «Condición»
+  expense?: Expense;
   expenseTypes: ExpenseType[];
   creditors: ThirdParty[];
   // `documento` es el archivo elegido en «Documento», o null si no se eligió ninguno
@@ -32,14 +35,34 @@ const EMPTY = {
   fechaVencimiento: "",
 };
 
+// Los valores con que empieza el formulario: vacíos al registrar, los del gasto al editar
+function initialValues(expense?: Expense) {
+  if (!expense) {
+    return EMPTY;
+  }
+  return {
+    tipoGastoId: String(expense.tipo_gasto_id),
+    terceroId: String(expense.tercero_id),
+    numeroDocumento: expense.numero_documento,
+    descripcion: expense.descripcion,
+    // "200000.00" → "200000": el campo solo acepta dígitos
+    monto: expense.monto.split(".")[0],
+    fecha: expense.fecha,
+    condicion: expense.condicion,
+    fechaVencimiento: expense.fecha_vencimiento,
+  };
+}
+
 export function ExpenseForm({
+  expense,
   expenseTypes,
   creditors,
   onSubmit,
   isSubmitting,
   errorMessage,
 }: Props) {
-  const [values, setValues] = useState(EMPTY);
+  const [values, setValues] = useState(() => initialValues(expense));
+  const editing = expense !== undefined;
   const [documento, setDocumento] = useState<File | null>(null);
 
   function change(field: keyof typeof EMPTY, value: string) {
@@ -70,6 +93,7 @@ export function ExpenseForm({
   return (
     <form noValidate onSubmit={handleSubmit}>
       <Stack gap="4" maxW="md">
+        {!editing && (
         <Field.Root>
           <Field.Label>Documento</Field.Label>
           <Input
@@ -82,6 +106,7 @@ export function ExpenseForm({
             Opcional: la foto o el PDF de la factura.
           </Field.HelperText>
         </Field.Root>
+        )}
 
         <Field.Root>
           <Field.Label>Fecha</Field.Label>
@@ -92,7 +117,7 @@ export function ExpenseForm({
           />
         </Field.Root>
 
-        <Field.Root>
+        <Field.Root disabled={editing}>
           <Field.Label>Número de factura</Field.Label>
           <Input
             value={values.numeroDocumento}
@@ -154,6 +179,7 @@ export function ExpenseForm({
           </NativeSelect.Root>
         </Field.Root>
 
+        {!editing && (
         <Field.Root>
           <Field.Label>Condición</Field.Label>
           <NativeSelect.Root>
@@ -167,7 +193,9 @@ export function ExpenseForm({
             </NativeSelect.Field>
           </NativeSelect.Root>
         </Field.Root>
+        )}
 
+        {/* También al editar un gasto a crédito: el vencimiento se corrige (historia 10c) */}
         {values.condicion === "credito" && (
           <Field.Root>
             <Field.Label>Vencimiento</Field.Label>
@@ -189,7 +217,7 @@ export function ExpenseForm({
           alignSelf="start"
           loading={isSubmitting}
         >
-          Registrar gasto
+          {editing ? "Guardar cambios" : "Registrar gasto"}
         </Button>
       </Stack>
     </form>

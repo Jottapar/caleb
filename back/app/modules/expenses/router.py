@@ -6,7 +6,7 @@ from app.core.storage import StorageDep
 from app.core.security import auth
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.expenses import service
-from app.modules.expenses.schemas import ExpenseCreate, ExpenseRead
+from app.modules.expenses.schemas import ExpenseCreate, ExpenseRead, ExpenseUpdate
 
 router = APIRouter(
     prefix="/expenses",
@@ -23,6 +23,13 @@ def create_expense(data: ExpenseCreate, session: SessionDep, empresa_id: Current
 @router.get("", response_model=list[ExpenseRead])
 def list_expenses(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_expenses(session, empresa_id)
+
+
+@router.patch("/{expense_id}", response_model=ExpenseRead)
+def update_expense(
+    expense_id: int, data: ExpenseUpdate, session: SessionDep, empresa_id: CurrentCompanyId
+):
+    return service.update_expense(session, expense_id, empresa_id, data)
 
 
 @router.put("/{expense_id}/document", status_code=status.HTTP_204_NO_CONTENT)

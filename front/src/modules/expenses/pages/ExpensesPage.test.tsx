@@ -110,6 +110,7 @@ it("muestra los gastos con fecha, factura, acreedor, tipo, monto y condición", 
     "200.000 COP",
     "Contado",
     "Adjuntar",
+    "Editar",
   ]);
 });
 
@@ -574,4 +575,155 @@ it("muestra el motivo cuando el documento nuevo se rechaza", async () => {
     await screen.findByText("El documento debe ser JPG, PNG, WebP o PDF"),
   ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Ver documento" })).toBeInTheDocument();
+});
+
+// ---------- Editar (historia 10c) ----------
+
+// Abre «Editar» del gasto FE-100 y espera a que el formulario tenga sus catálogos.
+async function openEdit(user: ReturnType<typeof userEvent.setup>) {
+  renderPage();
+  await user.click(
+    await screen.findByRole("button", { name: "Editar FE-100" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Arrendador" });
+  return dialog;
+}
+
+it("«Editar» abre el formulario con los datos del gasto y la factura sin poder cambiarse", async () => {
+  serve([GASTO]);
+  const user = userEvent.setup();
+
+  const dialog = await openEdit(user);
+
+  expect(within(dialog).getByLabelText("Fecha")).toHaveValue("2026-12-01");
+  expect(within(dialog).getByLabelText("Número de factura")).toHaveValue(
+    "FE-100",
+  );
+  expect(within(dialog).getByLabelText("Número de factura")).toBeDisabled();
+  expect(within(dialog).getByLabelText("Acreedor")).toHaveValue("10");
+  expect(within(dialog).getByLabelText("Descripción")).toHaveValue(
+    "Pauta en redes",
+  );
+  expect(within(dialog).getByLabelText("Monto")).toHaveValue("200000");
+  expect(within(dialog).getByLabelText("Tipo de gasto")).toHaveValue("2");
+  expect(within(dialog).queryByLabelText("Documento")).not.toBeInTheDocument();
+  expect(within(dialog).queryByLabelText("Condición")).not.toBeInTheDocument();
+});
+
+it("al guardar la edición, el diálogo se cierra y la lista muestra el gasto corregido", async () => {
+  let gastos: unknown[] = [GASTO];
+  serve();
+  let recibido: unknown = null;
+  server.use(
+    http.get(URL, () => HttpResponse.json(gastos)),
+    http.patch(`${URL}/1`, async ({ request }) => {
+      recibido = await request.json();
+      const corregido = { ...GASTO, monto: "250000.00" };
+      gastos = [corregido];
+      return HttpResponse.json(corregido);
+    }),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openEdit(user);
+  const monto = within(dialog).getByLabelText("Monto");
+  await user.clear(monto);
+  await user.type(monto, "250000");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Guardar cambios" }),
+  );
+
+  expect(
+    await screen.findByRole("cell", { name: "250.000 COP" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(recibido).toEqual({
+    tipo_gasto_id: 2,
+    tercero_id: 10,
+    descripcion: "Pauta en redes",
+    monto: "250000",
+    fecha: "2026-12-01",
+  });
+});
+
+it("muestra el motivo del backend cuando rechaza la edición", async () => {
+  serve([GASTO]);
+  server.use(
+    http.patch(`${URL}/1`, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message: "El monto del gasto debe ser mayor que 0",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openEdit(user);
+  await user.click(
+    within(dialog).getByRole("button", { name: "Guardar cambios" }),
+  );
+
+  expect(
+    await within(dialog).findByText("El monto del gasto debe ser mayor que 0"),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+it("al editar, el acreedor actual aparece aunque esté inactivo", async () => {
+  serve([{ ...GASTO, tercero_id: 11, tercero_nombre: "Acreedor inactivo" }]);
+  const user = userEvent.setup();
+
+  const dialog = await openEdit(user);
+
+  const nombres = within(within(dialog).getByLabelText("Acreedor"))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+  expect(nombres).toEqual([
+    "Elige un acreedor",
+    "Arrendador",
+    "Acreedor inactivo",
+  ]);
+  expect(within(dialog).getByLabelText("Acreedor")).toHaveValue("11");
+});
+
+it("al editar un gasto a crédito, el vencimiento se corrige y se envía", async () => {
+  const credito = {
+    ...GASTO,
+    condicion: "credito",
+    fecha_vencimiento: "2026-12-31",
+  };
+  serve([credito]);
+  let recibido: unknown = null;
+  server.use(
+    http.patch(`${URL}/1`, async ({ request }) => {
+      recibido = await request.json();
+      return HttpResponse.json({ ...credito, fecha_vencimiento: "2027-01-15" });
+    }),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openEdit(user);
+  const vencimiento = within(dialog).getByLabelText("Vencimiento");
+  expect(vencimiento).toHaveValue("2026-12-31");
+  await user.clear(vencimiento);
+  await user.type(vencimiento, "2027-01-15");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Guardar cambios" }),
+  );
+
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(recibido).toEqual({
+    tipo_gasto_id: 2,
+    tercero_id: 10,
+    descripcion: "Pauta en redes",
+    monto: "200000",
+    fecha: "2026-12-01",
+    fecha_vencimiento: "2027-01-15",
+  });
 });

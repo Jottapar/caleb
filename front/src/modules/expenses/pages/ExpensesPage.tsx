@@ -13,10 +13,12 @@ import {
 } from "../hooks/useCreateExpense";
 import { useExpenses } from "../hooks/useExpenses";
 import { useRemoveExpenseDocument } from "../hooks/useRemoveExpenseDocument";
+import { useUpdateExpense } from "../hooks/useUpdateExpense";
 import { useUploadExpenseDocument } from "../hooks/useUploadExpenseDocument";
 import type { Expense } from "../types";
 
 const GENERIC_ERROR = "No se pudo registrar el gasto. Intenta de nuevo.";
+const GENERIC_UPDATE_ERROR = "No se pudo guardar el gasto. Intenta de nuevo.";
 const GENERIC_REMOVE_ERROR = "No se pudo quitar el documento. Intenta de nuevo.";
 const GENERIC_UPLOAD_ERROR =
   "No se pudo adjuntar el documento. Intenta de nuevo.";
@@ -28,6 +30,9 @@ export function ExpensesPage() {
   const createExpense = useCreateExpense();
   const uploadDocument = useUploadExpenseDocument();
   const removeDocument = useRemoveExpenseDocument();
+  const updateExpense = useUpdateExpense();
+  // El gasto que se está editando: mientras no sea null, el diálogo «Editar gasto» está abierto
+  const [editing, setEditing] = useState<Expense | null>(null);
   // El gasto cuyo documento se está por quitar: mientras no sea null, la confirmación está abierta
   const [removing, setRemoving] = useState<Expense | null>(null);
   const [creating, setCreating] = useState(false);
@@ -39,6 +44,14 @@ export function ExpensesPage() {
   // Un gasto solo se le registra a un acreedor activo, igual que la compra con los proveedores
   const creditors = (thirdParties.data ?? []).filter(
     (thirdParty) => thirdParty.tipo === "acreedor" && thirdParty.activo,
+  );
+
+  // Al editar se ofrece también el acreedor actual, aunque esté inactivo: así el gasto se corrige
+  // sin cambiarlo (el backend solo valida el acreedor si cambia), como en compras
+  const editCreditors = (thirdParties.data ?? []).filter(
+    (thirdParty) =>
+      (thirdParty.tipo === "acreedor" && thirdParty.activo) ||
+      thirdParty.id === editing?.tercero_id,
   );
 
   // La lista ya llega ordenada del backend; aquí solo se corta la página
@@ -67,6 +80,11 @@ export function ExpensesPage() {
   function closeRemoveDialog() {
     setRemoving(null);
     removeDocument.reset();
+  }
+
+  function closeEditDialog() {
+    setEditing(null);
+    updateExpense.reset();
   }
 
   // Al cerrar se limpia el error, para que el siguiente intento no herede el mensaje anterior
@@ -103,6 +121,7 @@ export function ExpensesPage() {
           )}
           <ExpenseTable
             expenses={pageGastos}
+            onEdit={setEditing}
             onUploadDocument={(expense, file) =>
               uploadDocument.mutate({ id: expense.id, file })
             }
@@ -158,6 +177,65 @@ export function ExpensesPage() {
                   </Button>
                 </HStack>
               </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
+      )}
+
+      {editing && (
+        <Dialog.Root
+          open
+          onOpenChange={(details) => !details.open && closeEditDialog()}
+        >
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Editar gasto</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                {(expenseTypes.isPending || thirdParties.isPending) && (
+                  <Text color="fg.muted">Cargando el formulario…</Text>
+                )}
+                {(expenseTypes.isError || thirdParties.isError) && (
+                  <Text color="fg.error">
+                    No pudimos cargar los tipos de gasto o los acreedores.
+                    Intenta de nuevo.
+                  </Text>
+                )}
+                {expenseTypes.data && thirdParties.data && (
+                  <ExpenseForm
+                    expense={editing}
+                    expenseTypes={expenseTypes.data}
+                    creditors={editCreditors}
+                    // Solo viaja lo que se corrige: la factura y la condición no se editan.
+                    // El formulario trae el vencimiento solo a crédito.
+                    onSubmit={(data) =>
+                      updateExpense.mutate(
+                        {
+                          id: editing.id,
+                          data: {
+                            tipo_gasto_id: data.tipo_gasto_id,
+                            tercero_id: data.tercero_id,
+                            descripcion: data.descripcion,
+                            monto: data.monto,
+                            fecha: data.fecha,
+                            fecha_vencimiento: data.fecha_vencimiento,
+                          },
+                        },
+                        { onSuccess: closeEditDialog },
+                      )
+                    }
+                    isSubmitting={updateExpense.isPending}
+                    errorMessage={
+                      updateExpense.isError
+                        ? (backendMessage(updateExpense.error) ??
+                          GENERIC_UPDATE_ERROR)
+                        : null
+                    }
+                  />
+                )}
+              </Dialog.Body>
             </Dialog.Content>
           </Dialog.Positioner>
         </Dialog.Root>

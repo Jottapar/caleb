@@ -25,3 +25,10 @@ export type Expense = {
   fecha_vencimiento: string;
   adjunto_ruta: string; // la ruta del documento en el bucket; "" si no tiene
 };
+
+// Lo que se envia a PATCH /expenses/{id} (ExpenseUpdate en el backend, historia 10c). El numero de
+// factura y la condicion no van: el gasto queda como se creo. El vencimiento, solo a credito.
+export type ExpenseUpdate = Pick<
+  ExpenseCreate,
+  "tipo_gasto_id" | "tercero_id" | "descripcion" | "monto" | "fecha" | "fecha_vencimiento"
+>;

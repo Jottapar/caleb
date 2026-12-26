@@ -17,6 +17,19 @@ class ExpenseCreate(SQLModel):
     fecha_vencimiento: date | None = None
 
 
+class ExpenseUpdate(SQLModel):
+    """Lo que se corrige de un gasto (historia 10c). Solo cambia lo que llega. El numero de
+    factura y la condicion no estan: el gasto queda como se creo."""
+
+    tipo_gasto_id: int | None = None
+    tercero_id: int | None = None
+    descripcion: str | None = None
+    monto: Decimal | None = None
+    fecha: date | None = None
+    # Solo se mira a credito; de contado el vencimiento sigue a la fecha
+    fecha_vencimiento: date | None = None
+
+
 class ExpenseRead(SQLModel):
     id: int
     tipo_gasto_id: int
