@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime
+from sqlalchemy import DateTime, Index, text
 from sqlmodel import Field, Relationship
 
 from app.core.mixins import AuditMixin
@@ -14,6 +14,18 @@ class ThirdParty(AuditMixin, table=True):
     """Un cliente, proveedor o acreedor de una empresa. `tipo` lo valida el servicio, no hay enum."""
 
     __tablename__ = "terceros"
+    # El documento no se repite entre los no eliminados del mismo tipo: tambien en la base
+    # (decision del 2026-12-26). Uno eliminado no bloquea su documento (historia 2l).
+    __table_args__ = (
+        Index(
+            "uq_terceros_empresa_tipo_documento",
+            "empresa_id",
+            "tipo",
+            "documento",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     empresa_id: int = Field(foreign_key="empresas.id")

@@ -1,5 +1,6 @@
 from sqlmodel import Session, select
 
+from app.core.database import save_or_raise
 from app.core.errors import BusinessError, NotFoundError
 from app.core.mixins import utc_now
 from app.core.validators import EMAIL_FORMAT, DIGITS_ONLY
@@ -16,6 +17,9 @@ from app.modules.third_parties.schemas import (
 # vez con cada tipo. El acreedor es a quien se le paga un gasto, no mercancia (historia 2m).
 VALID_TYPES = {"cliente", "proveedor", "acreedor"}
 VALID_ACCOUNT_TYPES = {"ahorros", "corriente"}
+# El unique del documento en la base: frena a la segunda de dos peticiones que pasan la busqueda
+# a la vez
+UNIQUE_DOCUMENT = "uq_terceros_empresa_tipo_documento"
 MAX_ACCOUNT_DIGITS = 20
 
 # Columna -> como se le nombra al usuario en el mensaje de error.
@@ -95,7 +99,21 @@ def _validate_document(
 ) -> None:
     """El documento no se repite entre terceros del mismo tipo de la empresa (historia 2k)."""
     if _find_with_document(session, empresa_id, tipo, documento, excluding_third_party_id):
-        raise BusinessError(f"Ya existe un {tipo} con el documento {documento}")
+        raise _repeated_document(tipo, documento)
+
+
+def _repeated_document(tipo: str, documento: str) -> BusinessError:
+    """El error de un documento repetido: el mismo si lo encuentra la busqueda o si lo frena la
+    base (dos peticiones a la vez)."""
+    return BusinessError(f"Ya existe un {tipo} con el documento {documento}")
+
+
+def _taken_on_restore(third_party: ThirdParty) -> BusinessError:
+    """El error de restaurar un tercero cuyo documento ya tiene otro (historia 2l)."""
+    return BusinessError(
+        f"No se puede restaurar: ya existe un {third_party.tipo} con el documento "
+        f"{third_party.documento}. Cambia o elimina ese {third_party.tipo} primero"
+    )
 
 
 def create_third_party(session: Session, empresa_id: int, data: ThirdPartyCreate) -> ThirdParty:
@@ -117,7 +135,8 @@ def create_third_party(session: Session, empresa_id: int, data: ThirdPartyCreate
     if cuenta:
         third_party.cuentas_bancarias = [cuenta]
     session.add(third_party)
-    session.commit()
+    repetido = _repeated_document(third_party.tipo, third_party.documento)
+    save_or_raise(session, UNIQUE_DOCUMENT, repetido, commit=True)
     session.refresh(third_party)
     return third_party
 
@@ -201,6 +220,11 @@ def update_third_party(
     )
 
     third_party.sqlmodel_update(cambios)
+    # Se manda aqui, antes de tocar la cuenta: reemplazarla consulta la base, y esa consulta
+    # mandaria el tercero por su cuenta (autoflush), sin el mensaje de un documento repetido
+    session.add(third_party)
+    repetido = _repeated_document(third_party.tipo, third_party.documento)
+    save_or_raise(session, UNIQUE_DOCUMENT, repetido, commit=False)
     if cambia_cuenta:
         # Reemplazar la lista borra la cuenta anterior (delete-orphan en el modelo).
         third_party.cuentas_bancarias = [cuenta] if cuenta else []
@@ -230,14 +254,11 @@ def restore_third_party(session: Session, third_party_id: int, empresa_id: int) 
         raise NotFoundError("Tercero", third_party_id)
     # Mientras estaba eliminado otro pudo quedarse con su documento (historia 2l).
     if _find_with_document(session, empresa_id, third_party.tipo, third_party.documento):
-        raise BusinessError(
-            f"No se puede restaurar: ya existe un {third_party.tipo} con el documento "
-            f"{third_party.documento}. Cambia o elimina ese {third_party.tipo} primero"
-        )
+        raise _taken_on_restore(third_party)
     third_party.deleted_at = None
     third_party.deleted_by_id = None
     session.add(third_party)
-    session.commit()
+    save_or_raise(session, UNIQUE_DOCUMENT, _taken_on_restore(third_party), commit=True)
     session.refresh(third_party)
     return third_party
 
