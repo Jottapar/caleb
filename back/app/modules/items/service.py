@@ -1,9 +1,11 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import case, func
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core.codes import next_code
+from app.core.database import is_unique_violation
 from app.core.errors import BusinessError, NotFoundError
 from app.core.images import (
     company_folder,
@@ -101,19 +103,51 @@ def _validate_manufacturer_code(
     # Lo que cabe en la columna (varchar(50)): mas largo, la base lo rechazaria con un error 500
     if len(codigo_fabricante) > 50:
         raise BusinessError("El codigo de barras del fabricante no puede tener mas de 50 numeros")
+    if _manufacturer_code_taken(session, codigo_fabricante, empresa_id, item_id):
+        raise _repeated_manufacturer_code(codigo_fabricante)
+
+
+def _manufacturer_code_taken(
+    session: Session, codigo_fabricante: str, empresa_id: int, item_id: int | None
+) -> bool:
+    """¿Otro producto de la empresa ya tiene ese codigo del fabricante?"""
     # A proposito sin `active_items()`: el codigo de un producto eliminado queda reservado,
     # asi restaurarlo nunca choca con otro.
     otro = session.exec(
-        select(Item).where(
+        select(Item.id).where(
             Item.empresa_id == empresa_id,
             Item.codigo_fabricante == codigo_fabricante,
             Item.id != item_id,
         )
     ).first()
-    if otro:
-        raise BusinessError(
-            f"Ya hay otro producto con el codigo de barras del fabricante {codigo_fabricante}"
-        )
+    return otro is not None
+
+
+def _repeated_manufacturer_code(codigo_fabricante: str) -> BusinessError:
+    """El error de un codigo del fabricante repetido: el mismo si lo encuentra la busqueda o si lo
+    frena la base."""
+    return BusinessError(
+        f"Ya hay otro producto con el codigo de barras del fabricante {codigo_fabricante}"
+    )
+
+
+def _save(session: Session, codigo_fabricante: str, commit: bool) -> None:
+    """Guarda el producto (`commit`, o solo `flush` si quien llama confirma despues).
+    `codigo_fabricante` es el que se intenta guardar: se lee antes porque, tras el `rollback`, el
+    producto vuelve a sus valores viejos y el mensaje saldria con el codigo anterior.
+
+    La busqueda de `_manufacturer_code_taken` no alcanza: dos peticiones a la vez con el mismo
+    codigo del fabricante pueden pasarla las dos, y quien frena a la segunda es el `unique` de la
+    base. Se deshace para dejar la sesion limpia y se responde el mismo mensaje. Solo se atrapa ese
+    unique: el del codigo `P` lo genera Caleb con la empresa bloqueada, y si fallara seria un error
+    del codigo, que debe subir como 500 (decision del 2026-12-26)."""
+    try:
+        session.commit() if commit else session.flush()
+    except IntegrityError as error:
+        session.rollback()
+        if not is_unique_violation(error, "uq_items_empresa_codigo_fabricante"):
+            raise
+        raise _repeated_manufacturer_code(codigo_fabricante) from None
 
 
 def _generate_code(session: Session, empresa_id: int) -> str:
@@ -227,7 +261,7 @@ def add_new_item(session: Session, empresa_id: int, data: ItemBase) -> Item:
         codigo=_generate_code(session, empresa_id),
     )
     session.add(item)
-    session.flush()
+    _save(session, item.codigo_fabricante, commit=False)
     return item
 
 
@@ -370,7 +404,7 @@ def update_item(session: Session, item_id: int, data: ItemUpdate, empresa_id: in
 
     item.sqlmodel_update(cambios)
     session.add(item)
-    session.commit()
+    _save(session, item.codigo_fabricante, commit=True)
     session.refresh(item)
     return _with_stock(session, item)
 

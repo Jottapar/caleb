@@ -1,6 +1,8 @@
 from typing import Annotated
 
 from fastapi import Depends
+from psycopg.errors import UniqueViolation
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, create_engine
 
 from app.core import audit  # noqa: F401 (al importarlo se registra el evento que llena la auditoria)
@@ -28,3 +30,10 @@ def get_session():
 
 # Alias para no repetir Depends(get_session) en cada endpoint
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def is_unique_violation(error: IntegrityError, nombre: str) -> bool:
+    """True si la base rechazo el guardado por el `unique` con ese nombre (codigo 23505 de
+    Postgres). Se mira el nombre porque una tabla puede tener varios: en `items`, el del codigo `P`
+    no se atrapa (lo genera Caleb) y el del fabricante si (lo escribe el usuario)."""
+    return isinstance(error.orig, UniqueViolation) and error.orig.diag.constraint_name == nombre

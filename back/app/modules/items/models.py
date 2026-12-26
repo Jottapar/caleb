@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import DateTime, Numeric
+from sqlalchemy import DateTime, Index, Numeric, text
 from sqlmodel import Field, SQLModel
 
 from app.core.mixins import AuditMixin, utc_now
@@ -22,12 +22,25 @@ class Item(AuditMixin, table=True):
     """Un producto del inventario de una empresa. `se_vende`/`es_insumo` los valida el servicio."""
 
     __tablename__ = "items"
+    # Unicos en la empresa, tambien en la base (decision del 2026-12-26). El del fabricante no
+    # cuenta los vacios: muchos productos no traen codigo de barras.
+    __table_args__ = (
+        Index("uq_items_empresa_codigo", "empresa_id", "codigo", unique=True),
+        Index(
+            "uq_items_empresa_codigo_fabricante",
+            "empresa_id",
+            "codigo_fabricante",
+            unique=True,
+            postgresql_where=text("codigo_fabricante <> ''"),
+        ),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     empresa_id: int = Field(foreign_key="empresas.id")
     codigo: str = Field(max_length=50)
     # Codigo de barras del fabricante (EAN, UPC), opcional: '' si no tiene (historia 3v).
-    # Solo numeros y unico por empresa, contando los eliminados (lo valida el servicio).
+    # Solo numeros (lo valida el servicio) y unico por empresa, contando los eliminados (lo valida
+    # el servicio y la base).
     codigo_fabricante: str = Field(max_length=50, default="")
     # La casilla «No trae codigo de barras» (historia 3w): el codigo del fabricante es obligatorio
     # salvo que este marcada, y no puede estar marcada si hay codigo (lo valida el servicio).
