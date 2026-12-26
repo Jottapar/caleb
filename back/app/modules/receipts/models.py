@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Numeric
+from sqlalchemy import Index, Numeric
 from sqlmodel import Field
 
 from app.core.mixins import AuditMixin
@@ -11,11 +11,16 @@ class Receipt(AuditMixin, table=True):
     """Un recibo de venta. `condicion` y `estado` los valida el servicio, no hay enum."""
 
     __tablename__ = "recibos"
+    # El numero no se repite en la empresa: lo valida la base, no solo el bloqueo al numerar
+    # (decision del 2026-12-26). Va como indice unico, no como UniqueConstraint, para que todos los
+    # unique del proyecto se escriban igual: los que ignoran mayusculas o los vacios solo pueden ser
+    # indices.
+    __table_args__ = (Index("uq_recibos_empresa_numero", "empresa_id", "numero", unique=True),)
 
     id: int | None = Field(default=None, primary_key=True)
     empresa_id: int = Field(foreign_key="empresas.id")
     tercero_id: int = Field(foreign_key="terceros.id")
-    numero: str = Field(max_length=30)
+    numero: str = Field(max_length=30)  # R-0001, lo genera el servicio
     fecha: date
     # Valores validos (los valida el backend): contado, credito
     condicion: str = Field(max_length=20, default="contado")
