@@ -131,3 +131,22 @@ def test_create_receipt_locks_the_supplies_of_its_sheets(logged_in_client, sessi
 
     assert response.status_code == 201
     assert _locked_item_ids(enviadas) == {gel["id"]}
+
+
+def test_create_receipt_locks_the_company_before_numbering(logged_in_client, session, connection):
+    # El numero sale de contar los recibos de la empresa: sin turno, dos ventas a la vez contarian
+    # lo mismo y saldrian las dos con el mismo numero
+    cliente_id = _create_cliente(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+
+    with _sql_sent(connection) as enviadas:
+        response = _post_receipt(
+            logged_in_client,
+            cliente_id,
+            lineas=[
+                {"item_id": pan["id"], "unidad": pan["unidad_venta"], "cantidad": "1", "precio_unitario": pan["precio_venta"]}
+            ],
+        )
+
+    assert response.status_code == 201
+    assert any("FROM empresas" in sql and "FOR UPDATE" in sql for sql, _ in enviadas)

@@ -8,6 +8,7 @@ from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
 from app.core.units import convert, to_item_unit
 from app.modules.banks.service import is_active_bank
+from app.modules.companies.models import Company
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item
 from app.modules.receipts.models import (
@@ -69,6 +70,13 @@ def _validate_third_party(session: Session, tercero_id: int, empresa_id: int) ->
 
 
 def _generate_numero(session: Session, empresa_id: int) -> str:
+    """El siguiente numero de recibo de la empresa, `R-0001`: cuantos tiene, mas uno.
+
+    Antes de contar se bloquea la fila de la empresa hasta el commit. El recibo nuevo todavia no
+    existe y no se puede bloquear; la empresa si. Asi, si llegan dos ventas a la vez, la segunda
+    espera a que la primera guarde su recibo, cuenta uno mas y no repite el numero.
+    """
+    session.exec(select(Company.id).where(Company.id == empresa_id).with_for_update()).one()
     total = session.exec(select(Receipt).where(Receipt.empresa_id == empresa_id)).all()
     return f"R-{len(total) + 1:04d}"
 
