@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from app.core.database import save_or_raise
 from app.core.dates import today_in_colombia
 from uuid import uuid4
 
@@ -73,8 +74,16 @@ def _validate_expense_type(session: Session, tipo_gasto_id: int, empresa_id: int
 def _validate_number_not_repeated(
     session: Session, empresa_id: int, tercero_id: int, numero_documento: str
 ) -> None:
-    """Un acreedor no repite numero de factura; dos acreedores distintos si pueden. Se compara
-    sin distinguir mayusculas: "FE-100" y "fe-100" son la misma factura."""
+    """Un acreedor no repite numero de factura; dos acreedores distintos si pueden."""
+    if _number_taken(session, empresa_id, tercero_id, numero_documento):
+        raise _repeated_number(numero_documento)
+
+
+def _number_taken(
+    session: Session, empresa_id: int, tercero_id: int, numero_documento: str
+) -> bool:
+    """¿El acreedor ya tiene un gasto con ese numero? Sin distinguir mayusculas: "FE-100" y
+    "fe-100" son la misma factura. Cuenta los eliminados."""
     repetido = session.exec(
         select(Expense.id).where(
             Expense.empresa_id == empresa_id,
@@ -82,8 +91,23 @@ def _validate_number_not_repeated(
             func.lower(Expense.numero_documento) == numero_documento.lower(),
         )
     ).first()
-    if repetido:
-        raise BusinessError(f"Ya registraste la factura {numero_documento} de este acreedor")
+    return repetido is not None
+
+
+def _repeated_number(numero_documento: str) -> BusinessError:
+    """El error de un numero repetido: el mismo si lo encuentra la busqueda o si lo frena la base."""
+    return BusinessError(f"Ya registraste la factura {numero_documento} de este acreedor")
+
+
+def _save(session: Session, expense: Expense) -> None:
+    """Manda el gasto a la base (`flush`); si la base frena su numero, el mismo mensaje de la
+    busqueda. Quien llama confirma despues."""
+    save_or_raise(
+        session,
+        "uq_gastos_empresa_tercero_numero",
+        _repeated_number(expense.numero_documento),
+        commit=False,
+    )
 
 
 def _validate_description(descripcion: str) -> None:
@@ -180,7 +204,7 @@ def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> Ex
         fecha_vencimiento=data.fecha_vencimiento if data.condicion == "credito" else data.fecha,
     )
     session.add(expense)
-    session.flush()
+    _save(session, expense)
     if data.condicion == "contado":
         # Nace pagado: sin este pago, la deuda y el flujo de caja lo verian pendiente.
         # A credito no hay pago: queda debiendo el monto completo.
@@ -243,6 +267,10 @@ def update_expense(
             session, empresa_id, cambios["tercero_id"], expense.numero_documento
         )
     expense.sqlmodel_update(cambios)
+    # Se manda aqui, antes de buscar el pago: esa consulta mandaria el gasto a la base por su
+    # cuenta (autoflush), y un numero repetido se rechazaria fuera de `_save`, sin su mensaje
+    session.add(expense)
+    _save(session, expense)
     if expense.condicion == "contado":
         # De contado vence el mismo dia de la factura, y su pago la sigue para que siga pagado:
         # se corrige el mismo pago, no se anula ni se crea otro

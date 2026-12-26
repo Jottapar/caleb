@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Numeric
+from sqlalchemy import DateTime, Index, Numeric, text
 from sqlmodel import Field
 
 from app.core.mixins import AuditMixin
@@ -14,12 +14,24 @@ class Expense(AuditMixin, table=True):
     """
 
     __tablename__ = "gastos"
+    # El acreedor no repite numero de factura, sin distinguir mayusculas: tambien en la base
+    # (decision del 2026-12-26). Cuenta los eliminados: su numero sigue ocupado.
+    __table_args__ = (
+        Index(
+            "uq_gastos_empresa_tercero_numero",
+            "empresa_id",
+            "tercero_id",
+            text("lower(numero_documento)"),
+            unique=True,
+        ),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     empresa_id: int = Field(foreign_key="empresas.id")
     tipo_gasto_id: int = Field(foreign_key="tipos_gasto.id")
     tercero_id: int = Field(foreign_key="terceros.id")  # un tercero de tipo acreedor
-    # El numero de la factura del acreedor; unico por empresa + acreedor (lo valida el servicio)
+    # El numero de la factura del acreedor; unico por empresa + acreedor (lo valida el servicio
+    # y la base)
     numero_documento: str = Field(max_length=30)
     descripcion: str = Field(max_length=255)
     monto: Decimal = Field(sa_type=Numeric(14, 2))
