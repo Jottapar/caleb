@@ -451,14 +451,16 @@ def list_accounts_receivable(session: Session, empresa_id: int) -> list[ReceiptR
     return [_with_lines(session, receipt) for receipt in receipts]
 
 
-def _get_receipt(
-    session: Session, receipt_id: int, empresa_id: int, for_update: bool = False
-) -> Receipt:
-    """El recibo de la empresa, o 404. Con `for_update`, bloquea su fila hasta el commit: otra
-    peticion que quiera bloquear el mismo recibo espera a que esta termine."""
-    query = select(Receipt).where(Receipt.id == receipt_id, Receipt.empresa_id == empresa_id)
-    if for_update:
-        query = query.with_for_update()
+def _get_receipt(session: Session, receipt_id: int, empresa_id: int) -> Receipt:
+    """El recibo de la empresa, o 404, con su fila bloqueada hasta el commit: otra peticion que
+    pida el mismo recibo espera a que esta termine. Siempre bloquea porque quien la pide va a
+    escribir (abonar, cancelar, cambiar el vencimiento): si una sola de esas operaciones no
+    bloqueara, podria validar contra datos que otra esta cambiando a la vez."""
+    query = (
+        select(Receipt)
+        .where(Receipt.id == receipt_id, Receipt.empresa_id == empresa_id)
+        .with_for_update()
+    )
     receipt = session.exec(query).first()
     if not receipt:
         raise NotFoundError("Recibo", receipt_id)
@@ -466,11 +468,18 @@ def _get_receipt(
 
 
 def get_by_id(session: Session, receipt_id: int, empresa_id: int) -> ReceiptRead:
-    receipt = _get_receipt(session, receipt_id, empresa_id)
+    # Solo lee: no pasa por _get_receipt para no bloquear la fila de un recibo que nadie va a cambiar
+    receipt = session.exec(
+        select(Receipt).where(Receipt.id == receipt_id, Receipt.empresa_id == empresa_id)
+    ).first()
+    if not receipt:
+        raise NotFoundError("Recibo", receipt_id)
     return _with_lines(session, receipt)
 
 
 def cancel_receipt(session: Session, receipt_id: int, empresa_id: int) -> ReceiptRead:
+    # El recibo llega bloqueado: si dos personas lo cancelan a la vez, la segunda espera, ve que ya
+    # esta anulado y se rechaza, en vez de devolver dos veces el inventario
     receipt = _get_receipt(session, receipt_id, empresa_id)
     if receipt.estado != "emitido":
         raise BusinessError("Solo se puede cancelar un recibo emitido")
@@ -523,9 +532,9 @@ def register_payment(
     referencia: str,
 ) -> ReceiptRead:
     """Registra un abono a un recibo a credito (historia 6), con la fecha de hoy en Colombia."""
-    # Se bloquea el recibo: si llegan dos abonos a la vez, el segundo espera y ve la deuda ya
+    # El recibo llega bloqueado: si llegan dos abonos a la vez, el segundo espera y ve la deuda ya
     # rebajada por el primero, en vez de pasar los dos la validacion y pagar de mas.
-    receipt = _get_receipt(session, receipt_id, empresa_id, for_update=True)
+    receipt = _get_receipt(session, receipt_id, empresa_id)
     if receipt.estado != "emitido" or receipt.condicion != "credito":
         raise BusinessError("Solo se puede abonar a un recibo emitido a credito")
     if monto <= 0:
