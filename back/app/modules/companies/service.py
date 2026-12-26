@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.core.errors import BusinessError, NotFoundError
 from app.core.images import (
@@ -22,6 +22,14 @@ def get_company(session: Session, empresa_id: int) -> Company:
     if company is None:
         raise NotFoundError("Empresa", empresa_id)
     return company
+
+
+def lock_company(session: Session, empresa_id: int) -> None:
+    """Bloquea la fila de la empresa hasta el commit. La usan los consecutivos (`R-0001`, `P0001`,
+    `S0001`, `F0001`, `FCC0001`) antes de calcular el siguiente: el registro nuevo todavia no existe
+    y no se puede bloquear, la empresa si. Si llegan dos a la vez, el segundo espera a que el primero
+    guarde y saca el numero siguiente, en vez de repetirlo."""
+    session.exec(select(Company.id).where(Company.id == empresa_id).with_for_update()).one()
 
 
 # Columna -> (como se nombra al usuario, largo maximo). El largo es el de la columna en

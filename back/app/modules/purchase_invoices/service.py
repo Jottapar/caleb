@@ -12,6 +12,7 @@ from app.core.errors import BusinessError, NotFoundError
 from app.core.mixins import utc_now
 from app.core.units import PRESENTATION, to_item_unit
 from app.modules.banks.service import is_active_bank
+from app.modules.companies.service import lock_company
 from app.modules.items import service as items_service
 from app.modules.items.models import InventoryMovement, Item, bought_by_package
 from app.modules.items.schemas import ItemBase
@@ -61,7 +62,10 @@ def _round_cost(costo: Decimal) -> Decimal:
 def _next_fcc(session: Session, empresa_id: int) -> str:
     """El consecutivo de la empresa para una factura sin numero: el FCC mas alto que ya existe
     mas 1. Se toma el mas alto y no se cuentan las compras, para no repetir un FCC que alguien
-    escribio a mano (FCC0005 escrito a mano → el siguiente es FCC0006)."""
+    escribio a mano (FCC0005 escrito a mano → el siguiente es FCC0006).
+
+    Antes de leer, bloquea la empresa: dos compras sin numero a la vez no salen con el mismo FCC."""
+    lock_company(session, empresa_id)
     numeros = session.exec(
         select(PurchaseInvoice.numero_documento).where(
             PurchaseInvoice.empresa_id == empresa_id,

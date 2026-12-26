@@ -2,6 +2,8 @@ import re
 
 from sqlmodel import Session, SQLModel, select
 
+from app.modules.companies.service import lock_company
+
 
 def next_code(session: Session, model: type[SQLModel], empresa_id: int, prefix: str) -> str:
     """Siguiente código con forma `P0001`: el número más alto que ya existe, más uno.
@@ -15,7 +17,10 @@ def next_code(session: Session, model: type[SQLModel], empresa_id: int, prefix: 
 
     Sin guion (historia 3u): el lector de código de barras escribe como un teclado, y el guion
     cae en teclas distintas según el idioma del teclado. Las letras y los números no.
+
+    Antes de leer, bloquea la empresa: dos registros creados a la vez no salen con el mismo código.
     """
+    lock_company(session, empresa_id)
     codigos = session.exec(
         select(model.codigo).where(
             model.empresa_id == empresa_id, model.codigo.like(f"{prefix}%")

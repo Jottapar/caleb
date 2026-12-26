@@ -1,3 +1,4 @@
+from sqlalchemy import event
 from sqlmodel import select
 
 from app.core.codes import next_code
@@ -64,3 +65,24 @@ def test_numbering_is_per_company(session):
     _servicio(session, una.id, "S0007")
 
     assert next_code(session, Service, otra.id, "S") == "S0001"
+
+
+def test_next_code_locks_the_company_before_reading_the_codes(session, connection):
+    # Sin turno, dos productos creados a la vez leerian el mismo codigo mas alto y saldrian los dos
+    # con el mismo. Se escucha el SQL que sale por la conexion, como en los tests de bloqueo.
+    empresa = _empresa(session)
+    enviadas: list[str] = []
+
+    def guardar(conn, cursor, statement, parameters, context, executemany):
+        enviadas.append(statement)
+
+    event.listen(connection, "before_cursor_execute", guardar)
+    try:
+        next_code(session, Service, empresa.id, "S")
+    finally:
+        event.remove(connection, "before_cursor_execute", guardar)
+
+    bloqueo = next(i for i, sql in enumerate(enviadas) if "FROM empresas" in sql and "FOR UPDATE" in sql)
+    lectura = next(i for i, sql in enumerate(enviadas) if "FROM servicios" in sql)
+    # El turno se toma antes de leer: si fuera despues, los dos ya habrian leido lo mismo
+    assert bloqueo < lectura

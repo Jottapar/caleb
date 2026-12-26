@@ -156,3 +156,18 @@ def test_update_lines_locks_the_items_it_returns(logged_in_client, session, conn
 
     assert response.status_code == 200
     assert _locked_item_ids(enviadas) == {linea["item_id"]}
+
+
+def test_purchase_without_number_locks_the_company_before_numbering(
+    logged_in_client, session, connection
+):
+    # El FCC sale del mas alto mas uno: sin turno, dos compras sin numero a la vez saldrian las dos
+    # con el mismo
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+
+    with _sql_sent(connection) as enviadas:
+        compra = _register(logged_in_client, proveedor_id, [_line(pan)], numero_documento="")
+
+    assert compra["numero_documento"] == "FCC0001"
+    assert any("FROM empresas" in sql and "FOR UPDATE" in sql for sql, _ in enviadas)
