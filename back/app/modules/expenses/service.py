@@ -17,6 +17,7 @@ from app.core.images import (
 from app.core.storage import Storage
 from app.modules.companies.models import Company
 from app.core.logger import logger
+from app.core.mixins import utc_now
 from app.modules.expense_types.models import ExpenseType
 from app.modules.expenses.models import Expense, ExpensePayment
 from app.modules.expenses.schemas import ExpenseCreate, ExpenseRead, ExpenseUpdate
@@ -259,6 +260,25 @@ def update_expense(
     session.refresh(expense)
     logger.info(f"Gasto editado | id={expense.id}")
     return _read_many(session, [expense])[0]
+
+
+def delete_expense(session: Session, expense_id: int, empresa_id: int) -> None:
+    """Elimina un gasto (historia 10d): borrado logico que lo oculta de la lista. El autor lo
+    llena la auditoria. Su pago de contado pasa a `anulado` (no se borra), para que no cuente como
+    plata que salio. El documento se queda en el almacen, como el resto del historial."""
+    expense = _get_expense(session, expense_id, empresa_id)
+    pagos = session.exec(
+        select(ExpensePayment).where(
+            ExpensePayment.gasto_id == expense.id, ExpensePayment.estado == "activo"
+        )
+    ).all()
+    for pago in pagos:
+        pago.estado = "anulado"
+        session.add(pago)
+    expense.deleted_at = utc_now()
+    session.add(expense)
+    session.commit()
+    logger.info(f"Gasto eliminado | id={expense.id}")
 
 
 def _prepare_document(contenido: bytes, content_type: str) -> tuple[bytes, str, str]:

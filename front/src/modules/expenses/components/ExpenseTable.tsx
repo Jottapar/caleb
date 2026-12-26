@@ -1,4 +1,4 @@
-import { Button, Table } from "@chakra-ui/react";
+import { Button, HStack, Table } from "@chakra-ui/react";
 
 import { condicionLabel } from "../../../shared/lib/conditionLabel";
 import { formatCop } from "../../../shared/lib/formatters";
@@ -8,6 +8,7 @@ import { ExpenseDocumentCell } from "./ExpenseDocumentCell";
 type Props = {
   expenses: Expense[];
   onEdit: (expense: Expense) => void;
+  onDelete: (expense: Expense) => void;
   onUploadDocument: (expense: Expense, file: File) => void;
   onRemoveDocument: (expense: Expense) => void;
   uploadingId: number | null; // el gasto cuyo documento se está subiendo
@@ -16,6 +17,7 @@ type Props = {
 export function ExpenseTable({
   expenses,
   onEdit,
+  onDelete,
   onUploadDocument,
   onRemoveDocument,
   uploadingId,
@@ -52,14 +54,25 @@ export function ExpenseTable({
               />
             </Table.Cell>
             <Table.Cell>
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label={`Editar ${gasto.numero_documento}`}
-                onClick={() => onEdit(gasto)}
-              >
-                Editar
-              </Button>
+              <HStack>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={`Editar ${gasto.numero_documento}`}
+                  onClick={() => onEdit(gasto)}
+                >
+                  Editar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  colorPalette="red"
+                  aria-label={`Eliminar ${gasto.numero_documento}`}
+                  onClick={() => onDelete(gasto)}
+                >
+                  Eliminar
+                </Button>
+              </HStack>
             </Table.Cell>
           </Table.Row>
         ))}

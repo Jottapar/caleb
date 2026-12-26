@@ -110,7 +110,7 @@ it("muestra los gastos con fecha, factura, acreedor, tipo, monto y condición", 
     "200.000 COP",
     "Contado",
     "Adjuntar",
-    "Editar",
+    "EditarEliminar",
   ]);
 });
 
@@ -726,4 +726,85 @@ it("al editar un gasto a crédito, el vencimiento se corrige y se envía", async
     fecha: "2026-12-01",
     fecha_vencimiento: "2027-01-15",
   });
+});
+
+// ---------- Eliminar (historia 10d) ----------
+
+it("«Eliminar» pide confirmación y, al confirmar, el gasto deja de verse en la lista", async () => {
+  let gastos: unknown[] = [GASTO];
+  serve();
+  server.use(
+    http.get(URL, () => HttpResponse.json(gastos)),
+    http.delete(`${URL}/1`, () => {
+      gastos = [];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.click(
+    await screen.findByRole("button", { name: "Eliminar FE-100" }),
+  );
+  const aviso = await screen.findByRole("alertdialog");
+  expect(
+    within(aviso).getByText(
+      "El gasto se oculta de la lista y no se puede restaurar.",
+    ),
+  ).toBeInTheDocument();
+  await user.click(within(aviso).getByRole("button", { name: "Eliminar" }));
+
+  expect(
+    await screen.findByText("No tienes gastos registrados"),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+it("al cancelar «Eliminar», el gasto se queda", async () => {
+  serve([GASTO]);
+  let eliminado = false;
+  server.use(
+    http.delete(`${URL}/1`, () => {
+      eliminado = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.click(
+    await screen.findByRole("button", { name: "Eliminar FE-100" }),
+  );
+  const aviso = await screen.findByRole("alertdialog");
+  await user.click(within(aviso).getByRole("button", { name: "Cancelar" }));
+
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+  );
+  expect(screen.getByRole("cell", { name: "FE-100" })).toBeInTheDocument();
+  expect(eliminado).toBe(false);
+});
+
+it("muestra el motivo cuando el backend rechaza eliminar", async () => {
+  serve([GASTO]);
+  server.use(
+    http.delete(`${URL}/1`, () =>
+      HttpResponse.json(
+        { error: "not_found", message: "Gasto con id 1 no encontrado" },
+        { status: 404 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.click(
+    await screen.findByRole("button", { name: "Eliminar FE-100" }),
+  );
+  const aviso = await screen.findByRole("alertdialog");
+  await user.click(within(aviso).getByRole("button", { name: "Eliminar" }));
+
+  expect(
+    await within(aviso).findByText("Gasto con id 1 no encontrado"),
+  ).toBeInTheDocument();
 });

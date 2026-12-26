@@ -11,6 +11,7 @@ import {
   ExpenseDocumentSaveError,
   useCreateExpense,
 } from "../hooks/useCreateExpense";
+import { useDeleteExpense } from "../hooks/useDeleteExpense";
 import { useExpenses } from "../hooks/useExpenses";
 import { useRemoveExpenseDocument } from "../hooks/useRemoveExpenseDocument";
 import { useUpdateExpense } from "../hooks/useUpdateExpense";
@@ -19,6 +20,7 @@ import type { Expense } from "../types";
 
 const GENERIC_ERROR = "No se pudo registrar el gasto. Intenta de nuevo.";
 const GENERIC_UPDATE_ERROR = "No se pudo guardar el gasto. Intenta de nuevo.";
+const GENERIC_DELETE_ERROR = "No se pudo eliminar el gasto. Intenta de nuevo.";
 const GENERIC_REMOVE_ERROR = "No se pudo quitar el documento. Intenta de nuevo.";
 const GENERIC_UPLOAD_ERROR =
   "No se pudo adjuntar el documento. Intenta de nuevo.";
@@ -31,6 +33,9 @@ export function ExpensesPage() {
   const uploadDocument = useUploadExpenseDocument();
   const removeDocument = useRemoveExpenseDocument();
   const updateExpense = useUpdateExpense();
+  const deleteExpense = useDeleteExpense();
+  // El gasto que se está por eliminar: mientras no sea null, la confirmación está abierta
+  const [deleting, setDeleting] = useState<Expense | null>(null);
   // El gasto que se está editando: mientras no sea null, el diálogo «Editar gasto» está abierto
   const [editing, setEditing] = useState<Expense | null>(null);
   // El gasto cuyo documento se está por quitar: mientras no sea null, la confirmación está abierta
@@ -82,6 +87,19 @@ export function ExpensesPage() {
     removeDocument.reset();
   }
 
+  function handleConfirmDelete() {
+    if (!deleting) {
+      return;
+    }
+    deleteExpense.mutate(deleting.id, { onSuccess: () => setDeleting(null) });
+  }
+
+  // Al cerrar se limpia el error, para que el siguiente gasto no herede el mensaje del anterior
+  function closeDeleteDialog() {
+    setDeleting(null);
+    deleteExpense.reset();
+  }
+
   function closeEditDialog() {
     setEditing(null);
     updateExpense.reset();
@@ -122,6 +140,7 @@ export function ExpensesPage() {
           <ExpenseTable
             expenses={pageGastos}
             onEdit={setEditing}
+            onDelete={setDeleting}
             onUploadDocument={(expense, file) =>
               uploadDocument.mutate({ id: expense.id, file })
             }
@@ -174,6 +193,45 @@ export function ExpensesPage() {
                     onClick={handleConfirmRemove}
                   >
                     Quitar
+                  </Button>
+                </HStack>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
+      )}
+
+      {deleting && (
+        <Dialog.Root
+          role="alertdialog"
+          open
+          onOpenChange={(details) => !details.open && closeDeleteDialog()}
+        >
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Eliminar el gasto {deleting.numero_documento}</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Text>El gasto se oculta de la lista y no se puede restaurar.</Text>
+                {deleteExpense.isError && (
+                  <Text color="fg.error" mt="2">
+                    {backendMessage(deleteExpense.error) ?? GENERIC_DELETE_ERROR}
+                  </Text>
+                )}
+              </Dialog.Body>
+              <Dialog.Footer>
+                <HStack>
+                  <Button variant="outline" onClick={closeDeleteDialog}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    colorPalette="red"
+                    loading={deleteExpense.isPending}
+                    onClick={handleConfirmDelete}
+                  >
+                    Eliminar
                   </Button>
                 </HStack>
               </Dialog.Footer>

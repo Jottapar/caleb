@@ -32,6 +32,11 @@ def update_expense(
     return service.update_expense(session, expense_id, empresa_id, data)
 
 
+@router.delete("/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_expense(expense_id: int, session: SessionDep, empresa_id: CurrentCompanyId):
+    service.delete_expense(session, expense_id, empresa_id)
+
+
 @router.put("/{expense_id}/document", status_code=status.HTTP_204_NO_CONTENT)
 def upload_expense_document(
     expense_id: int,
