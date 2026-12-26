@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Numeric
+from sqlalchemy import DateTime, Index, Numeric
 from sqlmodel import Field
 
 from app.core.mixins import AuditMixin
@@ -11,6 +11,10 @@ class TechnicalSheet(AuditMixin, table=True):
     """Lo que se vende: un producto armado con insumos y mano de obra. Su costo no se guarda."""
 
     __tablename__ = "fichas_tecnicas"
+    # El codigo no se repite en la empresa, tambien en la base (decision del 2026-12-26)
+    __table_args__ = (
+        Index("uq_fichas_tecnicas_empresa_codigo", "empresa_id", "codigo", unique=True),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     empresa_id: int = Field(foreign_key="empresas.id")
