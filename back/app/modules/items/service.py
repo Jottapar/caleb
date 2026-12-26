@@ -157,6 +157,20 @@ def _validate_not_used_by_any_sheet(session: Session, item: Item) -> None:
         raise BusinessError(in_use_message("eliminar", item.nombre, nombres, "lo"))
 
 
+def lock_items(session: Session, item_ids: list[int]) -> None:
+    """Bloquea las filas de esos productos hasta el commit, antes de validar sus existencias: otra
+    peticion que quiera bloquear alguno de ellos espera a que esta termine, y al seguir suma las
+    existencias que ya dejo la primera. Asi dos ventas a la vez no venden la misma ultima unidad.
+
+    Se bloquean en orden de id: si una peticion tomara Pan y luego Leche y otra Leche y luego Pan,
+    cada una esperaria a la otra para siempre, y Postgres cancelaria una con un error."""
+    if not item_ids:
+        return
+    session.exec(
+        select(Item.id).where(Item.id.in_(item_ids)).order_by(Item.id).with_for_update()
+    ).all()
+
+
 def get_stock(session: Session, item_id: int) -> Decimal:
     signo = case((InventoryMovement.tipo == "salida", -1), else_=1)
     total = session.exec(

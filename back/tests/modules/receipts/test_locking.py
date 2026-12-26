@@ -1,8 +1,9 @@
 """Toda operacion que escribe sobre un recibo (abonar, cancelar, cambiar el vencimiento) bloquea su
-fila con SELECT ... FOR UPDATE antes de validar. Si una sola no bloqueara, dos peticiones a la vez
-podrian validar contra datos viejos: dos cancelaciones del mismo recibo pasarian las dos la
-validacion de "emitido" y devolverian dos veces el inventario, y un abono que entra mientras se
-cancela quedaria activo en un recibo anulado.
+fila con SELECT ... FOR UPDATE antes de validar, y vender bloquea ademas los productos que
+descuenta. Si una sola no bloqueara, dos peticiones a la vez podrian validar contra datos viejos:
+dos cancelaciones del mismo recibo pasarian las dos la validacion de "emitido" y devolverian dos
+veces el inventario, un abono que entra mientras se cancela quedaria activo en un recibo anulado, y
+dos ventas a la vez de la ultima unidad la venderian dos veces, dejando las existencias en negativo.
 
 Los tests no lanzan dos peticiones a la vez: cada test corre en una transaccion que nunca se
 confirma, y otra conexion no veria el recibo para chocar con el. Lo que si se puede comprobar es
@@ -15,21 +16,27 @@ from sqlalchemy import event
 from app.core import dates
 from tests.modules.receipts.test_router import (
     URL,
+    _create_cliente,
+    _create_item,
+    _create_sheet,
     _credit_receipt,
     _csrf_headers,
+    _gel,
     _patch_due_date,
     _post_payment,
+    _post_receipt,
     _RelojA11pmEnBogota,
 )
 
 
 @contextmanager
 def _sql_sent(connection):
-    """Junta en una lista cada sentencia SQL que sale por la conexion mientras dura el `with`."""
-    enviadas: list[str] = []
+    """Junta en una lista cada sentencia SQL que sale por la conexion mientras dura el `with`, con
+    sus parametros: (sentencia, parametros)."""
+    enviadas: list[tuple[str, dict]] = []
 
     def guardar(conn, cursor, statement, parameters, context, executemany):
-        enviadas.append(statement)
+        enviadas.append((statement, parameters))
 
     event.listen(connection, "before_cursor_execute", guardar)
     try:
@@ -38,9 +45,20 @@ def _sql_sent(connection):
         event.remove(connection, "before_cursor_execute", guardar)
 
 
-def _locks_the_receipt(enviadas: list[str]) -> bool:
+def _locks_the_receipt(enviadas: list[tuple[str, dict]]) -> bool:
     """True si alguna sentencia leyo el recibo bloqueando su fila."""
-    return any("FROM recibos" in sql and "FOR UPDATE" in sql for sql in enviadas)
+    return any("FROM recibos" in sql and "FOR UPDATE" in sql for sql, _ in enviadas)
+
+
+def _locked_item_ids(enviadas: list[tuple[str, dict]]) -> set[int]:
+    """Los ids de productos que se bloquearon en orden de id. Solo cuenta el bloqueo con
+    ORDER BY: sin orden fijo, dos ventas podrian trabarse esperando cada una a la otra."""
+    return {
+        valor
+        for sql, parametros in enviadas
+        if "FROM items" in sql and "ORDER BY items.id" in sql and "FOR UPDATE" in sql
+        for valor in parametros.values()
+    }
 
 
 def test_register_payment_locks_the_receipt(logged_in_client, session, connection):
@@ -75,3 +93,41 @@ def test_change_due_date_locks_the_receipt(logged_in_client, session, connection
 
     assert response.status_code == 200
     assert _locks_the_receipt(enviadas)
+
+
+def test_create_receipt_locks_the_items_it_sells(logged_in_client, session, connection):
+    cliente_id = _create_cliente(logged_in_client)
+    pan = _create_item(logged_in_client, session, nombre="Pan")
+    queso = _create_item(logged_in_client, session, nombre="Queso")
+
+    with _sql_sent(connection) as enviadas:
+        # El queso va primero: el bloqueo va por id, no en el orden en que llegan las lineas
+        response = _post_receipt(
+            logged_in_client,
+            cliente_id,
+            lineas=[
+                {"item_id": item["id"], "unidad": item["unidad_venta"], "cantidad": "1", "precio_unitario": item["precio_venta"]}
+                for item in (queso, pan)
+            ],
+        )
+
+    assert response.status_code == 201
+    assert _locked_item_ids(enviadas) == {pan["id"], queso["id"]}
+
+
+def test_create_receipt_locks_the_supplies_of_its_sheets(logged_in_client, session, connection):
+    cliente_id = _create_cliente(logged_in_client)
+    gel = _gel(logged_in_client, session)
+    ficha = _create_sheet(logged_in_client, session, [(gel, "0.5")])
+
+    with _sql_sent(connection) as enviadas:
+        response = _post_receipt(
+            logged_in_client,
+            cliente_id,
+            lineas_fichas=[
+                {"ficha_tecnica_id": ficha["id"], "cantidad": "1", "precio_unitario": ficha["precio_venta"]}
+            ],
+        )
+
+    assert response.status_code == 201
+    assert _locked_item_ids(enviadas) == {gel["id"]}

@@ -731,6 +731,11 @@ def _validate_stock_to_return(
     for linea, item in nuevas:
         cantidad = to_item_unit(linea.cantidad, linea.unidad, item.unidad, item.contenido)
         devuelve[item.id] = devuelve.get(item.id, Decimal(0)) - cantidad
+    # Se bloquean los que se devuelven antes de sumar sus existencias: si a la vez se venden, una
+    # de las dos peticiones espera y valida contra lo que dejo la otra
+    items_service.lock_items(
+        session, [item_id for item_id, cantidad in devuelve.items() if cantidad > 0]
+    )
     sin_alcance = sorted(
         session.get(Item, item_id).nombre
         for item_id, cantidad in devuelve.items()

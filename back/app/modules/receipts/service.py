@@ -150,6 +150,9 @@ def _get_sheet_for_line(session: Session, sheet_id: int, empresa_id: int) -> Tec
 
 def _validate_stock(session: Session, demanda: dict[int, Decimal]) -> None:
     """`demanda` es item_id -> cuanto necesita TODO el recibo de ese item (suelto + insumos)."""
+    # Bloqueados antes de sumar: si otra venta se lleva la ultima unidad a la vez, esta espera y
+    # al seguir ve que ya no alcanza
+    items_service.lock_items(session, list(demanda))
     for item_id, necesario in demanda.items():
         if items_service.get_stock(session, item_id) < necesario:
             item = session.get(Item, item_id)
