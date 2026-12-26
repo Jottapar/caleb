@@ -114,6 +114,12 @@ Cada una tiene su motivo escrito en `06. Decisiones.md`; aquí va el resumen eje
 - **Sin enums y sin índices por ahora.** Los valores válidos van en un comentario de la columna y
   **los valida el backend**: roles, tipos, estados, condiciones, orígenes, y la unicidad de códigos
   y números por empresa.
+- **Única excepción: la unicidad de códigos y números también va en la base**, con un `unique`
+  (que crea un índice). El backend sigue validando para dar el mensaje claro, y además atrapa el
+  `UniqueViolation` de la base y responde el mismo mensaje, como ya hace el correo del usuario. Los
+  consecutivos (`R-0001`, `P0001`, `S0001`, `F0001`, `FCC0001`) bloquean la fila de la empresa
+  antes de calcular el siguiente. La lista está en `03. Modelo de Datos.md` («Unicidad en la
+  base»).
 - **Las líneas guardan copia** del nombre, precio, costo e impuesto al momento de vender o comprar.
   Si después cambia el precio o el costo del ítem o la ficha, los documentos viejos no cambian.
 - **Borrado lógico.** Eliminar marca `deleted_at`; nunca se borra físicamente. El filtro de
