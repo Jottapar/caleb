@@ -1,6 +1,8 @@
+from collections import defaultdict
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from app.core.dates import today_in_colombia
@@ -33,7 +35,7 @@ from app.modules.technical_sheets.models import (
 )
 from app.modules.technical_sheets.queries import active_sheets
 from app.modules.technical_sheets.service import sheet_cost
-from app.modules.third_parties.models import ThirdParty
+from app.modules.third_parties.models import ThirdParty, ThirdPartyBankAccount
 from app.modules.third_parties.service import (
     active_third_parties,
     is_third_party_account,
@@ -379,70 +381,121 @@ def get_balance(session: Session, receipt: Receipt) -> Decimal:
     return receipt.total - get_paid(session, receipt)
 
 
+def _read_many(session: Session, receipts: list[Receipt]) -> list[ReceiptRead]:
+    """Arma la respuesta de varios recibos con un numero fijo de consultas, no unas cuantas por
+    recibo: las lineas, las lineas de fichas, los pagos y los clientes (con su cuenta y su banco) de
+    todos se leen de una vez con `IN (...)` y despues se reparten por recibo en memoria."""
+    if not receipts:
+        return []
+    ids = [receipt.id for receipt in receipts]
+
+    lineas_por_recibo: dict[int, list[ReceiptItemLine]] = defaultdict(list)
+    for linea in session.exec(
+        select(ReceiptItemLine)
+        .where(ReceiptItemLine.recibo_id.in_(ids))
+        .order_by(ReceiptItemLine.id)
+    ).all():
+        lineas_por_recibo[linea.recibo_id].append(linea)
+
+    fichas_por_recibo: dict[int, list[ReceiptSheetLine]] = defaultdict(list)
+    for linea in session.exec(
+        select(ReceiptSheetLine)
+        .where(ReceiptSheetLine.recibo_id.in_(ids))
+        .order_by(ReceiptSheetLine.id)
+    ).all():
+        fichas_por_recibo[linea.recibo_id].append(linea)
+
+    # Del mas viejo al mas nuevo, como `_active_payments`: el resumen depende de ese orden
+    pagos_por_recibo: dict[int, list[AccountReceivablePayment]] = defaultdict(list)
+    for pago in session.exec(
+        select(AccountReceivablePayment)
+        .where(
+            AccountReceivablePayment.recibo_id.in_(ids),
+            AccountReceivablePayment.estado == "activo",
+        )
+        .order_by(AccountReceivablePayment.fecha, AccountReceivablePayment.id)
+    ).all():
+        pagos_por_recibo[pago.recibo_id].append(pago)
+
+    # Sin el filtro de eliminados, como antes con `session.get`: un recibo viejo conserva los datos
+    # de su cliente. `selectinload` trae su cuenta y el banco de la cuenta en dos consultas para
+    # todos, en vez de una por cliente cuando `third_party_account` las tocara.
+    clientes = {
+        cliente.id: cliente
+        for cliente in session.exec(
+            select(ThirdParty)
+            .where(ThirdParty.id.in_({receipt.tercero_id for receipt in receipts}))
+            .options(
+                selectinload(ThirdParty.cuentas_bancarias).selectinload(
+                    ThirdPartyBankAccount.banco
+                )
+            )
+        ).all()
+    }
+
+    hoy = today_in_colombia()
+    respuestas = []
+    for receipt in receipts:
+        # El costo de la linea y los margenes se calculan con el precio y el costo copiados al
+        # vender (historia 4j): no se guardan.
+        lineas_read = [
+            ReceiptItemLineRead(
+                **linea.model_dump(),
+                costo_total=round_two_decimals(linea.costo_unitario * linea.cantidad),
+                margen=_margin(linea.precio_unitario, linea.costo_unitario),
+            )
+            for linea in lineas_por_recibo[receipt.id]
+        ]
+        lineas_fichas_read = [
+            ReceiptSheetLineRead(
+                **linea.model_dump(),
+                costo_total=round_two_decimals(linea.costo_unitario * linea.cantidad),
+                margen=_margin(linea.precio_unitario, linea.costo_unitario),
+            )
+            for linea in fichas_por_recibo[receipt.id]
+        ]
+        costo_total = sum(
+            (linea.costo_total for linea in [*lineas_read, *lineas_fichas_read]), Decimal(0)
+        )
+        cliente = clientes[receipt.tercero_id]
+        activos = pagos_por_recibo[receipt.id]
+        pagado = _sum_payments(activos)
+        saldo = receipt.total - pagado
+        # Vencido (historia 5g): emitido, todavia debe y su vencimiento es anterior a hoy en
+        # Colombia. El que vence hoy no esta vencido. Uno anulado nunca: al anularlo sus pagos se
+        # anulan y vuelve a "deber" su total. Uno de contado tampoco: nace pagado. Se calcula, no
+        # se guarda.
+        vencido = receipt.estado == "emitido" and saldo > 0 and receipt.fecha_vencimiento < hoy
+        respuestas.append(
+            ReceiptRead(
+                **receipt.model_dump(),
+                cliente_nombre=cliente.nombre,
+                cliente_documento=cliente.documento,
+                cliente_email=cliente.email,
+                cliente_telefono=cliente.telefono,
+                cliente_direccion=cliente.direccion,
+                cliente_cuenta=third_party_account(cliente),
+                pagado=pagado,
+                saldo=saldo,
+                vencido=vencido,
+                pagos=_payments_with_remaining(receipt, activos),
+                costo_total=costo_total,
+                margen=_margin(receipt.subtotal, costo_total),
+                lineas=lineas_read,
+                lineas_fichas=lineas_fichas_read,
+            )
+        )
+    return respuestas
+
+
 def _with_lines(session: Session, receipt: Receipt) -> ReceiptRead:
-    lineas = session.exec(
-        select(ReceiptItemLine).where(ReceiptItemLine.recibo_id == receipt.id)
-    ).all()
-    lineas_fichas = session.exec(
-        select(ReceiptSheetLine).where(ReceiptSheetLine.recibo_id == receipt.id)
-    ).all()
-    # El costo de la linea y los margenes se calculan con el precio y el costo copiados al vender
-    # (historia 4j): no se guardan.
-    lineas_read = [
-        ReceiptItemLineRead(
-            **linea.model_dump(),
-            costo_total=round_two_decimals(linea.costo_unitario * linea.cantidad),
-            margen=_margin(linea.precio_unitario, linea.costo_unitario),
-        )
-        for linea in lineas
-    ]
-    lineas_fichas_read = [
-        ReceiptSheetLineRead(
-            **linea.model_dump(),
-            costo_total=round_two_decimals(linea.costo_unitario * linea.cantidad),
-            margen=_margin(linea.precio_unitario, linea.costo_unitario),
-        )
-        for linea in lineas_fichas
-    ]
-    costo_total = sum(
-        (linea.costo_total for linea in [*lineas_read, *lineas_fichas_read]), Decimal(0)
-    )
-    # `session.get` lee al cliente sin el filtro de eliminados: un recibo viejo conserva sus datos.
-    cliente = session.get(ThirdParty, receipt.tercero_id)
-    # Los pagos activos se leen una sola vez: de ellos salen lo pagado, la deuda y el resumen
-    activos = _active_payments(session, receipt)
-    pagado = _sum_payments(activos)
-    saldo = receipt.total - pagado
-    # Vencido (historia 5g): emitido, todavia debe y su vencimiento es anterior a hoy en Colombia.
-    # El que vence hoy no esta vencido. Uno anulado nunca: al anularlo sus pagos se anulan y
-    # vuelve a "deber" su total. Uno de contado tampoco: nace pagado. Se calcula, no se guarda.
-    vencido = (
-        receipt.estado == "emitido"
-        and saldo > 0
-        and receipt.fecha_vencimiento < today_in_colombia()
-    )
-    return ReceiptRead(
-        **receipt.model_dump(),
-        cliente_nombre=cliente.nombre,
-        cliente_documento=cliente.documento,
-        cliente_email=cliente.email,
-        cliente_telefono=cliente.telefono,
-        cliente_direccion=cliente.direccion,
-        cliente_cuenta=third_party_account(cliente),
-        pagado=pagado,
-        saldo=saldo,
-        vencido=vencido,
-        pagos=_payments_with_remaining(receipt, activos),
-        costo_total=costo_total,
-        margen=_margin(receipt.subtotal, costo_total),
-        lineas=lineas_read,
-        lineas_fichas=lineas_fichas_read,
-    )
+    """La respuesta de un solo recibo, por el mismo camino que las listas."""
+    return _read_many(session, [receipt])[0]
 
 
 def list_receipts(session: Session, empresa_id: int) -> list[ReceiptRead]:
     receipts = session.exec(select(Receipt).where(Receipt.empresa_id == empresa_id)).all()
-    return [_with_lines(session, receipt) for receipt in receipts]
+    return _read_many(session, list(receipts))
 
 
 def list_accounts_receivable(session: Session, empresa_id: int) -> list[ReceiptRead]:
@@ -457,7 +510,7 @@ def list_accounts_receivable(session: Session, empresa_id: int) -> list[ReceiptR
             Receipt.condicion == "credito",
         )
     ).all()
-    return [_with_lines(session, receipt) for receipt in receipts]
+    return _read_many(session, list(receipts))
 
 
 def _get_receipt(session: Session, receipt_id: int, empresa_id: int) -> Receipt:
