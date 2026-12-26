@@ -3,8 +3,10 @@ import { useState } from "react";
 
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
+import { normalizeText } from "../../../shared/lib/normalizeText";
 import { useExpenseTypes } from "../../expenseTypes";
 import { useThirdParties } from "../../thirdParties";
+import { ExpenseFilters } from "../components/ExpenseFilters";
 import { ExpenseForm } from "../components/ExpenseForm";
 import { ExpenseTable } from "../components/ExpenseTable";
 import {
@@ -25,6 +27,37 @@ const GENERIC_REMOVE_ERROR = "No se pudo quitar el documento. Intenta de nuevo."
 const GENERIC_UPLOAD_ERROR =
   "No se pudo adjuntar el documento. Intenta de nuevo.";
 
+type ExpenseFilterValues = {
+  texto: string;
+  tipoGastoId: string;
+  desde: string;
+  hasta: string;
+};
+
+const NO_FILTERS: ExpenseFilterValues = {
+  texto: "",
+  tipoGastoId: "",
+  desde: "",
+  hasta: "",
+};
+
+// Busca en la descripción, el acreedor y el número de factura, sin mayúsculas ni tildes, y filtra
+// por tipo y por fecha (desde y hasta, inclusivas). Las fechas son texto "AAAA-MM-DD", así que
+// comparar el texto es comparar las fechas. No reordena: la lista ya llega ordenada del backend.
+function filterExpenses(gastos: Expense[], filters: ExpenseFilterValues) {
+  const buscado = normalizeText(filters.texto);
+  return gastos.filter(
+    (gasto) =>
+      [gasto.descripcion, gasto.tercero_nombre, gasto.numero_documento].some(
+        (campo) => normalizeText(campo).includes(buscado),
+      ) &&
+      (!filters.tipoGastoId ||
+        gasto.tipo_gasto_id === Number(filters.tipoGastoId)) &&
+      (!filters.desde || gasto.fecha >= filters.desde) &&
+      (!filters.hasta || gasto.fecha <= filters.hasta),
+  );
+}
+
 export function ExpensesPage() {
   const expenses = useExpenses();
   const expenseTypes = useExpenseTypes();
@@ -43,6 +76,7 @@ export function ExpensesPage() {
   const [creating, setCreating] = useState(false);
   // El aviso de un gasto que se registró sin su documento; queda encima de la lista
   const [documentWarning, setDocumentWarning] = useState<string | null>(null);
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -59,8 +93,9 @@ export function ExpensesPage() {
       thirdParty.id === editing?.tercero_id,
   );
 
-  // La lista ya llega ordenada del backend; aquí solo se corta la página
-  const gastos = expenses.data ?? [];
+  // La lista ya llega ordenada del backend; aquí se filtra y se corta la página
+  const todosLosGastos = expenses.data ?? [];
+  const gastos = filterExpenses(todosLosGastos, filters);
   const totalPages = Math.max(1, Math.ceil(gastos.length / pageSize));
   // Si la página quedó fuera de rango (por ejemplo, al ampliar a 50), se muestra la última
   const currentPage = Math.min(page, totalPages);
@@ -68,6 +103,17 @@ export function ExpensesPage() {
     (currentPage - 1) * pageSize,
     currentPage * pageSize,
   );
+
+  // Cambiar un filtro vuelve a la primera página: la que se veía puede no existir en el resultado
+  function changeFilter(field: keyof ExpenseFilterValues, value: string) {
+    setFilters((current) => ({ ...current, [field]: value }));
+    setPage(1);
+  }
+
+  function clearFilters() {
+    setFilters(NO_FILTERS);
+    setPage(1);
+  }
 
   function handlePageSizeChange(newPageSize: number) {
     setPageSize(newPageSize);
@@ -129,6 +175,23 @@ export function ExpensesPage() {
       )}
       {expenses.data?.length === 0 && (
         <Text color="fg.muted">No tienes gastos registrados</Text>
+      )}
+      {todosLosGastos.length > 0 && (
+        <ExpenseFilters
+          expenseTypes={expenseTypes.data ?? []}
+          texto={filters.texto}
+          onTextoChange={(texto) => changeFilter("texto", texto)}
+          tipoGastoId={filters.tipoGastoId}
+          onTipoGastoIdChange={(id) => changeFilter("tipoGastoId", id)}
+          desde={filters.desde}
+          onDesdeChange={(fecha) => changeFilter("desde", fecha)}
+          hasta={filters.hasta}
+          onHastaChange={(fecha) => changeFilter("hasta", fecha)}
+          onClear={clearFilters}
+        />
+      )}
+      {todosLosGastos.length > 0 && gastos.length === 0 && (
+        <Text color="fg.muted">No hay gastos que coincidan con los filtros</Text>
       )}
       {gastos.length > 0 && (
         <>

@@ -808,3 +808,133 @@ it("muestra el motivo cuando el backend rechaza eliminar", async () => {
     await within(aviso).findByText("Gasto con id 1 no encontrado"),
   ).toBeInTheDocument();
 });
+
+// ---------- Buscar y filtrar (historia 10i) ----------
+
+// Tres gastos para filtrar: cambian la descripción, el acreedor, el número, el tipo y la fecha.
+const PARA_FILTRAR = [
+  { ...GASTO, id: 1, descripcion: "Publicación en redes" },
+  {
+    ...GASTO,
+    id: 2,
+    numero_documento: "FC-200",
+    tercero_nombre: "Energía Eléctrica S.A.",
+    descripcion: "Luz de noviembre",
+    tipo_gasto_id: 1,
+    tipo_gasto_nombre: "Administrativo",
+    fecha: "2026-11-15",
+  },
+  {
+    ...GASTO,
+    id: 3,
+    numero_documento: "AB-300",
+    descripcion: "Arriendo del local",
+    tipo_gasto_id: 1,
+    tipo_gasto_nombre: "Administrativo",
+    fecha: "2026-11-30",
+  },
+];
+
+// Los números de factura de las filas que se ven, en orden.
+function visibleNumbers() {
+  return screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((fila) => within(fila).getAllByRole("cell")[1].textContent);
+}
+
+async function renderFilterable(user: ReturnType<typeof userEvent.setup>) {
+  serve(PARA_FILTRAR);
+  renderPage();
+  await screen.findByRole("cell", { name: "FE-100" });
+  return user;
+}
+
+it("«Buscar» encuentra por descripción sin importar mayúsculas ni tildes", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Buscar"), "PUBLICACION");
+
+  expect(visibleNumbers()).toEqual(["FE-100"]);
+});
+
+it("«Buscar» encuentra por acreedor", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Buscar"), "energia");
+
+  expect(visibleNumbers()).toEqual(["FC-200"]);
+});
+
+it("«Buscar» encuentra por número de factura", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Buscar"), "ab-3");
+
+  expect(visibleNumbers()).toEqual(["AB-300"]);
+});
+
+it("filtra por tipo de gasto", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.selectOptions(
+    screen.getByLabelText("Tipo de gasto"),
+    "Administrativo",
+  );
+
+  expect(visibleNumbers()).toEqual(["FC-200", "AB-300"]);
+});
+
+it("filtra por fecha desde y hasta, las dos inclusivas", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Desde"), "2026-11-30");
+  await user.type(screen.getByLabelText("Hasta"), "2026-12-01");
+
+  expect(visibleNumbers()).toEqual(["FE-100", "AB-300"]);
+});
+
+it("los filtros se combinan con la búsqueda", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Buscar"), "arrendador");
+  await user.selectOptions(
+    screen.getByLabelText("Tipo de gasto"),
+    "Administrativo",
+  );
+
+  expect(visibleNumbers()).toEqual(["AB-300"]);
+});
+
+it("al cambiar un filtro, la paginación vuelve a la primera página", async () => {
+  const doce = Array.from({ length: 12 }, (_, index) => ({
+    ...GASTO,
+    id: index + 1,
+    numero_documento: `FE-${index + 1}`,
+  }));
+  serve(doce);
+  const user = userEvent.setup();
+  renderPage();
+  await screen.findByRole("cell", { name: "FE-1" });
+  await user.click(screen.getByRole("button", { name: /página siguiente/i }));
+  expect(screen.getByText("Mostrando 11–12 de 12")).toBeInTheDocument();
+
+  await user.type(screen.getByLabelText("Buscar"), "FE");
+
+  expect(screen.getByText("Mostrando 1–10 de 12")).toBeInTheDocument();
+});
+
+it("si ningún gasto coincide, lo dice, y «Limpiar filtros» vuelve a la lista completa", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Buscar"), "no existe");
+
+  expect(
+    screen.getByText("No hay gastos que coincidan con los filtros"),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("cell")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+
+  expect(visibleNumbers()).toEqual(["FE-100", "FC-200", "AB-300"]);
+});
