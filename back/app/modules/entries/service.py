@@ -1,3 +1,6 @@
+from datetime import date
+from decimal import Decimal
+
 from sqlmodel import Session, select
 
 from app.core.dates import today_in_colombia
@@ -49,21 +52,34 @@ def _get_entry_type(session: Session, tipo_entrada_id: int, empresa_id: int) -> 
     return tipo
 
 
-def create_entry(session: Session, empresa_id: int, data: EntryCreate) -> EntryRead:
-    logger.debug(f"Creando entrada de {data.monto}")
-    if data.monto <= 0:
+def _validate_amount_and_date(monto: Decimal, fecha: date) -> None:
+    if monto <= 0:
         raise BusinessError("El monto de la entrada debe ser mayor que 0")
-    validate_no_thousands_separator(data.monto)
-    if data.fecha > today_in_colombia():
+    validate_no_thousands_separator(monto)
+    if fecha > today_in_colombia():
         raise BusinessError("La fecha de la entrada no puede ser posterior a hoy")
-    if data.medio != CASH and not is_active_bank(session, data.medio):
+
+
+def _validate_medio(session: Session, medio: str) -> None:
+    """Solo vale "Efectivo" o el nombre de un banco activo del catalogo."""
+    if medio != CASH and not is_active_bank(session, medio):
         raise BusinessError("Medio de pago invalido")
-    if len(data.descripcion) > MAX_DESCRIPTION_LENGTH:
+
+
+def _validate_lengths(descripcion: str, referencia: str) -> None:
+    if len(descripcion) > MAX_DESCRIPTION_LENGTH:
         raise BusinessError(
             f"La descripcion de la entrada no puede tener mas de {MAX_DESCRIPTION_LENGTH} caracteres"
         )
-    if len(data.referencia) > MAX_REFERENCE_LENGTH:
+    if len(referencia) > MAX_REFERENCE_LENGTH:
         raise BusinessError(f"La referencia no puede tener mas de {MAX_REFERENCE_LENGTH} caracteres")
+
+
+def create_entry(session: Session, empresa_id: int, data: EntryCreate) -> EntryRead:
+    logger.debug(f"Creando entrada de {data.monto}")
+    _validate_amount_and_date(data.monto, data.fecha)
+    _validate_medio(session, data.medio)
+    _validate_lengths(data.descripcion, data.referencia)
     tipo = _get_entry_type(session, data.tipo_entrada_id, empresa_id)
     entry = Entry(
         empresa_id=empresa_id,
