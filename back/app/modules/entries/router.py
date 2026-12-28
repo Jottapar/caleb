@@ -16,3 +16,8 @@ router = APIRouter(
 @router.post("", response_model=EntryRead, status_code=status.HTTP_201_CREATED)
 def create_entry(data: EntryCreate, session: SessionDep, empresa_id: CurrentCompanyId):
     return service.create_entry(session, empresa_id, data)
+
+
+@router.get("", response_model=list[EntryRead])
+def list_entries(session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.list_entries(session, empresa_id)

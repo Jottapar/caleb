@@ -18,6 +18,7 @@ class EntryCreate(SQLModel):
 class EntryRead(SQLModel):
     id: int
     tipo_entrada_id: int
+    tipo_entrada_nombre: str  # → "Préstamo"
     fecha: date
     monto: Decimal
     medio: str

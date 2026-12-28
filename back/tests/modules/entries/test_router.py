@@ -5,6 +5,7 @@ import pytest
 
 from sqlmodel import select
 
+from app.core.mixins import utc_now
 from app.modules.banks.models import Bank
 from app.modules.companies.models import Company
 from app.modules.entries.models import Entry
@@ -62,6 +63,7 @@ def test_create_entry_returns_201_with_its_data(logged_in_client):
     assert response.json() == {
         "id": response.json()["id"],
         "tipo_entrada_id": tipo_id,
+        "tipo_entrada_nombre": "Aporte de socio",
         "fecha": FECHA,
         "monto": "5000000.00",
         "medio": "Efectivo",
@@ -182,3 +184,72 @@ def test_create_entry_returns_422_when_description_or_reference_is_too_long(
     response = _post(logged_in_client, _entry(logged_in_client, **{campo: "a" * largo}))
 
     _assert_rejected(session, response, 422, message)
+
+
+# ---------- Listar (historia 11b) ----------
+
+
+def _descripciones(logged_in_client) -> list[str]:
+    return [entrada["descripcion"] for entrada in logged_in_client.get(URL).json()]
+
+
+def test_list_entries_returns_newest_date_first_and_latest_registered_on_ties(logged_in_client):
+    _post(logged_in_client, _entry(logged_in_client, fecha="2026-11-20", descripcion="Vieja"))
+    _post(logged_in_client, _entry(logged_in_client, fecha="2026-12-05", descripcion="Primera del 5"))
+    _post(logged_in_client, _entry(logged_in_client, fecha="2026-12-05", descripcion="Segunda del 5"))
+    _post(logged_in_client, _entry(logged_in_client, fecha="2026-12-01", descripcion="Del 1"))
+
+    response = logged_in_client.get(URL)
+
+    assert response.status_code == 200
+    assert _descripciones(logged_in_client) == ["Segunda del 5", "Primera del 5", "Del 1", "Vieja"]
+
+
+def test_list_entries_includes_the_type_name(logged_in_client):
+    prestamo_id = _type_id(logged_in_client, "Préstamo")
+    _post(logged_in_client, _entry(logged_in_client, tipo_entrada_id=prestamo_id))
+
+    entrada = logged_in_client.get(URL).json()[0]
+
+    assert entrada["tipo_entrada_id"] == prestamo_id
+    assert entrada["tipo_entrada_nombre"] == "Préstamo"
+
+
+def test_list_entries_hides_deleted_entries(logged_in_client, session):
+    _post(logged_in_client, _entry(logged_in_client, descripcion="Viva"))
+    eliminada_id = _post(logged_in_client, _entry(logged_in_client, descripcion="Eliminada")).json()["id"]
+    # Eliminar llega con la 11d: aqui se marca directo en la base
+    eliminada = session.get(Entry, eliminada_id)
+    eliminada.deleted_at = utc_now()
+    session.add(eliminada)
+    session.commit()
+
+    assert _descripciones(logged_in_client) == ["Viva"]
+
+
+def test_list_entries_hides_other_companies_entries(logged_in_client, session):
+    otra = Company(nombre="Otra empresa")
+    session.add(otra)
+    session.flush()
+    tipo_ajeno = EntryType(empresa_id=otra.id, nombre="Ajeno")
+    session.add(tipo_ajeno)
+    session.flush()
+    session.add(
+        Entry(
+            empresa_id=otra.id,
+            tipo_entrada_id=tipo_ajeno.id,
+            fecha=FECHA,
+            monto="100",
+            medio="Efectivo",
+            descripcion="Ajena",
+        )
+    )
+    session.flush()
+
+    assert "Ajena" not in _descripciones(logged_in_client)
+
+
+def test_list_entries_requires_authentication(client):
+    response = client.get(URL)
+
+    assert response.status_code == 401

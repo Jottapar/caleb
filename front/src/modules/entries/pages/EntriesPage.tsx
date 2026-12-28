@@ -1,134 +1,97 @@
-import { Button, Field, Heading, Input, NativeSelect, Stack, Text } from "@chakra-ui/react";
-import { useState, type FormEvent } from "react";
+import { Button, Dialog, HStack, Heading, Stack, Text } from "@chakra-ui/react";
+import { useState } from "react";
 
+import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useEntryTypes } from "../../entryTypes";
 import { useBanks } from "../../thirdParties";
+import { EntryForm } from "../components/EntryForm";
+import { EntryTable } from "../components/EntryTable";
 import { useCreateEntry } from "../hooks/useCreateEntry";
-
-const EMPTY = {
-  tipoEntradaId: "",
-  fecha: "",
-  monto: "",
-  medio: "",
-  descripcion: "",
-  referencia: "",
-};
+import { useEntries } from "../hooks/useEntries";
 
 const GENERIC_ERROR = "No se pudo registrar la entrada. Intenta de nuevo.";
 
 export function EntriesPage() {
+  const entries = useEntries();
   const entryTypes = useEntryTypes();
   const banks = useBanks();
   const createEntry = useCreateEntry();
-  const [values, setValues] = useState(EMPTY);
+  const [creating, setCreating] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
-  function change(field: keyof typeof EMPTY, value: string) {
-    setValues((current) => ({ ...current, [field]: value }));
+  // La lista ya llega ordenada del backend; aquí solo se corta la página
+  const entradas = entries.data ?? [];
+  const totalPages = Math.max(1, Math.ceil(entradas.length / pageSize));
+  // Si la página quedó fuera de rango (por ejemplo, al ampliar a 50), se muestra la última
+  const currentPage = Math.min(page, totalPages);
+  const pageEntradas = entradas.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  function handlePageSizeChange(newPageSize: number) {
+    setPageSize(newPageSize);
+    setPage(1);
   }
 
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    // Se manda tal cual: las reglas (obligatorios, monto, fecha, medio) las valida el backend
-    createEntry.mutate(
-      {
-        tipo_entrada_id: Number(values.tipoEntradaId),
-        fecha: values.fecha,
-        monto: values.monto,
-        medio: values.medio,
-        descripcion: values.descripcion,
-        referencia: values.referencia,
-      },
-      { onSuccess: () => setValues(EMPTY) },
-    );
+  // Al cerrar se limpia el error, para que el siguiente intento no herede el mensaje anterior
+  function closeDialog() {
+    setCreating(false);
+    createEntry.reset();
   }
 
   return (
     <Stack gap="6">
-      <Heading size="xl">Entradas</Heading>
+      <HStack justify="space-between">
+        <Heading size="xl">Entradas</Heading>
+        <Button colorPalette="brand" onClick={() => setCreating(true)}>
+          Registrar entrada
+        </Button>
+      </HStack>
 
-      <form noValidate onSubmit={handleSubmit}>
-        <Stack gap="4" maxW="md">
-          <Field.Root>
-            <Field.Label>Tipo de entrada</Field.Label>
-            <NativeSelect.Root>
-              <NativeSelect.Field
-                value={values.tipoEntradaId}
-                onChange={(event) => change("tipoEntradaId", event.target.value)}
-              >
-                <option value="">Elige un tipo de entrada</option>
-                {(entryTypes.data ?? []).map((tipo) => (
-                  <option key={tipo.id} value={tipo.id}>
-                    {tipo.nombre}
-                  </option>
-                ))}
-              </NativeSelect.Field>
-            </NativeSelect.Root>
-          </Field.Root>
+      {entries.isPending && <Text color="fg.muted">Cargando tus entradas…</Text>}
+      {entries.isError && (
+        <Text color="fg.error">No pudimos cargar tus entradas. Intenta de nuevo.</Text>
+      )}
+      {entries.data?.length === 0 && <Text color="fg.muted">No tienes entradas registradas</Text>}
+      {entradas.length > 0 && (
+        <>
+          <EntryTable entries={pageEntradas} />
+          <TablePagination
+            count={entradas.length}
+            page={currentPage}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={handlePageSizeChange}
+            itemsPerPageLabel="Entradas por página"
+          />
+        </>
+      )}
 
-          <Field.Root>
-            <Field.Label>Fecha</Field.Label>
-            <Input
-              type="date"
-              value={values.fecha}
-              onChange={(event) => change("fecha", event.target.value)}
-            />
-          </Field.Root>
-
-          <Field.Root>
-            <Field.Label>Monto</Field.Label>
-            <Input
-              inputMode="numeric"
-              value={values.monto}
-              // Solo dígitos: lo que no es número (puntos, letras, espacios) se descarta al escribir
-              onChange={(event) => change("monto", event.target.value.replace(/\D/g, ""))}
-            />
-          </Field.Root>
-
-          <Field.Root>
-            <Field.Label>Medio</Field.Label>
-            <NativeSelect.Root>
-              <NativeSelect.Field
-                value={values.medio}
-                onChange={(event) => change("medio", event.target.value)}
-              >
-                <option value="">Elige un medio</option>
-                <option value="Efectivo">Efectivo</option>
-                {(banks.data ?? []).map((bank) => (
-                  <option key={bank.id} value={bank.nombre}>
-                    {bank.nombre}
-                  </option>
-                ))}
-              </NativeSelect.Field>
-            </NativeSelect.Root>
-          </Field.Root>
-
-          <Field.Root>
-            <Field.Label>Descripción</Field.Label>
-            <Input
-              value={values.descripcion}
-              onChange={(event) => change("descripcion", event.target.value)}
-            />
-          </Field.Root>
-
-          <Field.Root>
-            <Field.Label>Referencia</Field.Label>
-            <Input
-              value={values.referencia}
-              onChange={(event) => change("referencia", event.target.value)}
-            />
-          </Field.Root>
-
-          {createEntry.isError && (
-            <Text color="fg.error">{backendMessage(createEntry.error) ?? GENERIC_ERROR}</Text>
-          )}
-          {createEntry.isSuccess && <Text color="fg.success">Entrada registrada</Text>}
-
-          <Button type="submit" colorPalette="brand" alignSelf="start" loading={createEntry.isPending}>
-            Registrar entrada
-          </Button>
-        </Stack>
-      </form>
+      {creating && (
+        <Dialog.Root open onOpenChange={(details) => !details.open && closeDialog()}>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Registrar entrada</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <EntryForm
+                  entryTypes={entryTypes.data ?? []}
+                  banks={banks.data ?? []}
+                  onSubmit={(data) => createEntry.mutate(data, { onSuccess: closeDialog })}
+                  isSubmitting={createEntry.isPending}
+                  errorMessage={
+                    createEntry.isError
+                      ? (backendMessage(createEntry.error) ?? GENERIC_ERROR)
+                      : null
+                  }
+                />
+              </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
+      )}
     </Stack>
   );
 }

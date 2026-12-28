@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -8,9 +8,21 @@ import { EntriesPage } from "./EntriesPage";
 
 const URL = "/api/v1/entries";
 
-// El catálogo que necesita el formulario: tipos de entrada de la empresa y bancos activos.
-function serveCatalogs() {
+const ENTRADA = {
+  id: 1,
+  tipo_entrada_id: 1,
+  tipo_entrada_nombre: "Préstamo",
+  fecha: "2026-12-01",
+  monto: "10000000.00",
+  medio: "Bancolombia",
+  descripcion: "Préstamo del banco",
+  referencia: "TR-55",
+};
+
+// El catálogo que necesita el formulario (tipos de entrada y bancos activos) y la lista.
+function serveCatalogs(entradas: unknown[] = []) {
   server.use(
+    http.get(URL, () => HttpResponse.json(entradas)),
     http.get("/api/v1/entry-types", () =>
       HttpResponse.json([
         { id: 1, nombre: "Préstamo", activo: true },
@@ -25,37 +37,49 @@ function renderPage() {
   renderWithProviders([{ path: "/", element: <EntriesPage /> }]);
 }
 
-it("registra la entrada con un banco, muestra «Entrada registrada» y vacía el formulario", async () => {
+// Abre el diálogo de registrar y espera a que el formulario tenga sus catálogos.
+async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Registrar entrada" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Préstamo" });
+  await within(dialog).findByRole("option", { name: "Bancolombia" });
+  return dialog;
+}
+
+it("al registrar una entrada desde el diálogo, se cierra y la entrada aparece en la lista", async () => {
+  let entradas: unknown[] = [];
   serveCatalogs();
   let enviado: unknown;
   server.use(
+    http.get(URL, () => HttpResponse.json(entradas)),
     http.post(URL, async ({ request }) => {
       enviado = await request.json();
-      return HttpResponse.json({ id: 1 }, { status: 201 });
+      entradas = [ENTRADA];
+      return HttpResponse.json(ENTRADA, { status: 201 });
     }),
   );
-  renderPage();
-  await screen.findByRole("option", { name: "Préstamo" });
-  await screen.findByRole("option", { name: "Bancolombia" });
+  const user = userEvent.setup();
 
-  await userEvent.selectOptions(screen.getByLabelText(/tipo de entrada/i), "Préstamo");
-  await userEvent.type(screen.getByLabelText(/fecha/i), "2026-12-01");
-  await userEvent.type(screen.getByLabelText(/monto/i), "10000000");
-  await userEvent.selectOptions(screen.getByLabelText(/medio/i), "Bancolombia");
-  await userEvent.type(screen.getByLabelText(/descripción/i), "Préstamo del banco");
-  await userEvent.click(screen.getByRole("button", { name: /registrar entrada/i }));
+  const dialog = await openDialog(user);
+  await user.selectOptions(within(dialog).getByLabelText(/tipo de entrada/i), "Préstamo");
+  await user.type(within(dialog).getByLabelText(/fecha/i), "2026-12-01");
+  await user.type(within(dialog).getByLabelText(/monto/i), "10000000");
+  await user.selectOptions(within(dialog).getByLabelText(/medio/i), "Bancolombia");
+  await user.type(within(dialog).getByLabelText(/descripción/i), "Préstamo del banco");
+  await user.type(within(dialog).getByLabelText(/referencia/i), "TR-55");
+  await user.click(within(dialog).getByRole("button", { name: "Registrar entrada" }));
 
-  expect(await screen.findByText("Entrada registrada")).toBeInTheDocument();
+  expect(await screen.findByRole("cell", { name: "TR-55" })).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(enviado).toEqual({
     tipo_entrada_id: 1,
     fecha: "2026-12-01",
     monto: "10000000",
     medio: "Bancolombia",
     descripcion: "Préstamo del banco",
-    referencia: "",
+    referencia: "TR-55",
   });
-  expect(screen.getByLabelText(/monto/i)).toHaveValue("");
-  expect(screen.getByLabelText(/tipo de entrada/i)).toHaveValue("");
 });
 
 it("muestra el mensaje de la API cuando rechaza la entrada", async () => {
@@ -71,13 +95,77 @@ it("muestra el mensaje de la API cuando rechaza la entrada", async () => {
       ),
     ),
   );
-  renderPage();
-  await screen.findByRole("option", { name: "Préstamo" });
+  const user = userEvent.setup();
 
-  await userEvent.click(screen.getByRole("button", { name: /registrar entrada/i }));
+  const dialog = await openDialog(user);
+  await user.click(within(dialog).getByRole("button", { name: "Registrar entrada" }));
 
   expect(
-    await screen.findByText("La fecha de la entrada no puede ser posterior a hoy"),
+    await within(dialog).findByText("La fecha de la entrada no puede ser posterior a hoy"),
   ).toBeInTheDocument();
-  expect(screen.queryByText("Entrada registrada")).not.toBeInTheDocument();
+});
+
+// ---------- Listar (historia 11b) ----------
+
+it("muestra las entradas con fecha, tipo, descripción, medio, referencia y monto", async () => {
+  serveCatalogs([ENTRADA]);
+
+  renderPage();
+
+  const fila = (await screen.findByRole("cell", { name: "TR-55" })).closest("tr")!;
+  const celdas = within(fila)
+    .getAllByRole("cell")
+    .map((celda) => celda.textContent);
+  expect(celdas).toEqual([
+    "2026-12-01",
+    "Préstamo",
+    "Préstamo del banco",
+    "Bancolombia",
+    "TR-55",
+    "10.000.000 COP",
+  ]);
+});
+
+it("pagina de a 10 y deja ampliar a 50", async () => {
+  const doce = Array.from({ length: 12 }, (_, index) => ({
+    ...ENTRADA,
+    id: index + 1,
+    referencia: `TR-${index + 1}`,
+  }));
+  serveCatalogs(doce);
+  const user = userEvent.setup();
+
+  renderPage();
+
+  // 10 entradas más la fila del encabezado
+  expect(await screen.findAllByRole("row")).toHaveLength(11);
+  await user.selectOptions(screen.getByLabelText("Entradas por página"), "50");
+  expect(screen.getAllByRole("row")).toHaveLength(13);
+});
+
+it("muestra un mensaje cuando no hay entradas", async () => {
+  serveCatalogs();
+
+  renderPage();
+
+  expect(await screen.findByText("No tienes entradas registradas")).toBeInTheDocument();
+});
+
+it("muestra un mensaje cuando la lista no carga", async () => {
+  serveCatalogs();
+  server.use(
+    http.get(URL, () =>
+      HttpResponse.json(
+        { error: "internal_error", message: "Error interno del servidor" },
+        { status: 500 },
+      ),
+    ),
+  );
+
+  renderPage();
+
+  expect(
+    await screen.findByText("No pudimos cargar tus entradas. Intenta de nuevo."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("No tienes entradas registradas")).not.toBeInTheDocument();
 });
