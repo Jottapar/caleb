@@ -4,6 +4,7 @@ import { createBrowserRouter, Link as RouterLink } from "react-router-dom";
 
 import { CompanyName, LoginPage, LogoutButton, RequireAuth } from "../modules/auth";
 import { CompanyPage } from "../modules/company";
+import { EntryTypesPage } from "../modules/entryTypes";
 import { ExpenseTypesPage } from "../modules/expenseTypes";
 import { ExpensesPage } from "../modules/expenses";
 import { HomePage } from "../modules/home";
@@ -54,6 +55,9 @@ const nav = (
     </Link>
     <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
       <RouterLink to="/tipos-de-gasto">Tipos de gasto</RouterLink>
+    </Link>
+    <Link asChild color="white" fontWeight="medium" px="2" py="1" borderRadius="md" bg="whiteAlpha.100">
+      <RouterLink to="/tipos-de-entrada">Tipos de entrada</RouterLink>
     </Link>
     {/* Empresa es un submenú: sus datos y sus usuarios son dos páginas distintas. */}
     <Menu.Root>
@@ -116,6 +120,7 @@ export const router = createBrowserRouter([
       { path: "cuentas-por-pagar", element: <AccountsPayablePage /> },
       { path: "gastos", element: <ExpensesPage /> },
       { path: "tipos-de-gasto", element: <ExpenseTypesPage /> },
+      { path: "tipos-de-entrada", element: <EntryTypesPage /> },
       { path: "empresa", element: <CompanyPage /> },
       { path: "empresa/usuarios", element: <UsersPage /> },
     ],
