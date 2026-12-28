@@ -357,6 +357,9 @@ async function renderFilterable(user: ReturnType<typeof userEvent.setup>) {
   serveCatalogs(PARA_FILTRAR);
   renderPage();
   await screen.findByRole("cell", { name: "TR-100" });
+  // Los tipos llegan en otra petición: se espera a que el filtro ya los tenga, para que elegir
+  // «Préstamo» no dependa de cuál de las dos respuestas llegue primero
+  await screen.findByRole("option", { name: "Préstamo" });
   return user;
 }
 
