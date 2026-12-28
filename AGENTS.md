@@ -129,7 +129,9 @@ Cada una tiene su motivo escrito en `06. Decisiones.md`; aquí va el resumen eje
   `active_items()`, `active_sheets()`), y toda consulta de registros vivos parte de ella, también
   las que cruzan tablas; nunca se escribe `deleted_at` a mano en una consulta. Listar y buscar
   los ocultan; el historial (recibos, compras, reportes) los sigue mostrando. Desactivar (`activo`)
-  es otra cosa y se mantiene.
+  es otra cosa y se mantiene. **Única excepción: los catálogos `tipos_gasto` y `tipos_entrada`**,
+  que se borran físicamente (sin `deleted_at` ni `deleted_by_id`) y no se eliminan si ya tienen
+  documentos que los usan.
 - `empresa_id` en casi todas las tablas. Toda consulta filtra por la empresa del usuario.
 
 ### Alcance
