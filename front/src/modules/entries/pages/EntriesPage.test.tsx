@@ -311,3 +311,126 @@ it("al cancelar «Eliminar», la entrada se queda", async () => {
   expect(screen.getByRole("cell", { name: "TR-55" })).toBeInTheDocument();
   expect(borradas).toBe(0);
 });
+
+// ---------- Buscar y filtrar (historia 11f) ----------
+
+// Tres entradas para filtrar: dos préstamos (id 1) y un aporte de socio (id 2), en tres fechas.
+const PARA_FILTRAR = [
+  {
+    ...ENTRADA,
+    id: 1,
+    tipo_entrada_id: 1,
+    tipo_entrada_nombre: "Préstamo",
+    fecha: "2026-12-01",
+    descripcion: "Préstamo de libre inversión",
+    referencia: "TR-100",
+  },
+  {
+    ...ENTRADA,
+    id: 2,
+    tipo_entrada_id: 2,
+    tipo_entrada_nombre: "Aporte de socio",
+    fecha: "2026-11-30",
+    descripcion: "Aporte de Ana",
+    referencia: "CONS-200",
+  },
+  {
+    ...ENTRADA,
+    id: 3,
+    tipo_entrada_id: 1,
+    tipo_entrada_nombre: "Préstamo",
+    fecha: "2026-11-29",
+    descripcion: "Crédito de Juan",
+    referencia: "TR-300",
+  },
+];
+
+// Las referencias de las filas que se ven, en orden (la referencia es la quinta columna).
+function visibleReferences() {
+  return screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((fila) => within(fila).getAllByRole("cell")[4].textContent);
+}
+
+async function renderFilterable(user: ReturnType<typeof userEvent.setup>) {
+  serveCatalogs(PARA_FILTRAR);
+  renderPage();
+  await screen.findByRole("cell", { name: "TR-100" });
+  return user;
+}
+
+it("«Buscar» encuentra por descripción sin importar mayúsculas ni tildes", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Buscar"), "LIBRE INVERSION");
+
+  expect(visibleReferences()).toEqual(["TR-100"]);
+});
+
+it("«Buscar» encuentra por referencia", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Buscar"), "cons-2");
+
+  expect(visibleReferences()).toEqual(["CONS-200"]);
+});
+
+it("filtra por tipo de entrada", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.selectOptions(screen.getByLabelText("Tipo de entrada"), "Préstamo");
+
+  expect(visibleReferences()).toEqual(["TR-100", "TR-300"]);
+});
+
+it("filtra por fecha desde y hasta, las dos inclusivas", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Desde"), "2026-11-30");
+  await user.type(screen.getByLabelText("Hasta"), "2026-12-01");
+
+  expect(visibleReferences()).toEqual(["TR-100", "CONS-200"]);
+});
+
+it("los filtros se combinan con la búsqueda", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  // "de" está en las tres descripciones; el tipo deja solo una
+  await user.type(screen.getByLabelText("Buscar"), "de");
+  await user.selectOptions(screen.getByLabelText("Tipo de entrada"), "Aporte de socio");
+
+  expect(visibleReferences()).toEqual(["CONS-200"]);
+});
+
+it("al cambiar un filtro, la paginación vuelve a la primera página", async () => {
+  const doce = Array.from({ length: 12 }, (_, index) => ({
+    ...ENTRADA,
+    id: index + 1,
+    referencia: `TR-${index + 1}`,
+  }));
+  serveCatalogs(doce);
+  const user = userEvent.setup();
+  renderPage();
+  await screen.findByRole("cell", { name: "TR-1" });
+  await user.click(screen.getByRole("button", { name: /página siguiente/i }));
+  expect(screen.getByText("Mostrando 11–12 de 12")).toBeInTheDocument();
+
+  await user.type(screen.getByLabelText("Buscar"), "TR");
+
+  expect(screen.getByText("Mostrando 1–10 de 12")).toBeInTheDocument();
+});
+
+it("si ninguna entrada coincide, lo dice, y «Limpiar filtros» vuelve a la lista completa", async () => {
+  const user = await renderFilterable(userEvent.setup());
+
+  await user.type(screen.getByLabelText("Buscar"), "no existe");
+
+  expect(screen.getByText("No hay entradas que coincidan con los filtros")).toBeInTheDocument();
+  expect(screen.queryByRole("cell")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+
+  expect(visibleReferences()).toEqual(["TR-100", "CONS-200", "TR-300"]);
+  expect(screen.getByLabelText("Buscar")).toHaveValue("");
+});

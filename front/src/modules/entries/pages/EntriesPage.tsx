@@ -4,8 +4,10 @@ import { useState } from "react";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { formatCop } from "../../../shared/lib/formatters";
+import { normalizeText } from "../../../shared/lib/normalizeText";
 import { useEntryTypes } from "../../entryTypes";
 import { useBanks } from "../../thirdParties";
+import { EntryFilters } from "../components/EntryFilters";
 import { EntryForm } from "../components/EntryForm";
 import { EntryTable } from "../components/EntryTable";
 import { useCreateEntry } from "../hooks/useCreateEntry";
@@ -16,6 +18,23 @@ import type { Entry } from "../types";
 
 const GENERIC_ERROR = "No se pudo registrar la entrada. Intenta de nuevo.";
 const GENERIC_UPDATE_ERROR = "No se pudo guardar la entrada. Intenta de nuevo.";
+
+const NO_FILTERS = { texto: "", tipoEntradaId: "", desde: "", hasta: "" };
+
+type EntryFilterValues = typeof NO_FILTERS;
+
+function filterEntries(entradas: Entry[], filters: EntryFilterValues) {
+  const buscado = normalizeText(filters.texto);
+  return entradas.filter((entrada) =>
+    [entrada.descripcion, entrada.referencia].some((campo) =>
+      normalizeText(campo).includes(buscado),
+    ) &&
+    (!filters.tipoEntradaId || entrada.tipo_entrada_id === Number(filters.tipoEntradaId)) &&
+    // Las fechas "AAAA-MM-DD" se comparan como texto: el orden alfabético es el cronológico
+    (!filters.desde || entrada.fecha >= filters.desde) &&
+    (!filters.hasta || entrada.fecha <= filters.hasta),
+  );
+}
 
 export function EntriesPage() {
   const entries = useEntries();
@@ -29,6 +48,7 @@ export function EntriesPage() {
   const [editing, setEditing] = useState<Entry | null>(null);
   // La entrada que se está por eliminar: mientras no sea null, la confirmación está abierta
   const [deleting, setDeleting] = useState<Entry | null>(null);
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -43,12 +63,24 @@ export function EntriesPage() {
       ? [...activeBanks, { id: 0, nombre: editing.medio }]
       : activeBanks;
 
-  // La lista ya llega ordenada del backend; aquí solo se corta la página
-  const entradas = entries.data ?? [];
+  // La lista ya llega ordenada del backend; aquí se filtra y se corta la página
+  const todasLasEntradas = entries.data ?? [];
+  const entradas = filterEntries(todasLasEntradas, filters);
   const totalPages = Math.max(1, Math.ceil(entradas.length / pageSize));
   // Si la página quedó fuera de rango (por ejemplo, al ampliar a 50), se muestra la última
   const currentPage = Math.min(page, totalPages);
   const pageEntradas = entradas.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  // Cambiar un filtro vuelve a la primera página: la que se veía puede no existir en el resultado
+  function changeFilter(field: keyof EntryFilterValues, value: string) {
+    setFilters((current) => ({ ...current, [field]: value }));
+    setPage(1);
+  }
+
+  function clearFilters() {
+    setFilters(NO_FILTERS);
+    setPage(1);
+  }
 
   function handlePageSizeChange(newPageSize: number) {
     setPageSize(newPageSize);
@@ -88,6 +120,23 @@ export function EntriesPage() {
         <Text color="fg.error">No pudimos cargar tus entradas. Intenta de nuevo.</Text>
       )}
       {entries.data?.length === 0 && <Text color="fg.muted">No tienes entradas registradas</Text>}
+      {todasLasEntradas.length > 0 && (
+        <EntryFilters
+          entryTypes={entryTypes.data ?? []}
+          texto={filters.texto}
+          onTextoChange={(texto) => changeFilter("texto", texto)}
+          tipoEntradaId={filters.tipoEntradaId}
+          onTipoEntradaIdChange={(id) => changeFilter("tipoEntradaId", id)}
+          desde={filters.desde}
+          onDesdeChange={(fecha) => changeFilter("desde", fecha)}
+          hasta={filters.hasta}
+          onHastaChange={(fecha) => changeFilter("hasta", fecha)}
+          onClear={clearFilters}
+        />
+      )}
+      {todasLasEntradas.length > 0 && entradas.length === 0 && (
+        <Text color="fg.muted">No hay entradas que coincidan con los filtros</Text>
+      )}
       {entradas.length > 0 && (
         <>
           <EntryTable entries={pageEntradas} onEdit={setEditing} onDelete={setDeleting} />
