@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -123,7 +123,7 @@ it("muestra las entradas con fecha, tipo, descripción, medio, referencia y mont
     "Bancolombia",
     "TR-55",
     "10.000.000 COP",
-    "Editar",
+    "EditarEliminar",
   ]);
 });
 
@@ -261,4 +261,53 @@ it("muestra el mensaje de la API cuando rechaza la edición", async () => {
   ).toBeInTheDocument();
   // El diálogo sigue abierto para corregir el dato
   expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+// ---------- Eliminar (historia 11d) ----------
+
+it("elimina una entrada al confirmar en el diálogo", async () => {
+  let entradas: unknown[] = [ENTRADA, { ...ENTRADA, id: 2, referencia: "TR-77" }];
+  serveCatalogs();
+  server.use(
+    http.get(URL, () => HttpResponse.json(entradas)),
+    http.delete(`${URL}/:id`, ({ params }) => {
+      entradas = entradas.filter((entrada) => (entrada as { id: number }).id !== Number(params.id));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  const fila = (await screen.findByRole("cell", { name: "TR-55" })).closest("tr")!;
+  await user.click(within(fila).getByRole("button", { name: "Eliminar" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getByText(/no se puede restaurar/i)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Eliminar" }));
+
+  await waitFor(() =>
+    expect(screen.queryByRole("cell", { name: "TR-55" })).not.toBeInTheDocument(),
+  );
+  expect(screen.getByRole("cell", { name: "TR-77" })).toBeInTheDocument();
+});
+
+it("al cancelar «Eliminar», la entrada se queda", async () => {
+  serveCatalogs([ENTRADA]);
+  let borradas = 0;
+  server.use(
+    http.delete(`${URL}/:id`, () => {
+      borradas += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  const fila = (await screen.findByRole("cell", { name: "TR-55" })).closest("tr")!;
+  await user.click(within(fila).getByRole("button", { name: "Eliminar" }));
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("cell", { name: "TR-55" })).toBeInTheDocument();
+  expect(borradas).toBe(0);
 });

@@ -28,3 +28,8 @@ def update_entry(
     entry_id: int, data: EntryUpdate, session: SessionDep, empresa_id: CurrentCompanyId
 ):
     return service.update_entry(session, entry_id, empresa_id, data)
+
+
+@router.delete("/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_entry(entry_id: int, session: SessionDep, empresa_id: CurrentCompanyId):
+    service.delete_entry(session, entry_id, empresa_id)

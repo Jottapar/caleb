@@ -3,11 +3,13 @@ import { useState } from "react";
 
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
+import { formatCop } from "../../../shared/lib/formatters";
 import { useEntryTypes } from "../../entryTypes";
 import { useBanks } from "../../thirdParties";
 import { EntryForm } from "../components/EntryForm";
 import { EntryTable } from "../components/EntryTable";
 import { useCreateEntry } from "../hooks/useCreateEntry";
+import { useDeleteEntry } from "../hooks/useDeleteEntry";
 import { useEntries } from "../hooks/useEntries";
 import { useUpdateEntry } from "../hooks/useUpdateEntry";
 import type { Entry } from "../types";
@@ -21,9 +23,12 @@ export function EntriesPage() {
   const banks = useBanks();
   const createEntry = useCreateEntry();
   const updateEntry = useUpdateEntry();
+  const deleteEntry = useDeleteEntry();
   const [creating, setCreating] = useState(false);
   // La entrada que se está corrigiendo: mientras no sea null, el diálogo de editar está abierto
   const [editing, setEditing] = useState<Entry | null>(null);
+  // La entrada que se está por eliminar: mientras no sea null, la confirmación está abierta
+  const [deleting, setDeleting] = useState<Entry | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -62,6 +67,13 @@ export function EntriesPage() {
     updateEntry.reset();
   }
 
+  function handleConfirmDelete() {
+    if (!deleting) {
+      return;
+    }
+    deleteEntry.mutate(deleting.id, { onSuccess: () => setDeleting(null) });
+  }
+
   return (
     <Stack gap="6">
       <HStack justify="space-between">
@@ -78,7 +90,7 @@ export function EntriesPage() {
       {entries.data?.length === 0 && <Text color="fg.muted">No tienes entradas registradas</Text>}
       {entradas.length > 0 && (
         <>
-          <EntryTable entries={pageEntradas} onEdit={setEditing} />
+          <EntryTable entries={pageEntradas} onEdit={setEditing} onDelete={setDeleting} />
           <TablePagination
             count={entradas.length}
             page={currentPage}
@@ -140,6 +152,43 @@ export function EntriesPage() {
                   }
                 />
               </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
+      )}
+
+      {deleting && (
+        <Dialog.Root
+          role="alertdialog"
+          open
+          onOpenChange={(details) => !details.open && setDeleting(null)}
+        >
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Eliminar entrada</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Text>
+                  La entrada de {deleting.fecha} por {formatCop(deleting.monto)} se oculta de la
+                  lista y del flujo de caja. No se puede restaurar.
+                </Text>
+              </Dialog.Body>
+              <Dialog.Footer>
+                <HStack>
+                  <Button variant="outline" onClick={() => setDeleting(null)}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    colorPalette="red"
+                    loading={deleteEntry.isPending}
+                    onClick={handleConfirmDelete}
+                  >
+                    Eliminar
+                  </Button>
+                </HStack>
+              </Dialog.Footer>
             </Dialog.Content>
           </Dialog.Positioner>
         </Dialog.Root>

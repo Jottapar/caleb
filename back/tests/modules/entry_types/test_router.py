@@ -140,3 +140,25 @@ def test_delete_entry_type_returns_422_when_it_has_entries(logged_in_client):
         == "No se puede eliminar el tipo de entrada Préstamo porque tiene entradas"
     )
     assert "Préstamo" in _nombres(logged_in_client)
+
+
+def test_delete_entry_type_returns_422_when_its_entries_are_all_deleted(logged_in_client):
+    # El historial sigue usando el tipo de una entrada eliminada (historia 11d)
+    otro_id = _id_de(logged_in_client, "Otro")
+    entrada_id = logged_in_client.post(
+        "/api/v1/entries",
+        json={"tipo_entrada_id": otro_id, "fecha": "2026-12-01", "monto": "50000", "medio": "Efectivo"},
+        headers=_csrf_headers(logged_in_client),
+    ).json()["id"]
+    logged_in_client.delete(
+        f"/api/v1/entries/{entrada_id}", headers=_csrf_headers(logged_in_client)
+    )
+
+    response = logged_in_client.delete(f"{URL}/{otro_id}", headers=_csrf_headers(logged_in_client))
+
+    assert response.status_code == 422
+    assert (
+        response.json()["message"]
+        == "No se puede eliminar el tipo de entrada Otro porque tiene entradas"
+    )
+    assert "Otro" in _nombres(logged_in_client)

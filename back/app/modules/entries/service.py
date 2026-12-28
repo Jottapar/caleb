@@ -6,6 +6,7 @@ from sqlmodel import Session, select
 from app.core.dates import today_in_colombia
 from app.core.errors import BusinessError, NotFoundError
 from app.core.logger import logger
+from app.core.mixins import utc_now
 from app.core.validators import validate_no_thousands_separator
 from app.modules.banks.service import is_active_bank
 from app.modules.entries.models import Entry
@@ -129,3 +130,13 @@ def update_entry(session: Session, entry_id: int, empresa_id: int, data: EntryUp
     session.refresh(entry)
     logger.info(f"Entrada editada | id={entry.id}")
     return _read(entry, tipo.nombre)
+
+
+def delete_entry(session: Session, entry_id: int, empresa_id: int) -> None:
+    """Elimina una entrada (historia 11d): borrado logico que la oculta de la lista y del flujo de
+    caja. El autor lo llena la auditoria. No hay restaurar."""
+    entry = _get_entry(session, entry_id, empresa_id)
+    entry.deleted_at = utc_now()
+    session.add(entry)
+    session.commit()
+    logger.info(f"Entrada eliminada | id={entry.id}")
