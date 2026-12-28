@@ -9,17 +9,34 @@ import { EntryForm } from "../components/EntryForm";
 import { EntryTable } from "../components/EntryTable";
 import { useCreateEntry } from "../hooks/useCreateEntry";
 import { useEntries } from "../hooks/useEntries";
+import { useUpdateEntry } from "../hooks/useUpdateEntry";
+import type { Entry } from "../types";
 
 const GENERIC_ERROR = "No se pudo registrar la entrada. Intenta de nuevo.";
+const GENERIC_UPDATE_ERROR = "No se pudo guardar la entrada. Intenta de nuevo.";
 
 export function EntriesPage() {
   const entries = useEntries();
   const entryTypes = useEntryTypes();
   const banks = useBanks();
   const createEntry = useCreateEntry();
+  const updateEntry = useUpdateEntry();
   const [creating, setCreating] = useState(false);
+  // La entrada que se está corrigiendo: mientras no sea null, el diálogo de editar está abierto
+  const [editing, setEditing] = useState<Entry | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  // Al editar se ofrece también el banco actual aunque ya esté inactivo: así la entrada se corrige
+  // sin cambiarlo (el backend solo valida el medio si cambia), como el acreedor en gastos.
+  // Su id 0 no existe en el catálogo: solo sirve de key, porque el desplegable usa el nombre.
+  const activeBanks = banks.data ?? [];
+  const editBanks =
+    editing &&
+    editing.medio !== "Efectivo" &&
+    !activeBanks.some((bank) => bank.nombre === editing.medio)
+      ? [...activeBanks, { id: 0, nombre: editing.medio }]
+      : activeBanks;
 
   // La lista ya llega ordenada del backend; aquí solo se corta la página
   const entradas = entries.data ?? [];
@@ -39,6 +56,12 @@ export function EntriesPage() {
     createEntry.reset();
   }
 
+  // Al cerrar se limpia el error, para que la siguiente entrada no herede el mensaje anterior
+  function closeEditDialog() {
+    setEditing(null);
+    updateEntry.reset();
+  }
+
   return (
     <Stack gap="6">
       <HStack justify="space-between">
@@ -55,7 +78,7 @@ export function EntriesPage() {
       {entries.data?.length === 0 && <Text color="fg.muted">No tienes entradas registradas</Text>}
       {entradas.length > 0 && (
         <>
-          <EntryTable entries={pageEntradas} />
+          <EntryTable entries={pageEntradas} onEdit={setEditing} />
           <TablePagination
             count={entradas.length}
             page={currentPage}
@@ -84,6 +107,35 @@ export function EntriesPage() {
                   errorMessage={
                     createEntry.isError
                       ? (backendMessage(createEntry.error) ?? GENERIC_ERROR)
+                      : null
+                  }
+                />
+              </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Dialog.Root>
+      )}
+
+      {editing && (
+        <Dialog.Root open onOpenChange={(details) => !details.open && closeEditDialog()}>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Editar entrada</Dialog.Title>
+              </Dialog.Header>
+              <Dialog.Body>
+                <EntryForm
+                  entry={editing}
+                  entryTypes={entryTypes.data ?? []}
+                  banks={editBanks}
+                  onSubmit={(data) =>
+                    updateEntry.mutate({ id: editing.id, data }, { onSuccess: closeEditDialog })
+                  }
+                  isSubmitting={updateEntry.isPending}
+                  errorMessage={
+                    updateEntry.isError
+                      ? (backendMessage(updateEntry.error) ?? GENERIC_UPDATE_ERROR)
                       : null
                   }
                 />

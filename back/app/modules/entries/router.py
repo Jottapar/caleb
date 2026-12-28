@@ -4,7 +4,7 @@ from app.core.database import SessionDep
 from app.core.security import auth
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.entries import service
-from app.modules.entries.schemas import EntryCreate, EntryRead
+from app.modules.entries.schemas import EntryCreate, EntryRead, EntryUpdate
 
 router = APIRouter(
     prefix="/entries",
@@ -21,3 +21,10 @@ def create_entry(data: EntryCreate, session: SessionDep, empresa_id: CurrentComp
 @router.get("", response_model=list[EntryRead])
 def list_entries(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_entries(session, empresa_id)
+
+
+@router.patch("/{entry_id}", response_model=EntryRead)
+def update_entry(
+    entry_id: int, data: EntryUpdate, session: SessionDep, empresa_id: CurrentCompanyId
+):
+    return service.update_entry(session, entry_id, empresa_id, data)

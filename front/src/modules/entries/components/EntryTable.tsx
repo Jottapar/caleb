@@ -1,13 +1,14 @@
-import { Table } from "@chakra-ui/react";
+import { Button, Table } from "@chakra-ui/react";
 
 import { formatCop } from "../../../shared/lib/formatters";
 import type { Entry } from "../types";
 
 type Props = {
   entries: Entry[];
+  onEdit: (entry: Entry) => void;
 };
 
-export function EntryTable({ entries }: Props) {
+export function EntryTable({ entries, onEdit }: Props) {
   return (
     <Table.Root>
       <Table.Header>
@@ -18,6 +19,7 @@ export function EntryTable({ entries }: Props) {
           <Table.ColumnHeader>Medio</Table.ColumnHeader>
           <Table.ColumnHeader>Referencia</Table.ColumnHeader>
           <Table.ColumnHeader>Monto</Table.ColumnHeader>
+          <Table.ColumnHeader>Acciones</Table.ColumnHeader>
         </Table.Row>
       </Table.Header>
       <Table.Body>
@@ -29,6 +31,11 @@ export function EntryTable({ entries }: Props) {
             <Table.Cell>{entrada.medio}</Table.Cell>
             <Table.Cell>{entrada.referencia}</Table.Cell>
             <Table.Cell>{formatCop(entrada.monto)}</Table.Cell>
+            <Table.Cell>
+              <Button size="xs" variant="outline" onClick={() => onEdit(entrada)}>
+                Editar
+              </Button>
+            </Table.Cell>
           </Table.Row>
         ))}
       </Table.Body>

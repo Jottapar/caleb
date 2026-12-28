@@ -123,6 +123,7 @@ it("muestra las entradas con fecha, tipo, descripción, medio, referencia y mont
     "Bancolombia",
     "TR-55",
     "10.000.000 COP",
+    "Editar",
   ]);
 });
 
@@ -168,4 +169,96 @@ it("muestra un mensaje cuando la lista no carga", async () => {
     await screen.findByText("No pudimos cargar tus entradas. Intenta de nuevo."),
   ).toBeInTheDocument();
   expect(screen.queryByText("No tienes entradas registradas")).not.toBeInTheDocument();
+});
+
+// ---------- Editar (historia 11c) ----------
+
+// Abre «Editar» de la entrada con esa referencia y espera a que el formulario tenga sus catálogos.
+async function openEditDialog(user: ReturnType<typeof userEvent.setup>, referencia: string) {
+  renderPage();
+  const fila = (await screen.findByRole("cell", { name: referencia })).closest("tr")!;
+  await user.click(within(fila).getByRole("button", { name: "Editar" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("option", { name: "Aporte de socio" });
+  return dialog;
+}
+
+it("edita una entrada desde «Editar»: el diálogo se cierra y la lista muestra la entrada corregida", async () => {
+  let entradas: unknown[] = [ENTRADA];
+  serveCatalogs();
+  let enviado: unknown;
+  server.use(
+    http.get(URL, () => HttpResponse.json(entradas)),
+    http.patch(`${URL}/:id`, async ({ request }) => {
+      enviado = await request.json();
+      const corregida = { ...ENTRADA, referencia: "TR-56" };
+      entradas = [corregida];
+      return HttpResponse.json(corregida);
+    }),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openEditDialog(user, "TR-55");
+  const referencia = within(dialog).getByLabelText(/referencia/i);
+  await user.clear(referencia);
+  await user.type(referencia, "TR-56");
+  await user.click(within(dialog).getByRole("button", { name: "Guardar cambios" }));
+
+  expect(await screen.findByRole("cell", { name: "TR-56" })).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(enviado).toEqual({
+    tipo_entrada_id: 1,
+    fecha: "2026-12-01",
+    monto: "10000000",
+    medio: "Bancolombia",
+    descripcion: "Préstamo del banco",
+    referencia: "TR-56",
+  });
+});
+
+it("el formulario de editar empieza con los datos de la entrada", async () => {
+  serveCatalogs([ENTRADA]);
+  const user = userEvent.setup();
+
+  const dialog = await openEditDialog(user, "TR-55");
+
+  expect(within(dialog).getByLabelText(/tipo de entrada/i)).toHaveValue("1");
+  expect(within(dialog).getByLabelText(/fecha/i)).toHaveValue("2026-12-01");
+  expect(within(dialog).getByLabelText(/monto/i)).toHaveValue("10000000");
+  expect(within(dialog).getByLabelText(/medio/i)).toHaveValue("Bancolombia");
+  expect(within(dialog).getByLabelText(/descripción/i)).toHaveValue("Préstamo del banco");
+  expect(within(dialog).getByLabelText(/referencia/i)).toHaveValue("TR-55");
+});
+
+it("al editar, el desplegable del medio incluye el banco actual aunque esté inactivo", async () => {
+  // "Banco Viejo" ya no está entre los bancos activos que devuelve /banks
+  serveCatalogs([{ ...ENTRADA, medio: "Banco Viejo" }]);
+  const user = userEvent.setup();
+
+  const dialog = await openEditDialog(user, "TR-55");
+
+  expect(within(dialog).getByRole("option", { name: "Banco Viejo" })).toBeInTheDocument();
+  expect(within(dialog).getByLabelText(/medio/i)).toHaveValue("Banco Viejo");
+});
+
+it("muestra el mensaje de la API cuando rechaza la edición", async () => {
+  serveCatalogs([ENTRADA]);
+  server.use(
+    http.patch(`${URL}/:id`, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "El monto de la entrada debe ser mayor que 0" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openEditDialog(user, "TR-55");
+  await user.click(within(dialog).getByRole("button", { name: "Guardar cambios" }));
+
+  expect(
+    await within(dialog).findByText("El monto de la entrada debe ser mayor que 0"),
+  ).toBeInTheDocument();
+  // El diálogo sigue abierto para corregir el dato
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
 });

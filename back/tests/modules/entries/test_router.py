@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -251,5 +252,228 @@ def test_list_entries_hides_other_companies_entries(logged_in_client, session):
 
 def test_list_entries_requires_authentication(client):
     response = client.get(URL)
+
+    assert response.status_code == 401
+
+
+# ---------- Editar (historia 11c) ----------
+
+
+def _patch(logged_in_client, entry_id: int, body: dict):
+    return logged_in_client.patch(
+        f"{URL}/{entry_id}", json=body, headers=_csrf_headers(logged_in_client)
+    )
+
+
+def _created_id(logged_in_client, **overrides) -> int:
+    return _post(logged_in_client, _entry(logged_in_client, **overrides)).json()["id"]
+
+
+def test_update_entry_changes_the_fields_sent(logged_in_client, session):
+    session.add(Bank(nombre="Davivienda"))
+    session.commit()
+    entrada_id = _created_id(logged_in_client)
+    prestamo_id = _type_id(logged_in_client, "Préstamo")
+
+    response = _patch(
+        logged_in_client,
+        entrada_id,
+        {
+            "tipo_entrada_id": prestamo_id,
+            "fecha": "2026-11-15",
+            "monto": "7500000",
+            "medio": "Davivienda",
+            "descripcion": "Préstamo de libre inversión",
+            "referencia": "TR-99",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": entrada_id,
+        "tipo_entrada_id": prestamo_id,
+        "tipo_entrada_nombre": "Préstamo",
+        "fecha": "2026-11-15",
+        "monto": "7500000.00",
+        "medio": "Davivienda",
+        "descripcion": "Préstamo de libre inversión",
+        "referencia": "TR-99",
+    }
+    assert logged_in_client.get(URL).json() == [response.json()]
+
+
+def test_update_entry_keeps_the_fields_not_sent(logged_in_client):
+    entrada_id = _created_id(logged_in_client)
+    antes = logged_in_client.get(URL).json()[0]
+
+    response = _patch(logged_in_client, entrada_id, {"descripcion": "Aporte corregido"})
+
+    assert response.status_code == 200
+    assert response.json() == {**antes, "descripcion": "Aporte corregido"}
+
+
+def _assert_unchanged(logged_in_client, response, status_code, antes, message=None):
+    """La edicion rechazada responde el error y deja la entrada como estaba."""
+    assert response.status_code == status_code
+    if message is not None:
+        assert response.json()["message"] == message
+    assert logged_in_client.get(URL).json() == [antes]
+
+
+@pytest.mark.parametrize("monto", ["0", "-1"])
+def test_update_entry_returns_422_when_amount_is_not_greater_than_zero(logged_in_client, monto):
+    entrada_id = _created_id(logged_in_client)
+    antes = logged_in_client.get(URL).json()[0]
+
+    response = _patch(logged_in_client, entrada_id, {"monto": monto})
+
+    _assert_unchanged(
+        logged_in_client, response, 422, antes, "El monto de la entrada debe ser mayor que 0"
+    )
+
+
+def test_update_entry_returns_422_when_amount_has_thousands_separator(logged_in_client):
+    entrada_id = _created_id(logged_in_client)
+    antes = logged_in_client.get(URL).json()[0]
+
+    response = _patch(logged_in_client, entrada_id, {"monto": "20.000"})
+
+    _assert_unchanged(
+        logged_in_client,
+        response,
+        422,
+        antes,
+        "Escribe el monto sin puntos de miles, por ejemplo 20000",
+    )
+
+
+def test_update_entry_returns_422_when_date_is_after_today(logged_in_client):
+    entrada_id = _created_id(logged_in_client)
+    antes = logged_in_client.get(URL).json()[0]
+    manana = (_today_in_colombia() + timedelta(days=1)).isoformat()
+
+    response = _patch(logged_in_client, entrada_id, {"fecha": manana})
+
+    _assert_unchanged(
+        logged_in_client, response, 422, antes, "La fecha de la entrada no puede ser posterior a hoy"
+    )
+
+
+def test_update_entry_returns_404_when_entry_type_is_from_another_company(logged_in_client, session):
+    entrada_id = _created_id(logged_in_client)
+    antes = logged_in_client.get(URL).json()[0]
+    otra = Company(nombre="Otra empresa")
+    session.add(otra)
+    session.flush()
+    ajeno = EntryType(empresa_id=otra.id, nombre="Ajeno")
+    session.add(ajeno)
+    session.flush()
+
+    response = _patch(logged_in_client, entrada_id, {"tipo_entrada_id": ajeno.id})
+
+    _assert_unchanged(logged_in_client, response, 404, antes)
+
+
+@pytest.mark.parametrize("medio", ["", "Sin registrar", "Banco Inventado", "Banco Cerrado"])
+def test_update_entry_returns_422_when_new_payment_method_is_not_cash_nor_an_active_bank(
+    logged_in_client, session, medio
+):
+    session.add(Bank(nombre="Banco Cerrado", activo=False))
+    session.commit()
+    entrada_id = _created_id(logged_in_client)
+    antes = logged_in_client.get(URL).json()[0]
+
+    response = _patch(logged_in_client, entrada_id, {"medio": medio})
+
+    _assert_unchanged(logged_in_client, response, 422, antes, "Medio de pago invalido")
+
+
+@pytest.mark.parametrize(
+    ("campo", "largo", "message"),
+    [
+        ("descripcion", 256, "La descripcion de la entrada no puede tener mas de 255 caracteres"),
+        ("referencia", 101, "La referencia no puede tener mas de 100 caracteres"),
+    ],
+)
+def test_update_entry_returns_422_when_description_or_reference_is_too_long(
+    logged_in_client, campo, largo, message
+):
+    entrada_id = _created_id(logged_in_client)
+    antes = logged_in_client.get(URL).json()[0]
+
+    response = _patch(logged_in_client, entrada_id, {campo: "a" * largo})
+
+    _assert_unchanged(logged_in_client, response, 422, antes, message)
+
+
+def test_update_entry_keeps_a_payment_method_whose_bank_was_deactivated(logged_in_client, session):
+    banco = Bank(nombre="Banco Viejo")
+    session.add(banco)
+    session.commit()
+    entrada_id = _created_id(logged_in_client, medio="Banco Viejo")
+    # El banco se desactiva despues de registrar la entrada
+    banco.activo = False
+    session.add(banco)
+    session.commit()
+
+    # El formulario manda todos los campos, tambien el medio que no cambio
+    response = _patch(
+        logged_in_client,
+        entrada_id,
+        {**_entry(logged_in_client, medio="Banco Viejo"), "descripcion": "Corregida"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["medio"] == "Banco Viejo"
+    assert response.json()["descripcion"] == "Corregida"
+
+
+def test_update_entry_returns_404_when_it_belongs_to_another_company(logged_in_client, session):
+    otra = Company(nombre="Otra empresa")
+    session.add(otra)
+    session.flush()
+    tipo_ajeno = EntryType(empresa_id=otra.id, nombre="Ajeno")
+    session.add(tipo_ajeno)
+    session.flush()
+    ajena = Entry(
+        empresa_id=otra.id,
+        tipo_entrada_id=tipo_ajeno.id,
+        fecha=date(2026, 12, 1),
+        monto=Decimal("100"),
+        medio="Efectivo",
+        descripcion="Ajena",
+    )
+    session.add(ajena)
+    session.flush()
+
+    # Con un tipo de MI empresa: el 404 tiene que salir porque la entrada no es mia, no por su tipo
+    response = _patch(
+        logged_in_client,
+        ajena.id,
+        {"tipo_entrada_id": _type_id(logged_in_client), "descripcion": "Cambiada"},
+    )
+
+    assert response.status_code == 404
+    session.refresh(ajena)
+    assert ajena.descripcion == "Ajena"
+
+
+def test_update_entry_returns_404_when_it_is_deleted(logged_in_client, session):
+    entrada_id = _created_id(logged_in_client)
+    # Eliminar llega con la 11d: aqui se marca directo en la base
+    entrada = session.get(Entry, entrada_id)
+    entrada.deleted_at = utc_now()
+    session.add(entrada)
+    session.commit()
+
+    response = _patch(logged_in_client, entrada_id, {"descripcion": "Cambiada"})
+
+    assert response.status_code == 404
+    session.refresh(entrada)
+    assert entrada.descripcion == "Aporte inicial de Ana"
+
+
+def test_update_entry_requires_authentication(client):
+    response = client.patch(f"{URL}/1", json={})
 
     assert response.status_code == 401

@@ -3,9 +3,11 @@ import { useState, type FormEvent } from "react";
 
 import type { EntryType } from "../../entryTypes";
 import type { Bank } from "../../thirdParties";
-import type { EntryCreate } from "../types";
+import type { Entry, EntryCreate } from "../types";
 
 type Props = {
+  // Al editar (historia 11c), la entrada a corregir: el formulario empieza con sus datos
+  entry?: Entry;
   entryTypes: EntryType[];
   banks: Bank[];
   onSubmit: (data: EntryCreate) => void;
@@ -22,8 +24,31 @@ const EMPTY = {
   referencia: "",
 };
 
-export function EntryForm({ entryTypes, banks, onSubmit, isSubmitting, errorMessage }: Props) {
-  const [values, setValues] = useState(EMPTY);
+// Los valores con que empieza el formulario: vacíos al registrar, los de la entrada al editar
+function initialValues(entry?: Entry) {
+  if (!entry) {
+    return EMPTY;
+  }
+  return {
+    tipoEntradaId: String(entry.tipo_entrada_id),
+    fecha: entry.fecha,
+    // "10000000.00" → "10000000": el campo solo acepta dígitos
+    monto: entry.monto.split(".")[0],
+    medio: entry.medio,
+    descripcion: entry.descripcion,
+    referencia: entry.referencia,
+  };
+}
+
+export function EntryForm({
+  entry,
+  entryTypes,
+  banks,
+  onSubmit,
+  isSubmitting,
+  errorMessage,
+}: Props) {
+  const [values, setValues] = useState(() => initialValues(entry));
 
   function change(field: keyof typeof EMPTY, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -118,7 +143,7 @@ export function EntryForm({ entryTypes, banks, onSubmit, isSubmitting, errorMess
         {errorMessage && <Text color="fg.error">{errorMessage}</Text>}
 
         <Button type="submit" colorPalette="brand" alignSelf="start" loading={isSubmitting}>
-          Registrar entrada
+          {entry ? "Guardar cambios" : "Registrar entrada"}
         </Button>
       </Stack>
     </form>

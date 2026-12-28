@@ -9,7 +9,7 @@ from app.core.logger import logger
 from app.core.validators import validate_no_thousands_separator
 from app.modules.banks.service import is_active_bank
 from app.modules.entries.models import Entry
-from app.modules.entries.schemas import EntryCreate, EntryRead
+from app.modules.entries.schemas import EntryCreate, EntryRead, EntryUpdate
 # Solo el modelo, no el servicio: para saber si el tipo es de la empresa
 from app.modules.entry_types.models import EntryType
 
@@ -42,6 +42,16 @@ def list_entries(session: Session, empresa_id: int) -> list[EntryRead]:
         .order_by(Entry.fecha.desc(), Entry.id.desc())
     ).all()
     return [_read(entry, nombre) for entry, nombre in filas]
+
+
+def _get_entry(session: Session, entry_id: int, empresa_id: int) -> Entry:
+    """Una entrada viva de la empresa; si no existe, es de otra o esta eliminada, NotFoundError."""
+    entry = session.exec(
+        active_entries().where(Entry.id == entry_id, Entry.empresa_id == empresa_id)
+    ).first()
+    if not entry:
+        raise NotFoundError("Entrada", entry_id)
+    return entry
 
 
 def _get_entry_type(session: Session, tipo_entrada_id: int, empresa_id: int) -> EntryType:
@@ -94,4 +104,28 @@ def create_entry(session: Session, empresa_id: int, data: EntryCreate) -> EntryR
     session.commit()
     session.refresh(entry)
     logger.info(f"Entrada creada | id={entry.id}")
+    return _read(entry, tipo.nombre)
+
+
+def update_entry(session: Session, entry_id: int, empresa_id: int, data: EntryUpdate) -> EntryRead:
+    """Corrige una entrada (historia 11c): solo cambia lo que llega en `data`."""
+    logger.debug(f"Editando entrada {entry_id}")
+    entry = _get_entry(session, entry_id, empresa_id)
+    # Un campo que no llega, o que llega en null, no cambia
+    cambios = data.model_dump(exclude_unset=True, exclude_none=True)
+    # Se validan el monto y la fecha con que quedaria la entrada, hayan llegado o no
+    _validate_amount_and_date(cambios.get("monto", entry.monto), cambios.get("fecha", entry.fecha))
+    # El medio solo se valida si cambia: si su banco se desactivo despues, la entrada se edita
+    # igual sin cambiarlo (historia 11c, como el acreedor de un gasto)
+    if cambios.get("medio", entry.medio) != entry.medio:
+        _validate_medio(session, cambios["medio"])
+    _validate_lengths(
+        cambios.get("descripcion", entry.descripcion), cambios.get("referencia", entry.referencia)
+    )
+    tipo = _get_entry_type(session, cambios.get("tipo_entrada_id", entry.tipo_entrada_id), empresa_id)
+    entry.sqlmodel_update(cambios)
+    session.add(entry)
+    session.commit()
+    session.refresh(entry)
+    logger.info(f"Entrada editada | id={entry.id}")
     return _read(entry, tipo.nombre)

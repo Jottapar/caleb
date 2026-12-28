@@ -15,6 +15,17 @@ class EntryCreate(SQLModel):
     referencia: str = ""
 
 
+class EntryUpdate(SQLModel):
+    """Lo que se corrige de una entrada (historia 11c). Solo cambia lo que llega."""
+
+    tipo_entrada_id: int | None = None
+    fecha: date | None = None
+    monto: Decimal | None = None
+    medio: str | None = None
+    descripcion: str | None = None
+    referencia: str | None = None
+
+
 class EntryRead(SQLModel):
     id: int
     tipo_entrada_id: int
