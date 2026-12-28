@@ -115,3 +115,28 @@ def test_delete_entry_type_returns_404_when_it_belongs_to_another_company(
 
     assert response.status_code == 404
     assert session.get(EntryType, ajeno.id) is not None
+
+
+def test_delete_entry_type_returns_422_when_it_has_entries(logged_in_client):
+    prestamo_id = _id_de(logged_in_client, "Préstamo")
+    logged_in_client.post(
+        "/api/v1/entries",
+        json={
+            "tipo_entrada_id": prestamo_id,
+            "fecha": "2026-12-01",
+            "monto": "10000000",
+            "medio": "Efectivo",
+        },
+        headers=_csrf_headers(logged_in_client),
+    )
+
+    response = logged_in_client.delete(
+        f"{URL}/{prestamo_id}", headers=_csrf_headers(logged_in_client)
+    )
+
+    assert response.status_code == 422
+    assert (
+        response.json()["message"]
+        == "No se puede eliminar el tipo de entrada Préstamo porque tiene entradas"
+    )
+    assert "Préstamo" in _nombres(logged_in_client)

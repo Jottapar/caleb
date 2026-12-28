@@ -96,3 +96,31 @@ it("elimina un tipo de entrada al confirmar en el diálogo", async () => {
   await waitFor(() => expect(screen.queryByText("Aporte de socio")).not.toBeInTheDocument());
   expect(screen.getByText("Préstamo")).toBeInTheDocument();
 });
+
+it("muestra el motivo cuando el tipo de entrada no se puede eliminar", async () => {
+  serveEntryTypes([{ id: 1, nombre: "Préstamo", activo: true }]);
+  server.use(
+    http.delete(`${URL}/:id`, () =>
+      HttpResponse.json(
+        {
+          error: "business_error",
+          message: "No se puede eliminar el tipo de entrada Préstamo porque tiene entradas",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  renderPage();
+  await screen.findByText("Préstamo");
+
+  await userEvent.click(screen.getByRole("button", { name: /eliminar préstamo/i }));
+  const dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: /eliminar/i }));
+
+  expect(
+    await within(dialog).findByText(
+      "No se puede eliminar el tipo de entrada Préstamo porque tiene entradas",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Préstamo")).toBeInTheDocument();
+});

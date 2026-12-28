@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.modules.auth.router import router as auth_router
 from app.modules.banks.router import router as banks_router
 from app.modules.companies.router import router as companies_router
+from app.modules.entries.router import router as entries_router
 from app.modules.entry_types.router import router as entry_types_router
 from app.modules.expense_types.router import router as expense_types_router
 from app.modules.expenses.router import router as expenses_router
@@ -35,3 +36,4 @@ router.include_router(users_router)
 router.include_router(expense_types_router)
 router.include_router(expenses_router)
 router.include_router(entry_types_router)
+router.include_router(entries_router)

@@ -1,0 +1,18 @@
+from fastapi import APIRouter, Depends, status
+
+from app.core.database import SessionDep
+from app.core.security import auth
+from app.modules.auth.dependencies import CurrentCompanyId
+from app.modules.entries import service
+from app.modules.entries.schemas import EntryCreate, EntryRead
+
+router = APIRouter(
+    prefix="/entries",
+    tags=["entries"],
+    dependencies=[Depends(auth.access_token_required)],
+)
+
+
+@router.post("", response_model=EntryRead, status_code=status.HTTP_201_CREATED)
+def create_entry(data: EntryCreate, session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.create_entry(session, empresa_id, data)

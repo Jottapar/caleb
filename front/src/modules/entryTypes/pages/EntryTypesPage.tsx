@@ -18,6 +18,7 @@ import { useEntryTypes } from "../hooks/useEntryTypes";
 import type { EntryType } from "../types";
 
 const GENERIC_ERROR = "No se pudo crear el tipo de entrada. Intenta de nuevo.";
+const GENERIC_DELETE_ERROR = "No se pudo eliminar el tipo de entrada. Intenta de nuevo.";
 
 export function EntryTypesPage() {
   const entryTypes = useEntryTypes();
@@ -38,6 +39,12 @@ export function EntryTypesPage() {
       return;
     }
     deleteEntryType.mutate(deleting.id, { onSuccess: () => setDeleting(null) });
+  }
+
+  // Al cerrar se limpia el error, para que el siguiente tipo no herede el mensaje del anterior.
+  function closeDeleteDialog() {
+    setDeleting(null);
+    deleteEntryType.reset();
   }
 
   return (
@@ -91,7 +98,7 @@ export function EntryTypesPage() {
         <Dialog.Root
           role="alertdialog"
           open
-          onOpenChange={(details) => !details.open && setDeleting(null)}
+          onOpenChange={(details) => !details.open && closeDeleteDialog()}
         >
           <Dialog.Backdrop />
           <Dialog.Positioner>
@@ -104,10 +111,15 @@ export function EntryTypesPage() {
                   ¿Seguro que quieres eliminar el tipo de entrada {deleting.nombre}? No se puede
                   deshacer.
                 </Text>
+                {deleteEntryType.isError && (
+                  <Text color="fg.error" mt="2">
+                    {backendMessage(deleteEntryType.error) ?? GENERIC_DELETE_ERROR}
+                  </Text>
+                )}
               </Dialog.Body>
               <Dialog.Footer>
                 <HStack>
-                  <Button variant="outline" onClick={() => setDeleting(null)}>
+                  <Button variant="outline" onClick={closeDeleteDialog}>
                     Cancelar
                   </Button>
                   <Button

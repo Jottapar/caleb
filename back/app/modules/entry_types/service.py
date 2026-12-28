@@ -6,6 +6,8 @@ from app.core.errors import AlreadyExistsError, BusinessError, NotFoundError
 from app.core.logger import logger
 from app.modules.entry_types.models import EntryType
 from app.modules.entry_types.schemas import EntryTypeCreate
+# Solo el modelo, no el servicio: como en tipos de gasto, para saber si el tipo ya se usa
+from app.modules.entries.models import Entry
 
 DEFAULTS = ("Préstamo", "Aporte de socio", "Otro")
 # Largo de la columna `tipos_entrada.nombre`: si uno cambia, el otro tambien.
@@ -68,6 +70,11 @@ def delete_entry_type(session: Session, entry_type_id: int, empresa_id: int) -> 
     entry_type = session.get(EntryType, entry_type_id)
     if not entry_type or entry_type.empresa_id != empresa_id:
         raise NotFoundError("Tipo de entrada", entry_type_id)
+    # Las entradas eliminadas tambien cuentan: el historial sigue mostrando su tipo
+    if session.exec(select(Entry.id).where(Entry.tipo_entrada_id == entry_type_id)).first():
+        raise BusinessError(
+            f"No se puede eliminar el tipo de entrada {entry_type.nombre} porque tiene entradas"
+        )
     session.delete(entry_type)
     session.commit()
     logger.info(f"Tipo de entrada eliminado | id={entry_type_id}")
