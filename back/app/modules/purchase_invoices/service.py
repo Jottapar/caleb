@@ -12,6 +12,7 @@ from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
 from app.core.mixins import utc_now
 from app.core.units import PRESENTATION, to_item_unit
+from app.core.validators import validate_no_thousands_separator
 from app.modules.banks.service import is_active_bank
 from app.modules.companies.service import lock_company
 from app.modules.items import service as items_service
@@ -517,10 +518,7 @@ def register_payment(
         raise BusinessError("Solo se puede abonar a una compra activa a credito")
     if data.monto <= 0:
         raise BusinessError("El abono debe ser mayor que 0")
-    # El exponente de un Decimal dice cuantos decimales se escribieron: 1000.005 y 20.000 tienen -3.
-    # Se rechaza aunque sean ceros: "20.000" casi siempre quiso decir veinte mil, no veinte pesos.
-    if data.monto.as_tuple().exponent < -2:
-        raise BusinessError("Escribe el monto sin puntos de miles, por ejemplo 20000")
+    validate_no_thousands_separator(data.monto)
     pagado = _paid(_active_payments(session, invoice))
     if data.monto > invoice.total - pagado:
         raise BusinessError("El abono no puede ser mayor que la deuda de la compra")
