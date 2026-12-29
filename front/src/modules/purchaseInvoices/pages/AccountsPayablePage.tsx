@@ -6,9 +6,10 @@ import { useExpensesPayable, type ExpensePayable } from "../../expenses";
 import { AccountsPayableFilters, type PaymentFilter } from "../components/AccountsPayableFilters";
 import { AccountsPayableTable } from "../components/AccountsPayableTable";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
-import { PurchasePaymentDialog } from "../components/PurchasePaymentDialog";
+import { PaymentDialog } from "../components/PaymentDialog";
 import { PurchasePaymentSummaryDialog } from "../components/PurchasePaymentSummaryDialog";
 import { useAccountsPayable } from "../hooks/useAccountsPayable";
+import { useRegisterPurchasePayment } from "../hooks/useRegisterPurchasePayment";
 import { isPaid } from "../purchaseInvoiceLabels";
 import type { PayableRow, PurchaseInvoice } from "../types";
 
@@ -108,6 +109,7 @@ function mergeRows(compras: PayableRow[], gastos: PayableRow[]) {
 export function AccountsPayablePage() {
   const accountsPayable = useAccountsPayable();
   const expensesPayable = useExpensesPayable();
+  const registerPurchasePayment = useRegisterPurchasePayment();
   // La compra cuyo detalle está abierto; null si no hay ninguno
   const [viewingPurchase, setViewingPurchase] = useState<PurchaseInvoice | null>(null);
   // La compra cuyo resumen de pago está abierto (historia 9c); null si no hay ninguna
@@ -126,6 +128,13 @@ export function AccountsPayablePage() {
   const [venceHastaFilter, setVenceHastaFilter] = useState("");
   // El estado de pago elegido (historia 9e); la pantalla abre en «Todos»
   const [pagoFilter, setPagoFilter] = useState<PaymentFilter>("todos");
+
+  // La petición vive en la página: al cerrar se limpia, para que el error de un abono fallido no
+  // aparezca al abrir la ventana de otra compra
+  function closePurchasePayment() {
+    registerPurchasePayment.reset();
+    setPaymentPurchase(null);
+  }
 
   // Mientras alguna de las dos listas carga, se espera; si falla cualquiera, la pantalla lo dice
   const isPending = accountsPayable.isPending || expensesPayable.isPending;
@@ -206,9 +215,19 @@ export function AccountsPayablePage() {
       )}
 
       {paymentPurchase && (
-        <PurchasePaymentDialog
-          purchaseInvoice={paymentPurchase}
-          onClose={() => setPaymentPurchase(null)}
+        <PaymentDialog
+          title={`Abono a la compra ${paymentPurchase.numero_documento}`}
+          saldo={paymentPurchase.saldo}
+          cuenta={paymentPurchase.proveedor_cuenta}
+          isPending={registerPurchasePayment.isPending}
+          error={registerPurchasePayment.error}
+          onSubmit={(pago) =>
+            registerPurchasePayment.mutate(
+              { purchaseInvoiceId: paymentPurchase.id, ...pago },
+              { onSuccess: closePurchasePayment },
+            )
+          }
+          onClose={closePurchasePayment}
         />
       )}
 
