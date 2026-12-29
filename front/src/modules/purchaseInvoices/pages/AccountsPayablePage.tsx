@@ -146,8 +146,7 @@ export function AccountsPayablePage() {
   // El estado de pago elegido (historia 9e); la pantalla abre en «Todos»
   const [pagoFilter, setPagoFilter] = useState<PaymentFilter>("todos");
 
-  // La petición vive en la página: al cerrar se limpia, para que el error de un abono fallido no
-  // aparezca al abrir la ventana de otra compra
+  // El resumen abierto, buscado en la lista recién cargada por su id (historia 9o)
   const summaryPurchase =
     accountsPayable.data?.find((compra) => compra.id === summaryPurchaseId) ?? null;
   const summaryExpense =
@@ -164,6 +163,8 @@ export function AccountsPayablePage() {
     setSummaryExpenseId(null);
   }
 
+  // La petición del abono vive en la página: al cerrar se limpia, para que el error de un abono
+  // fallido no aparezca al abrir la ventana de otra compra o de otro gasto
   function closePurchasePayment() {
     registerPurchasePayment.reset();
     setPaymentPurchase(null);
