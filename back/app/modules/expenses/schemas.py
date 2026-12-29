@@ -3,6 +3,8 @@ from decimal import Decimal
 
 from sqlmodel import SQLModel
 
+from app.modules.third_parties.schemas import ThirdPartyAccountRead
+
 
 class ExpenseCreate(SQLModel):
     # Los siete primeros son obligatorios: si falta uno, la peticion se rechaza (422)
@@ -54,3 +56,17 @@ class ExpensePayableRead(ExpenseRead):
     saldo: Decimal  # la deuda: el monto menos lo pagado. Se calcula, no se guarda
     # Cuando se registro: el front lo usa para desempatar el orden junto a las compras
     created_at: datetime
+    # La cuenta del acreedor, para ofrecerla al abonar (historia 9j). None si no tiene
+    acreedor_cuenta: ThirdPartyAccountRead | None
+
+
+class ExpensePaymentCreate(SQLModel):
+    """Un abono a un gasto a credito (historia 9j). La fecha no llega: la pone el backend."""
+
+    monto: Decimal
+    nota: str = ""
+    # Obligatorio: "Efectivo", el nombre de un banco activo o el banco de la cuenta del acreedor.
+    # Lo valida el servicio
+    medio: str
+    numero_cuenta: str = ""
+    referencia: str = ""

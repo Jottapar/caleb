@@ -9,6 +9,7 @@ from app.modules.expenses import service
 from app.modules.expenses.schemas import (
     ExpenseCreate,
     ExpensePayableRead,
+    ExpensePaymentCreate,
     ExpenseRead,
     ExpenseUpdate,
 )
@@ -33,6 +34,17 @@ def list_expenses(session: SessionDep, empresa_id: CurrentCompanyId):
 @router.get("/accounts-payable", response_model=list[ExpensePayableRead])
 def list_accounts_payable(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_accounts_payable(session, empresa_id)
+
+
+@router.post(
+    "/{expense_id}/payments",
+    response_model=ExpensePayableRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_expense_payment(
+    expense_id: int, data: ExpensePaymentCreate, session: SessionDep, empresa_id: CurrentCompanyId
+):
+    return service.register_payment(session, expense_id, empresa_id, data)
 
 
 @router.patch("/{expense_id}", response_model=ExpenseRead)

@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from app.core.database import save_or_raise
@@ -9,6 +10,7 @@ from app.core.dates import today_in_colombia
 from uuid import uuid4
 
 from app.core.errors import BusinessError, NotFoundError
+from app.core.validators import validate_no_thousands_separator
 from app.core.images import (
     MAX_FILE_SIZE,
     company_folder,
@@ -24,11 +26,17 @@ from app.modules.expenses.models import Expense, ExpensePayment
 from app.modules.expenses.schemas import (
     ExpenseCreate,
     ExpensePayableRead,
+    ExpensePaymentCreate,
     ExpenseRead,
     ExpenseUpdate,
 )
-from app.modules.third_parties.models import ThirdParty
-from app.modules.third_parties.service import active_third_parties
+from app.modules.third_parties.models import ThirdParty, ThirdPartyBankAccount
+from app.modules.banks.service import is_active_bank
+from app.modules.third_parties.service import (
+    active_third_parties,
+    is_third_party_account,
+    third_party_account,
+)
 
 # Largos de las columnas `gastos.numero_documento` y `gastos.descripcion`: si uno cambia, el otro tambien.
 MAX_NUMBER_LENGTH = 30
@@ -179,21 +187,12 @@ def list_expenses(session: Session, empresa_id: int) -> list[ExpenseRead]:
     return _read_many(session, list(expenses))
 
 
-def list_accounts_payable(session: Session, empresa_id: int) -> list[ExpensePayableRead]:
-    """Los gastos a credito de la empresa, para «Cuentas por pagar» (historia 9i), cada uno con lo
-    pagado y la deuda."""
-    expenses = list(
-        session.exec(
-            active_expenses()
-            .where(Expense.empresa_id == empresa_id, Expense.condicion == "credito")
-            # La fecha mas reciente primero; con la misma fecha, el ultimo registrado
-            .order_by(Expense.fecha.desc(), Expense.id.desc())
-        ).all()
-    )
+def _read_payable(session: Session, expenses: list[Expense]) -> list[ExpensePayableRead]:
+    """Arma la respuesta de varios gastos a credito con lo pagado y la deuda (historia 9i). Lo
+    pagado de todos se suma en una sola consulta, no en una por gasto."""
     if not expenses:
         return []
-    # Lo pagado de todos los gastos en una sola consulta: {gasto_id: suma}. Un gasto sin pagos no
-    # sale aqui, y por eso abajo empieza en 0.00
+    # {gasto_id: suma}. Un gasto sin pagos no sale aqui, y por eso abajo empieza en 0.00
     pagado_por_gasto = dict(
         session.exec(
             select(ExpensePayment.gasto_id, func.sum(ExpensePayment.monto))
@@ -205,6 +204,20 @@ def list_accounts_payable(session: Session, empresa_id: int) -> list[ExpensePaya
             .group_by(ExpensePayment.gasto_id)
         ).all()
     )
+    # Los acreedores con su cuenta y el banco de la cuenta, para todos en dos consultas (historia
+    # 9j). Sin el filtro de eliminados, como el nombre del acreedor
+    acreedores = {
+        acreedor.id: acreedor
+        for acreedor in session.exec(
+            select(ThirdParty)
+            .where(ThirdParty.id.in_({e.tercero_id for e in expenses}))
+            .options(
+                selectinload(ThirdParty.cuentas_bancarias).selectinload(
+                    ThirdPartyBankAccount.banco
+                )
+            )
+        ).all()
+    }
     respuestas = []
     # _read_many devuelve los gastos en el mismo orden en que llegan
     for expense, gasto in zip(expenses, _read_many(session, expenses)):
@@ -215,9 +228,89 @@ def list_accounts_payable(session: Session, empresa_id: int) -> list[ExpensePaya
                 pagado=pagado,
                 saldo=gasto.monto - pagado,
                 created_at=expense.created_at,
+                acreedor_cuenta=third_party_account(acreedores[expense.tercero_id]),
             )
         )
     return respuestas
+
+
+def list_accounts_payable(session: Session, empresa_id: int) -> list[ExpensePayableRead]:
+    """Los gastos a credito de la empresa, para «Cuentas por pagar» (historia 9i), cada uno con lo
+    pagado y la deuda."""
+    expenses = session.exec(
+        active_expenses()
+        .where(Expense.empresa_id == empresa_id, Expense.condicion == "credito")
+        # La fecha mas reciente primero; con la misma fecha, el ultimo registrado
+        .order_by(Expense.fecha.desc(), Expense.id.desc())
+    ).all()
+    return _read_payable(session, list(expenses))
+
+
+# Las mismas reglas del abono a proveedores (9b y 9f), copiadas sin una funcion comun (historia 9j)
+MAX_PAYMENT_NOTE_LENGTH = 255
+MAX_PAYMENT_REFERENCE_LENGTH = 100
+CASH = "Efectivo"
+
+
+def _paid(session: Session, expense: Expense) -> Decimal:
+    """Lo pagado de un gasto: la suma de sus pagos activos. Sin pagos, 0.00."""
+    pagado = session.exec(
+        select(func.sum(ExpensePayment.monto)).where(
+            ExpensePayment.gasto_id == expense.id, ExpensePayment.estado == "activo"
+        )
+    ).one()
+    return pagado or Decimal("0.00")
+
+
+def register_payment(
+    session: Session, expense_id: int, empresa_id: int, data: ExpensePaymentCreate
+) -> ExpensePayableRead:
+    """Registra un abono a un gasto a credito (historia 9j), con la fecha de hoy en Colombia."""
+    logger.debug(f"Abonando al gasto {expense_id}")
+    # Bloqueado: si llegan dos abonos a la vez, el segundo espera y valida contra lo que dejo el
+    # primero, en vez de pasar los dos la validacion de la deuda
+    expense = _get_expense(session, expense_id, empresa_id, lock=True)
+    # Uno de contado nace pagado: no se le abona
+    if expense.condicion != "credito":
+        raise BusinessError("Solo se puede abonar a un gasto a credito")
+    if data.monto <= 0:
+        raise BusinessError("El abono debe ser mayor que 0")
+    validate_no_thousands_separator(data.monto)
+    # Un gasto ya pagado tiene deuda 0: cualquier abono se rechaza aqui
+    if data.monto > expense.monto - _paid(session, expense):
+        raise BusinessError("El abono no puede ser mayor que la deuda del gasto")
+    if len(data.nota) > MAX_PAYMENT_NOTE_LENGTH:
+        raise BusinessError(f"La nota no puede tener mas de {MAX_PAYMENT_NOTE_LENGTH} caracteres")
+    if not data.medio:
+        raise BusinessError("El medio de pago es obligatorio")
+    if data.numero_cuenta:
+        # La cuenta registrada del acreedor vale aunque su banco ya este inactivo en el catalogo.
+        # `session.get` lee al acreedor sin el filtro de eliminados, como el resto del gasto
+        acreedor = session.get(ThirdParty, expense.tercero_id)
+        if not is_third_party_account(acreedor, data.medio, data.numero_cuenta):
+            raise BusinessError("La cuenta no es la del acreedor")
+    elif data.medio != CASH and not is_active_bank(session, data.medio):
+        raise BusinessError("Medio de pago invalido")
+    if len(data.referencia) > MAX_PAYMENT_REFERENCE_LENGTH:
+        raise BusinessError(
+            f"La referencia no puede tener mas de {MAX_PAYMENT_REFERENCE_LENGTH} caracteres"
+        )
+    session.add(
+        ExpensePayment(
+            empresa_id=empresa_id,
+            gasto_id=expense.id,
+            monto=data.monto,
+            fecha=today_in_colombia(),
+            nota=data.nota,
+            medio=data.medio,
+            numero_cuenta=data.numero_cuenta,
+            referencia=data.referencia,
+        )
+    )
+    session.commit()
+    session.refresh(expense)
+    logger.info(f"Abono registrado | gasto={expense.id}")
+    return _read_payable(session, [expense])[0]
 
 
 def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> ExpenseRead:
@@ -270,11 +363,15 @@ def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> Ex
     return _read_many(session, [expense])[0]
 
 
-def _get_expense(session: Session, expense_id: int, empresa_id: int) -> Expense:
-    """Un gasto vivo de la empresa. Si no existe, es de otra empresa o esta eliminado: 404."""
-    expense = session.exec(
-        active_expenses().where(Expense.id == expense_id, Expense.empresa_id == empresa_id)
-    ).first()
+def _get_expense(session: Session, expense_id: int, empresa_id: int, lock: bool = False) -> Expense:
+    """Un gasto vivo de la empresa. Si no existe, es de otra empresa o esta eliminado: 404.
+
+    Con `lock`, su fila queda bloqueada hasta el commit: otra peticion que lo pida bloqueado espera
+    a que esta termine (historia 9j: dos abonos a la vez)."""
+    query = active_expenses().where(Expense.id == expense_id, Expense.empresa_id == empresa_id)
+    if lock:
+        query = query.with_for_update()
+    expense = session.exec(query).first()
     if not expense:
         raise NotFoundError("Gasto", expense_id)
     return expense

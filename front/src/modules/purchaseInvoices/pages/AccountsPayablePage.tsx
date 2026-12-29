@@ -2,7 +2,11 @@ import { Center, Heading, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
 import { normalizeText } from "../../../shared/lib/normalizeText";
-import { useExpensesPayable, type ExpensePayable } from "../../expenses";
+import {
+  useExpensesPayable,
+  useRegisterExpensePayment,
+  type ExpensePayable,
+} from "../../expenses";
 import { AccountsPayableFilters, type PaymentFilter } from "../components/AccountsPayableFilters";
 import { AccountsPayableTable } from "../components/AccountsPayableTable";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
@@ -64,6 +68,7 @@ function purchaseRow(compra: PurchaseInvoice): PayableRow {
     vencida: compra.vencida,
     created_at: compra.created_at,
     compra,
+    gasto: null,
   };
 }
 
@@ -80,6 +85,7 @@ function expenseRow(gasto: ExpensePayable): PayableRow {
     vencida: false, // marcar los gastos vencidos es la 9k
     created_at: gasto.created_at,
     compra: null,
+    gasto,
   };
 }
 
@@ -110,12 +116,15 @@ export function AccountsPayablePage() {
   const accountsPayable = useAccountsPayable();
   const expensesPayable = useExpensesPayable();
   const registerPurchasePayment = useRegisterPurchasePayment();
+  const registerExpensePayment = useRegisterExpensePayment();
   // La compra cuyo detalle está abierto; null si no hay ninguno
   const [viewingPurchase, setViewingPurchase] = useState<PurchaseInvoice | null>(null);
   // La compra cuyo resumen de pago está abierto (historia 9c); null si no hay ninguna
   const [summaryPurchase, setSummaryPurchase] = useState<PurchaseInvoice | null>(null);
   // La compra a la que se le está registrando un abono (historia 9b); null si no hay ninguna
   const [paymentPurchase, setPaymentPurchase] = useState<PurchaseInvoice | null>(null);
+  // El gasto al que se le está registrando un abono (historia 9j); null si no hay ninguno
+  const [paymentExpense, setPaymentExpense] = useState<ExpensePayable | null>(null);
   // Lo que se escribió en «Buscar proveedor» (historia 9d)
   const [proveedorFilter, setProveedorFilter] = useState("");
   // Lo que se escribió en «Buscar factura» (historia 9d)
@@ -134,6 +143,11 @@ export function AccountsPayablePage() {
   function closePurchasePayment() {
     registerPurchasePayment.reset();
     setPaymentPurchase(null);
+  }
+
+  function closeExpensePayment() {
+    registerExpensePayment.reset();
+    setPaymentExpense(null);
   }
 
   // Mientras alguna de las dos listas carga, se espera; si falla cualquiera, la pantalla lo dice
@@ -204,6 +218,7 @@ export function AccountsPayablePage() {
           onView={setViewingPurchase}
           onPaymentSummary={setSummaryPurchase}
           onPayment={setPaymentPurchase}
+          onExpensePayment={setPaymentExpense}
         />
       )}
 
@@ -228,6 +243,24 @@ export function AccountsPayablePage() {
             )
           }
           onClose={closePurchasePayment}
+        />
+      )}
+
+      {/* La misma ventana, para un gasto (historia 9j) */}
+      {paymentExpense && (
+        <PaymentDialog
+          title={`Abono al gasto ${paymentExpense.numero_documento}`}
+          saldo={paymentExpense.saldo}
+          cuenta={paymentExpense.acreedor_cuenta}
+          isPending={registerExpensePayment.isPending}
+          error={registerExpensePayment.error}
+          onSubmit={(pago) =>
+            registerExpensePayment.mutate(
+              { expenseId: paymentExpense.id, ...pago },
+              { onSuccess: closeExpensePayment },
+            )
+          }
+          onClose={closeExpensePayment}
         />
       )}
 

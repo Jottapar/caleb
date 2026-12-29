@@ -1,3 +1,4 @@
+import type { ExpensePayable } from "../expenses";
 import type { ItemCreate } from "../items";
 
 // Tal como lo devuelve POST /purchase-invoices (PurchaseInvoiceRead en el backend)
@@ -37,7 +38,8 @@ export type PayableRow = {
   saldo: string;
   vencida: boolean; // un gasto todavía no se marca vencido (historia 9k)
   created_at: string;
-  compra: PurchaseInvoice | null; // null en un gasto: su fila no lleva botones
+  compra: PurchaseInvoice | null; // null en un gasto
+  gasto: ExpensePayable | null; // null en una compra; un gasto pendiente lleva «Abono» (historia 9j)
 };
 
 // Un pago activo de la compra, para su resumen de pago (historia 9c)

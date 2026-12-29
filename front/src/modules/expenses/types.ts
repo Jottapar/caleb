@@ -32,6 +32,8 @@ export type ExpensePayable = Expense & {
   pagado: string; // → "300000.00": la suma de los pagos activos
   saldo: string; // → "500000.00": la deuda, el monto menos lo pagado
   created_at: string; // → "2026-12-05T15:00:00Z": cuándo se registró, para desempatar el orden
+  // La cuenta del acreedor, para ofrecerla al abonar (historia 9j). null si no tiene
+  acreedor_cuenta: { banco: string; numero_cuenta: string } | null;
 };
 
 // Lo que se envia a PATCH /expenses/{id} (ExpenseUpdate en el backend, historia 10c). El numero de

@@ -6,6 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from app.modules.banks.models import Bank
 from app.modules.expense_types.models import ExpenseType
 from app.modules.expenses.models import Expense, ExpensePayment
 from app.modules.third_parties import service as third_parties_service
@@ -202,3 +203,40 @@ def test_accounts_payable_reads_the_same_number_of_queries_with_more_expenses(
     assert len(cuentas) == 3
     assert all(cuenta["pagado"] == "1000.00" for cuenta in cuentas)
     assert len(con_tres) == len(con_uno)
+
+
+# ---------- Cuenta del acreedor (historia 9j) ----------
+
+
+def test_accounts_payable_returns_creditor_account_or_none(logged_in_client, session):
+    # La ventana del abono ofrece la cuenta del acreedor ya elegida
+    bancolombia = Bank(nombre="Bancolombia")
+    session.add(bancolombia)
+    session.commit()
+    con_cuenta_id = logged_in_client.post(
+        THIRD_PARTIES_URL,
+        json={
+            "tipo": "acreedor",
+            "nombre": "Acreedor con cuenta",
+            **THIRD_PARTY_DATA,
+            "documento": "456",
+            "cuenta_bancaria": {
+                "banco_id": bancolombia.id,
+                "tipo_cuenta": "ahorros",
+                "numero_cuenta": "0123456789",
+            },
+        },
+        headers=_csrf_headers(logged_in_client),
+    ).json()["id"]
+    sin_cuenta_id = _create_third_party(logged_in_client)
+    con_cuenta = _credit(logged_in_client, con_cuenta_id, numero_documento="CON")
+    sin_cuenta = _credit(logged_in_client, sin_cuenta_id, numero_documento="SIN")
+
+    cuentas = {
+        cuenta["id"]: cuenta["acreedor_cuenta"] for cuenta in _accounts_payable(logged_in_client)
+    }
+
+    assert cuentas == {
+        con_cuenta["id"]: {"banco": "Bancolombia", "numero_cuenta": "0123456789"},
+        sin_cuenta["id"]: None,
+    }

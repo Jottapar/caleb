@@ -8,6 +8,7 @@ import { AccountsPayablePage } from "./AccountsPayablePage";
 
 const ACCOUNTS_PAYABLE_URL = "/api/v1/purchase-invoices/accounts-payable";
 const EXPENSES_PAYABLE_URL = "/api/v1/expenses/accounts-payable";
+const EXPENSE_PAYMENTS_URL = "/api/v1/expenses/:id/payments";
 const PAYMENTS_URL = "/api/v1/purchase-invoices/:id/payments";
 const BANKS_URL = "/api/v1/banks";
 
@@ -60,6 +61,7 @@ const GASTO_CREDITO = {
   pagado: "300000.00",
   saldo: "500000.00",
   created_at: "2026-12-05T15:00:00Z",
+  acreedor_cuenta: null as { banco: string; numero_cuenta: string } | null,
 };
 
 // La página también pide los gastos a crédito (historia 9i). Por defecto no hay ninguno; los tests
@@ -740,17 +742,19 @@ it("las compras dicen Compra en Tipo y la columna se llama Proveedor / Acreedor"
   expect(screen.getByRole("columnheader", { name: "Proveedor / Acreedor" })).toBeInTheDocument();
 });
 
-it("la fila de un gasto no tiene botones", async () => {
+it("un gasto pendiente solo tiene Abono y uno pagado no tiene botones", async () => {
+  const pagado = { ...GASTO_CREDITO, id: 2, numero_documento: "FE-300", pagado: "800000.00", saldo: "0.00" };
   server.use(
     http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
-    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([GASTO_CREDITO])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([GASTO_CREDITO, pagado])),
   );
 
   renderPage();
 
-  const row = await screen.findByRole("row", { name: /FE-200/ });
-  // Ni Ver, ni Resumen de pago, ni Abono: llegan con la 9j
-  expect(within(row).queryAllByRole("button")).toHaveLength(0);
+  // Ni Ver ni Resumen de pago: «Ver» no existe para gastos y el resumen llega con la 9m
+  const pendiente = await screen.findByRole("row", { name: /FE-200/ });
+  expect(within(pendiente).getAllByRole("button").map((b) => b.textContent)).toEqual(["Abono"]);
+  expect(within(screen.getByRole("row", { name: /FE-300/ })).queryAllByRole("button")).toHaveLength(0);
 });
 
 it("compras y gastos van mezclados, con la fecha más reciente primero y, si empatan, el último registrado", async () => {
@@ -800,4 +804,132 @@ it("si falla la lista de gastos dice No pudimos cargar las cuentas por pagar", a
     await screen.findByText("No pudimos cargar las cuentas por pagar. Intenta de nuevo."),
   ).toBeInTheDocument();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
+});
+
+// ---------- Abonar a un gasto (historia 9j) ----------
+
+it("registrar un abono a un gasto envía el monto, el medio, la referencia y la nota, y la lista muestra la deuda nueva", async () => {
+  let enviado: unknown = null;
+  // Debe $500.000; después del abono de $200.000, el backend lo devuelve debiendo $300.000
+  let gasto = GASTO_CREDITO;
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([gasto])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
+    http.post(EXPENSE_PAYMENTS_URL, async ({ request, params }) => {
+      enviado = { id: params.id, body: await request.json() };
+      gasto = { ...GASTO_CREDITO, pagado: "500000.00", saldo: "300000.00" };
+      return HttpResponse.json(gasto, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Abono" }));
+  const ventana = await screen.findByRole("dialog", { name: "Abono al gasto FE-200" });
+  expect(within(ventana).getByText("Deuda: 500.000 COP")).toBeInTheDocument();
+  await user.type(within(ventana).getByLabelText("Monto"), "200000");
+  await user.selectOptions(within(ventana).getByLabelText("Medio de pago"), "Nequi");
+  await user.type(within(ventana).getByLabelText("Referencia"), "M-55120");
+  await user.type(within(ventana).getByLabelText("Nota"), "Arriendo, primera parte");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Abono al gasto FE-200" })).not.toBeInTheDocument(),
+  );
+  expect(enviado).toEqual({
+    id: "1",
+    body: {
+      monto: "200000",
+      nota: "Arriendo, primera parte",
+      medio: "Nequi",
+      numero_cuenta: "",
+      referencia: "M-55120",
+    },
+  });
+  // La lista se volvió a pedir: la fila ya muestra la deuda nueva
+  await waitFor(() =>
+    expect(screen.getByRole("row", { name: /FE-200/ })).toHaveTextContent("300.000 COP"),
+  );
+});
+
+it("la ventana del abono a un gasto abre con la cuenta del acreedor ya elegida", async () => {
+  let enviado: unknown = null;
+  const conCuenta = {
+    ...GASTO_CREDITO,
+    acreedor_cuenta: { banco: "Bancolombia", numero_cuenta: "0123456789" },
+  };
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([conCuenta])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
+    http.post(EXPENSE_PAYMENTS_URL, async ({ request }) => {
+      enviado = await request.json();
+      return HttpResponse.json(conCuenta, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Abono" }));
+  const ventana = await screen.findByRole("dialog", { name: "Abono al gasto FE-200" });
+
+  const medio = within(ventana).getByLabelText<HTMLSelectElement>("Medio de pago");
+  expect(medio.selectedOptions[0].textContent).toBe("Bancolombia · 0123456789");
+  await user.type(within(ventana).getByLabelText("Monto"), "1000");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  // La cuenta del acreedor se manda como su banco y su número
+  await waitFor(() =>
+    expect(enviado).toMatchObject({ medio: "Bancolombia", numero_cuenta: "0123456789" }),
+  );
+});
+
+it("sin cuenta del acreedor, Medio de pago abre sin elegir y ofrece Efectivo y los bancos activos", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([GASTO_CREDITO])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Abono" }));
+  const ventana = await screen.findByRole("dialog", { name: "Abono al gasto FE-200" });
+
+  const medio = within(ventana).getByLabelText<HTMLSelectElement>("Medio de pago");
+  await within(ventana).findByRole("option", { name: "Nequi" });
+  expect(medio.value).toBe("");
+  expect(Array.from(medio.options).map((option) => option.textContent)).toEqual([
+    "Elige un medio",
+    "Efectivo",
+    "Bancolombia",
+    "Nequi",
+  ]);
+});
+
+it("si el backend rechaza el abono al gasto, la ventana muestra el motivo", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([GASTO_CREDITO])),
+    http.get(BANKS_URL, () => HttpResponse.json(BANKS)),
+    http.post(EXPENSE_PAYMENTS_URL, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "El abono no puede ser mayor que la deuda del gasto" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Abono" }));
+  const ventana = await screen.findByRole("dialog", { name: "Abono al gasto FE-200" });
+  await user.type(within(ventana).getByLabelText("Monto"), "999999");
+  await user.selectOptions(within(ventana).getByLabelText("Medio de pago"), "Efectivo");
+  await user.click(within(ventana).getByRole("button", { name: "Registrar abono" }));
+
+  expect(
+    await within(ventana).findByText("El abono no puede ser mayor que la deuda del gasto"),
+  ).toBeInTheDocument();
 });

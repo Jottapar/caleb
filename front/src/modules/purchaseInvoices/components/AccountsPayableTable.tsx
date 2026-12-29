@@ -2,6 +2,7 @@ import { Badge, Button, HStack, Table } from "@chakra-ui/react";
 
 import { formatCop } from "../../../shared/lib/formatters";
 import { isPaid } from "../purchaseInvoiceLabels";
+import type { ExpensePayable } from "../../expenses";
 import type { PayableRow, PurchaseInvoice } from "../types";
 
 type Props = {
@@ -9,11 +10,13 @@ type Props = {
   onView: (purchaseInvoice: PurchaseInvoice) => void;
   onPaymentSummary: (purchaseInvoice: PurchaseInvoice) => void;
   onPayment: (purchaseInvoice: PurchaseInvoice) => void;
+  onExpensePayment: (expense: ExpensePayable) => void;
 };
 
 // Tabla propia de Cuentas por pagar (historia 9): la 9c y la 9b le agregan botones que la tabla de
 // Compras no usa. Sin «Condición» ni «Estado»: todas serían «Crédito» y «Activa».
-// Desde la 9i trae compras y gastos: «Tipo» dice cuál es, y un gasto no lleva botones.
+// Desde la 9i trae compras y gastos: «Tipo» dice cuál es. Un gasto pendiente solo lleva «Abono»
+// (historia 9j); su resumen de pago llega con la 9m.
 // La columna «Pago» dice si ya se pagó todo (historia 9b), con la regla de `isPaid`.
 // «Vencido» en rojo reemplaza a «Pendiente» en naranja (historia 9g). Una pagada nunca llega vencida.
 function pagoLabel(pagada: boolean, vencida: boolean) {
@@ -31,6 +34,7 @@ export function AccountsPayableTable({
   onView,
   onPaymentSummary,
   onPayment,
+  onExpensePayment,
 }: Props) {
   return (
     <Table.Root>
@@ -50,7 +54,7 @@ export function AccountsPayableTable({
       <Table.Body>
         {rows.map((row) => {
           const pagada = isPaid(row);
-          const { compra } = row;
+          const { compra, gasto } = row;
           return (
             <Table.Row key={row.key}>
               <Table.Cell>{row.numero_documento}</Table.Cell>
@@ -69,7 +73,11 @@ export function AccountsPayableTable({
                 </Badge>
               </Table.Cell>
               <Table.Cell>
-                {/* Un gasto no lleva botones: su resumen y sus abonos llegan con la 9j */}
+                {gasto && !pagada && (
+                  <Button size="sm" variant="ghost" onClick={() => onExpensePayment(gasto)}>
+                    Abono
+                  </Button>
+                )}
                 {compra && (
                   <HStack gap="1">
                     <Button size="sm" variant="ghost" onClick={() => onView(compra)}>
