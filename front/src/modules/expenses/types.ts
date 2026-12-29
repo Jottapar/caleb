@@ -34,6 +34,18 @@ export type ExpensePayable = Expense & {
   created_at: string; // → "2026-12-05T15:00:00Z": cuándo se registró, para desempatar el orden
   // La cuenta del acreedor, para ofrecerla al abonar (historia 9j). null si no tiene
   acreedor_cuenta: { banco: string; numero_cuenta: string } | null;
+  pagos: ExpensePayablePayment[]; // los activos, del más viejo al más nuevo (historia 9m)
+};
+
+// Un abono activo del gasto, para su resumen de pago (historia 9m). Lo que falta lo calcula el
+// backend. medio → "Efectivo", "Bancolombia"; numero_cuenta "" si no se pagó desde la cuenta
+export type ExpensePayablePayment = {
+  fecha: string;
+  monto: string;
+  falta: string;
+  medio: string;
+  numero_cuenta: string;
+  referencia: string;
 };
 
 // Lo que se envia a PATCH /expenses/{id} (ExpenseUpdate en el backend, historia 10c). El numero de

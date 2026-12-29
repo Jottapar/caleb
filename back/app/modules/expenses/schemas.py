@@ -49,6 +49,17 @@ class ExpenseRead(SQLModel):
     adjunto_ruta: str
 
 
+class ExpensePaymentRead(SQLModel):
+    """Un abono activo del gasto, para su resumen de pago (historia 9m). Igual que el de compras."""
+
+    fecha: date
+    monto: Decimal
+    falta: Decimal  # lo que quedaba por pagar justo despues de este abono; calculado
+    medio: str  # → "Efectivo", "Bancolombia"
+    numero_cuenta: str  # '' si no se pago desde la cuenta del acreedor
+    referencia: str
+
+
 class ExpensePayableRead(ExpenseRead):
     """Un gasto a credito en «Cuentas por pagar» (historia 9i): el gasto con lo pagado y la deuda."""
 
@@ -58,6 +69,7 @@ class ExpensePayableRead(ExpenseRead):
     created_at: datetime
     # La cuenta del acreedor, para ofrecerla al abonar (historia 9j). None si no tiene
     acreedor_cuenta: ThirdPartyAccountRead | None
+    pagos: list[ExpensePaymentRead]  # los activos, del mas viejo al mas nuevo (historia 9m)
 
 
 class ExpensePaymentCreate(SQLModel):

@@ -11,12 +11,13 @@ type Props = {
   onPaymentSummary: (purchaseInvoice: PurchaseInvoice) => void;
   onPayment: (purchaseInvoice: PurchaseInvoice) => void;
   onExpensePayment: (expense: ExpensePayable) => void;
+  onExpenseSummary: (expense: ExpensePayable) => void;
 };
 
 // Tabla propia de Cuentas por pagar (historia 9): la 9c y la 9b le agregan botones que la tabla de
 // Compras no usa. Sin «Condición» ni «Estado»: todas serían «Crédito» y «Activa».
-// Desde la 9i trae compras y gastos: «Tipo» dice cuál es. Un gasto pendiente solo lleva «Abono»
-// (historia 9j); su resumen de pago llega con la 9m.
+// Desde la 9i trae compras y gastos: «Tipo» dice cuál es. Un gasto lleva «Resumen de pago»
+// (historia 9m) y, si está pendiente, «Abono» (historia 9j). «Ver» no existe para gastos.
 // La columna «Pago» dice si ya se pagó todo (historia 9b), con la regla de `isPaid`.
 // «Vencido» en rojo reemplaza a «Pendiente» en naranja (historia 9g). Una pagada nunca llega vencida.
 function pagoLabel(pagada: boolean, vencida: boolean) {
@@ -35,6 +36,7 @@ export function AccountsPayableTable({
   onPaymentSummary,
   onPayment,
   onExpensePayment,
+  onExpenseSummary,
 }: Props) {
   return (
     <Table.Root>
@@ -73,10 +75,18 @@ export function AccountsPayableTable({
                 </Badge>
               </Table.Cell>
               <Table.Cell>
-                {gasto && !pagada && (
-                  <Button size="sm" variant="ghost" onClick={() => onExpensePayment(gasto)}>
-                    Abono
-                  </Button>
+                {gasto && (
+                  <HStack gap="1">
+                    <Button size="sm" variant="ghost" onClick={() => onExpenseSummary(gasto)}>
+                      Resumen de pago
+                    </Button>
+                    {/* Un gasto pagado ya no se abona */}
+                    {!pagada && (
+                      <Button size="sm" variant="ghost" onClick={() => onExpensePayment(gasto)}>
+                        Abono
+                      </Button>
+                    )}
+                  </HStack>
                 )}
                 {compra && (
                   <HStack gap="1">

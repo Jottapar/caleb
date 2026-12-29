@@ -62,6 +62,14 @@ const GASTO_CREDITO = {
   saldo: "500000.00",
   created_at: "2026-12-05T15:00:00Z",
   acreedor_cuenta: null as { banco: string; numero_cuenta: string } | null,
+  pagos: [] as {
+    fecha: string;
+    monto: string;
+    falta: string;
+    medio: string;
+    numero_cuenta: string;
+    referencia: string;
+  }[],
 };
 
 // La página también pide los gastos a crédito (historia 9i). Por defecto no hay ninguno; los tests
@@ -742,7 +750,7 @@ it("las compras dicen Compra en Tipo y la columna se llama Proveedor / Acreedor"
   expect(screen.getByRole("columnheader", { name: "Proveedor / Acreedor" })).toBeInTheDocument();
 });
 
-it("un gasto pendiente solo tiene Abono y uno pagado no tiene botones", async () => {
+it("un gasto pendiente tiene Resumen de pago y Abono, y uno pagado solo Resumen de pago", async () => {
   const pagado = { ...GASTO_CREDITO, id: 2, numero_documento: "FE-300", pagado: "800000.00", saldo: "0.00" };
   server.use(
     http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
@@ -751,10 +759,14 @@ it("un gasto pendiente solo tiene Abono y uno pagado no tiene botones", async ()
 
   renderPage();
 
-  // Ni Ver ni Resumen de pago: «Ver» no existe para gastos y el resumen llega con la 9m
-  const pendiente = await screen.findByRole("row", { name: /FE-200/ });
-  expect(within(pendiente).getAllByRole("button").map((b) => b.textContent)).toEqual(["Abono"]);
-  expect(within(screen.getByRole("row", { name: /FE-300/ })).queryAllByRole("button")).toHaveLength(0);
+  // «Ver» no existe para gastos (historia 9m)
+  const botones = (numero: RegExp) =>
+    within(screen.getByRole("row", { name: numero }))
+      .queryAllByRole("button")
+      .map((boton) => boton.textContent);
+  await screen.findByRole("row", { name: /FE-200/ });
+  expect(botones(/FE-200/)).toEqual(["Resumen de pago", "Abono"]);
+  expect(botones(/FE-300/)).toEqual(["Resumen de pago"]);
 });
 
 it("compras y gastos van mezclados, con la fecha más reciente primero y, si empatan, el último registrado", async () => {
@@ -932,4 +944,67 @@ it("si el backend rechaza el abono al gasto, la ventana muestra el motivo", asyn
   expect(
     await within(ventana).findByText("El abono no puede ser mayor que la deuda del gasto"),
   ).toBeInTheDocument();
+});
+
+// ---------- Resumen de pago de un gasto (historia 9m) ----------
+
+// El gasto de $800.000 con dos abonos: $250.000 y $50.000 desde la cuenta del acreedor
+const GASTO_CON_ABONOS = {
+  ...GASTO_CREDITO,
+  pagado: "300000.00",
+  saldo: "500000.00",
+  pagos: [
+    { fecha: "2026-12-10", monto: "250000.00", falta: "550000.00", ...EN_EFECTIVO },
+    {
+      fecha: "2026-12-12",
+      monto: "50000.00",
+      falta: "500000.00",
+      medio: "Bancolombia",
+      numero_cuenta: "0123456789",
+      referencia: "TRX-77",
+    },
+  ],
+};
+
+async function openExpenseSummary(gasto: typeof GASTO_CREDITO) {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([gasto])),
+  );
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
+  return screen.findByRole("dialog", { name: "Resumen de pago FE-200" });
+}
+
+it("Resumen de pago de un gasto muestra el número de factura, el acreedor, el total, lo pagado y la deuda", async () => {
+  const resumen = await openExpenseSummary(GASTO_CON_ABONOS);
+
+  // El número de factura va en el título de la ventana
+  expect(within(resumen).getByText("Acreedor: Arrendador")).toBeInTheDocument();
+  expect(within(resumen).getByText("Total: 800.000 COP")).toBeInTheDocument();
+  expect(within(resumen).getByText("Pagado: 300.000 COP")).toBeInTheDocument();
+  expect(within(resumen).getByText("Deuda: 500.000 COP")).toBeInTheDocument();
+});
+
+it("Resumen de pago de un gasto lista cada abono con su fecha, su monto, lo que falta, su medio con la cuenta y su referencia", async () => {
+  const resumen = await openExpenseSummary(GASTO_CON_ABONOS);
+
+  const [, primero, segundo] = within(resumen).getAllByRole("row");
+  expect(primero).toHaveTextContent("2026-12-10");
+  expect(primero).toHaveTextContent("250.000 COP");
+  expect(primero).toHaveTextContent("550.000 COP");
+  expect(primero).toHaveTextContent("Efectivo");
+  expect(segundo).toHaveTextContent("2026-12-12");
+  expect(segundo).toHaveTextContent("50.000 COP");
+  expect(segundo).toHaveTextContent("500.000 COP");
+  expect(segundo).toHaveTextContent("Bancolombia · 0123456789");
+  expect(segundo).toHaveTextContent("TRX-77");
+});
+
+it("Resumen de pago de un gasto sin abonos dice Todavía no hay abonos", async () => {
+  const resumen = await openExpenseSummary({ ...GASTO_CREDITO, pagado: "0.00", saldo: "800000.00" });
+
+  expect(within(resumen).getByText("Todavía no hay abonos.")).toBeInTheDocument();
+  expect(within(resumen).queryByRole("table")).not.toBeInTheDocument();
 });

@@ -57,23 +57,34 @@ def test_accounts_payable_lists_only_credit_expenses_with_their_debt(logged_in_c
     assert cuenta["saldo"] == "800000.00"
 
 
-def _payment(session, gasto: dict, monto: str, estado: str = "activo") -> None:
+def _payment(
+    session,
+    gasto: dict,
+    monto: str,
+    estado: str = "activo",
+    fecha: date = date(2026, 12, 20),
+    **medio,
+) -> None:
     """Un pago del gasto, escrito directo en la base: los abonos a gastos llegan con la 9j. La
     empresa y el autor son los del gasto."""
     expense = session.get(Expense, gasto["id"])
-    session.add(
-        ExpensePayment(
-            empresa_id=expense.empresa_id,
-            gasto_id=expense.id,
-            monto=Decimal(monto),
-            fecha=date(2026, 12, 20),
-            estado=estado,
-            medio="Efectivo",
-            created_by_id=expense.created_by_id,
-            updated_by_id=expense.created_by_id,
-        )
+    pago = ExpensePayment(
+        empresa_id=expense.empresa_id,
+        gasto_id=expense.id,
+        monto=Decimal(monto),
+        fecha=fecha,
+        estado=estado,
+        medio=medio.get("medio", "Efectivo"),
+        numero_cuenta=medio.get("numero_cuenta", ""),
+        referencia=medio.get("referencia", ""),
+        created_by_id=expense.created_by_id,
+        updated_by_id=expense.created_by_id,
     )
+    session.add(pago)
     session.flush()
+    # Se relee de la base, como lo leeria la API en uso real: el monto queda con sus centavos
+    # ("300000.00"), no como se escribio aqui
+    session.refresh(pago)
 
 
 def test_accounts_payable_subtracts_only_active_payments_from_the_debt(logged_in_client, session):
@@ -240,3 +251,82 @@ def test_accounts_payable_returns_creditor_account_or_none(logged_in_client, ses
         con_cuenta["id"]: {"banco": "Bancolombia", "numero_cuenta": "0123456789"},
         sin_cuenta["id"]: None,
     }
+
+
+# ---------- Resumen de pago (historia 9m) ----------
+
+
+def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_balance(
+    logged_in_client, session
+):
+    acreedor_id = _create_third_party(logged_in_client)
+    gasto = _credit(logged_in_client, acreedor_id, monto="800000")
+    # Se registran en desorden: el del 22 primero; despues dos del 18, en ese orden
+    _payment(session, gasto, "100000", fecha=date(2026, 12, 22), medio="Nequi", referencia="M-1")
+    _payment(session, gasto, "300000", fecha=date(2026, 12, 18))
+    _payment(
+        session,
+        gasto,
+        "50000",
+        fecha=date(2026, 12, 18),
+        medio="Bancolombia",
+        numero_cuenta="0123456789",
+        referencia="TRX-2",
+    )
+
+    [cuenta] = _accounts_payable(logged_in_client)
+
+    # Debia $800.000: tras $300.000 faltan $500.000, tras $50.000 faltan $450.000 y tras $100.000,
+    # $350.000. Los del 18 van en el orden en que se registraron
+    assert cuenta["pagos"] == [
+        {
+            "fecha": "2026-12-18",
+            "monto": "300000.00",
+            "falta": "500000.00",
+            "medio": "Efectivo",
+            "numero_cuenta": "",
+            "referencia": "",
+        },
+        {
+            "fecha": "2026-12-18",
+            "monto": "50000.00",
+            "falta": "450000.00",
+            "medio": "Bancolombia",
+            "numero_cuenta": "0123456789",
+            "referencia": "TRX-2",
+        },
+        {
+            "fecha": "2026-12-22",
+            "monto": "100000.00",
+            "falta": "350000.00",
+            "medio": "Nequi",
+            "numero_cuenta": "",
+            "referencia": "M-1",
+        },
+    ]
+    assert cuenta["pagado"] == "450000.00"
+    assert cuenta["saldo"] == "350000.00"
+
+
+def test_accounts_payable_leaves_out_voided_payments(logged_in_client, session):
+    acreedor_id = _create_third_party(logged_in_client)
+    gasto = _credit(logged_in_client, acreedor_id, monto="800000")
+    _payment(session, gasto, "100000", estado="anulado", fecha=date(2026, 12, 18))
+    _payment(session, gasto, "300000", fecha=date(2026, 12, 20))
+
+    [cuenta] = _accounts_payable(logged_in_client)
+
+    # El anulado no sale ni cuenta: solo el de $300.000, y faltan $500.000
+    assert [(pago["monto"], pago["falta"]) for pago in cuenta["pagos"]] == [
+        ("300000.00", "500000.00")
+    ]
+
+
+def test_accounts_payable_returns_no_payments_for_expense_without_payments(logged_in_client):
+    acreedor_id = _create_third_party(logged_in_client)
+    _credit(logged_in_client, acreedor_id)
+
+    [cuenta] = _accounts_payable(logged_in_client)
+
+    # El front muestra «Todavia no hay abonos»
+    assert cuenta["pagos"] == []

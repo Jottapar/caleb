@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
@@ -27,6 +28,7 @@ from app.modules.expenses.schemas import (
     ExpenseCreate,
     ExpensePayableRead,
     ExpensePaymentCreate,
+    ExpensePaymentRead,
     ExpenseRead,
     ExpenseUpdate,
 )
@@ -187,23 +189,46 @@ def list_expenses(session: Session, empresa_id: int) -> list[ExpenseRead]:
     return _read_many(session, list(expenses))
 
 
+def _payments_with_remaining(
+    expense: Expense, activos: list[ExpensePayment]
+) -> list[ExpensePaymentRead]:
+    """Cada abono activo con lo que faltaba por pagar justo despues de el (historia 9m). Copia del
+    de compras, sin una funcion comun."""
+    falta = expense.monto
+    pagos = []
+    for pago in activos:
+        falta -= pago.monto
+        pagos.append(
+            ExpensePaymentRead(
+                fecha=pago.fecha,
+                monto=pago.monto,
+                falta=falta,
+                medio=pago.medio,
+                numero_cuenta=pago.numero_cuenta,
+                referencia=pago.referencia,
+            )
+        )
+    return pagos
+
+
 def _read_payable(session: Session, expenses: list[Expense]) -> list[ExpensePayableRead]:
     """Arma la respuesta de varios gastos a credito con lo pagado y la deuda (historia 9i). Lo
     pagado de todos se suma en una sola consulta, no en una por gasto."""
     if not expenses:
         return []
-    # {gasto_id: suma}. Un gasto sin pagos no sale aqui, y por eso abajo empieza en 0.00
-    pagado_por_gasto = dict(
-        session.exec(
-            select(ExpensePayment.gasto_id, func.sum(ExpensePayment.monto))
-            .where(
-                ExpensePayment.gasto_id.in_([e.id for e in expenses]),
-                # Un pago anulado no cuenta para la deuda
-                ExpensePayment.estado == "activo",
-            )
-            .group_by(ExpensePayment.gasto_id)
-        ).all()
-    )
+    # Los pagos activos de todos los gastos en una sola consulta, del mas viejo al mas nuevo: por
+    # fecha y, con la misma fecha, en el orden en que se registraron (historia 9m). Un pago anulado
+    # no cuenta para la deuda ni sale en el resumen
+    pagos_por_gasto: dict[int, list[ExpensePayment]] = defaultdict(list)
+    for pago in session.exec(
+        select(ExpensePayment)
+        .where(
+            ExpensePayment.gasto_id.in_([e.id for e in expenses]),
+            ExpensePayment.estado == "activo",
+        )
+        .order_by(ExpensePayment.fecha, ExpensePayment.id)
+    ).all():
+        pagos_por_gasto[pago.gasto_id].append(pago)
     # Los acreedores con su cuenta y el banco de la cuenta, para todos en dos consultas (historia
     # 9j). Sin el filtro de eliminados, como el nombre del acreedor
     acreedores = {
@@ -221,7 +246,9 @@ def _read_payable(session: Session, expenses: list[Expense]) -> list[ExpensePaya
     respuestas = []
     # _read_many devuelve los gastos en el mismo orden en que llegan
     for expense, gasto in zip(expenses, _read_many(session, expenses)):
-        pagado = pagado_por_gasto.get(gasto.id, Decimal("0.00"))
+        activos = pagos_por_gasto[expense.id]
+        # Empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00" como cualquier monto
+        pagado = sum((pago.monto for pago in activos), Decimal("0.00"))
         respuestas.append(
             ExpensePayableRead(
                 **gasto.model_dump(),
@@ -229,6 +256,7 @@ def _read_payable(session: Session, expenses: list[Expense]) -> list[ExpensePaya
                 saldo=gasto.monto - pagado,
                 created_at=expense.created_at,
                 acreedor_cuenta=third_party_account(acreedores[expense.tercero_id]),
+                pagos=_payments_with_remaining(expense, activos),
             )
         )
     return respuestas

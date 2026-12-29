@@ -123,6 +123,8 @@ export function AccountsPayablePage() {
   const [summaryPurchase, setSummaryPurchase] = useState<PurchaseInvoice | null>(null);
   // La compra a la que se le está registrando un abono (historia 9b); null si no hay ninguna
   const [paymentPurchase, setPaymentPurchase] = useState<PurchaseInvoice | null>(null);
+  // El gasto cuyo resumen de pago está abierto (historia 9m); null si no hay ninguno
+  const [summaryExpense, setSummaryExpense] = useState<ExpensePayable | null>(null);
   // El gasto al que se le está registrando un abono (historia 9j); null si no hay ninguno
   const [paymentExpense, setPaymentExpense] = useState<ExpensePayable | null>(null);
   // Lo que se escribió en «Buscar proveedor» (historia 9d)
@@ -219,6 +221,7 @@ export function AccountsPayablePage() {
           onPaymentSummary={setSummaryPurchase}
           onPayment={setPaymentPurchase}
           onExpensePayment={setPaymentExpense}
+          onExpenseSummary={setSummaryExpense}
         />
       )}
 
@@ -248,6 +251,19 @@ export function AccountsPayablePage() {
             )
           }
           onClose={closePurchasePayment}
+        />
+      )}
+
+      {/* El mismo resumen, para un gasto (historia 9m) */}
+      {summaryExpense && (
+        <PaymentSummaryDialog
+          title={`Resumen de pago ${summaryExpense.numero_documento}`}
+          tercero={`Acreedor: ${summaryExpense.tercero_nombre}`}
+          total={summaryExpense.monto}
+          pagado={summaryExpense.pagado}
+          saldo={summaryExpense.saldo}
+          pagos={summaryExpense.pagos}
+          onClose={() => setSummaryExpense(null)}
         />
       )}
 
