@@ -379,11 +379,11 @@ function visibleNumbers() {
     .map((row) => within(row).getAllByRole("cell")[0].textContent);
 }
 
-it("Buscar proveedor filtra por parte del nombre, sin importar mayúsculas ni tildes", async () => {
+it("Buscar proveedor o acreedor filtra por parte del nombre, sin importar mayúsculas ni tildes", async () => {
   const user = userEvent.setup();
   await renderWithThreePurchases();
 
-  await user.type(screen.getByLabelText("Buscar proveedor"), "PEREZ");
+  await user.type(screen.getByLabelText("Buscar proveedor o acreedor"), "PEREZ");
 
   expect(visibleNumbers()).toEqual(["FAC-0012"]);
 });
@@ -398,24 +398,24 @@ it("Buscar factura filtra por parte del número, sin importar mayúsculas", asyn
   expect(visibleNumbers()).toEqual(["FAC-0012", "FAC-0450"]);
 });
 
-it("Buscar proveedor y Buscar factura se combinan", async () => {
+it("Buscar proveedor o acreedor y Buscar factura se combinan", async () => {
   const user = userEvent.setup();
   await renderWithThreePurchases();
 
   // «Distribuidora» deja Pérez y Sur; «fac» deja Pérez y Lácteos: solo Pérez cumple las dos
-  await user.type(screen.getByLabelText("Buscar proveedor"), "distribuidora");
+  await user.type(screen.getByLabelText("Buscar proveedor o acreedor"), "distribuidora");
   await user.type(screen.getByLabelText("Buscar factura"), "fac");
 
   expect(visibleNumbers()).toEqual(["FAC-0012"]);
 });
 
-it("Compra desde y Compra hasta filtran por la fecha de la compra, con las dos puntas incluidas", async () => {
+it("Fecha desde y Fecha hasta filtran por la fecha de la compra, con las dos puntas incluidas", async () => {
   const user = userEvent.setup();
   await renderWithThreePurchases();
 
   // Compras del 1, del 5 y del 10: del 5 al 10 deja las dos últimas, contando los dos días
-  await user.type(screen.getByLabelText("Compra desde"), "2026-12-05");
-  await user.type(screen.getByLabelText("Compra hasta"), "2026-12-10");
+  await user.type(screen.getByLabelText("Fecha desde"), "2026-12-05");
+  await user.type(screen.getByLabelText("Fecha hasta"), "2026-12-10");
 
   expect(visibleNumbers()).toEqual(["FAC-0450", "FCC0003"]);
 });
@@ -437,11 +437,11 @@ it("con solo una punta el período queda abierto", async () => {
   await renderWithThreePurchases();
 
   // Solo «Compra desde» el 5: del 5 en adelante
-  await user.type(screen.getByLabelText("Compra desde"), "2026-12-05");
+  await user.type(screen.getByLabelText("Fecha desde"), "2026-12-05");
   expect(visibleNumbers()).toEqual(["FAC-0450", "FCC0003"]);
 
   // Solo «Vence hasta» el 5 de enero: hasta ese día, sin límite hacia atrás
-  await user.clear(screen.getByLabelText("Compra desde"));
+  await user.clear(screen.getByLabelText("Fecha desde"));
   await user.type(screen.getByLabelText("Vence hasta"), "2027-01-05");
   expect(visibleNumbers()).toEqual(["FAC-0012", "FAC-0450"]);
 });
@@ -451,7 +451,7 @@ it("los rangos de fechas se combinan con la búsqueda", async () => {
   await renderWithThreePurchases();
 
   // «Distribuidora» deja Pérez y Sur; vencer desde el 1 de enero deja Lácteos y Sur: solo Sur
-  await user.type(screen.getByLabelText("Buscar proveedor"), "distribuidora");
+  await user.type(screen.getByLabelText("Buscar proveedor o acreedor"), "distribuidora");
   await user.type(screen.getByLabelText("Vence desde"), "2027-01-01");
 
   expect(visibleNumbers()).toEqual(["FCC0003"]);
@@ -461,7 +461,7 @@ it("sin coincidencias dice No hay cuentas por pagar que coincidan con los filtro
   const user = userEvent.setup();
   await renderWithThreePurchases();
 
-  await user.type(screen.getByLabelText("Buscar proveedor"), "ferreteria");
+  await user.type(screen.getByLabelText("Buscar proveedor o acreedor"), "ferreteria");
 
   expect(
     screen.getByText("No hay cuentas por pagar que coincidan con los filtros"),
@@ -470,7 +470,7 @@ it("sin coincidencias dice No hay cuentas por pagar que coincidan con los filtro
   // Sin coincidencias no queda una tabla vacía con solo los encabezados
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 
-  await user.clear(screen.getByLabelText("Buscar proveedor"));
+  await user.clear(screen.getByLabelText("Buscar proveedor o acreedor"));
 
   expect(visibleNumbers()).toEqual(["FAC-0012", "FAC-0450", "FCC0003"]);
   expect(
@@ -484,7 +484,7 @@ it("sin cuentas por pagar no se muestran los filtros", async () => {
   renderPage();
 
   expect(await screen.findByText("No tienes cuentas por pagar pendientes.")).toBeInTheDocument();
-  expect(screen.queryByLabelText("Buscar proveedor")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Buscar proveedor o acreedor")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Vence desde")).not.toBeInTheDocument();
 });
 
@@ -536,8 +536,8 @@ it("el estado de pago se combina con la búsqueda y las fechas", async () => {
   // Pendientes deja Pérez y Lácteos; «distribuidora» deja Pérez y Sur; comprada desde el 1 de
   // diciembre deja las tres: solo Pérez cumple todo
   await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pendientes");
-  await user.type(screen.getByLabelText("Buscar proveedor"), "distribuidora");
-  await user.type(screen.getByLabelText("Compra desde"), "2026-12-01");
+  await user.type(screen.getByLabelText("Buscar proveedor o acreedor"), "distribuidora");
+  await user.type(screen.getByLabelText("Fecha desde"), "2026-12-01");
 
   expect(visibleNumbers()).toEqual(["FAC-0012"]);
 });
@@ -548,13 +548,13 @@ it("sin coincidencias con el estado de pago dice el mensaje, y al volver a Todos
 
   // La única pagada es de Sur: Pagados + «lacteos» no deja ninguna
   await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pagados");
-  await user.type(screen.getByLabelText("Buscar proveedor"), "lacteos");
+  await user.type(screen.getByLabelText("Buscar proveedor o acreedor"), "lacteos");
 
   expect(
     screen.getByText("No hay cuentas por pagar que coincidan con los filtros"),
   ).toBeInTheDocument();
 
-  await user.clear(screen.getByLabelText("Buscar proveedor"));
+  await user.clear(screen.getByLabelText("Buscar proveedor o acreedor"));
   await user.selectOptions(screen.getByLabelText("Estado de pago"), "Todos");
 
   expect(visibleNumbers()).toEqual(["FAC-0012", "FAC-0450", "FCC0003"]);
@@ -1164,4 +1164,129 @@ it("Pendientes deja también los gastos vencidos", async () => {
 
   // Un vencido sigue siendo pendiente: todavía debe
   expect(visibleNumbers()).toEqual(["FE-200"]);
+});
+
+// ---------- Buscar y filtrar con gastos (historia 9l) ----------
+
+// Dos compras y dos gastos, con nombres, números, fechas y deudas distintos para cada filtro.
+// Cada lista llega como la manda el backend: la más reciente primero
+const COMPRA_PEREZ = {
+  ...COMPRA_CREDITO,
+  id: 21,
+  proveedor_nombre: "Distribuidora Pérez",
+  numero_documento: "FAC-0012",
+  fecha: "2026-12-01",
+  fecha_vencimiento: "2026-12-20",
+  created_at: "2026-12-01T10:00:00Z",
+};
+const COMPRA_PAGADA = {
+  ...COMPRA_CREDITO,
+  id: 22,
+  proveedor_nombre: "Lácteos del Norte",
+  numero_documento: "FAC-0450",
+  fecha: "2026-12-05",
+  fecha_vencimiento: "2027-01-05",
+  pagado: "15000.00",
+  saldo: "0.00",
+  created_at: "2026-12-05T10:00:00Z",
+};
+const GASTO_ARRIENDO = {
+  ...GASTO_CREDITO,
+  id: 31,
+  tercero_nombre: "Arrendador Pérez",
+  numero_documento: "FE-0012",
+  fecha: "2026-12-03",
+  fecha_vencimiento: "2026-12-31",
+  created_at: "2026-12-03T10:00:00Z",
+};
+const GASTO_PAGADO = {
+  ...GASTO_CREDITO,
+  id: 32,
+  tercero_nombre: "Agencia Creativa",
+  numero_documento: "PUB-77",
+  fecha: "2026-12-10",
+  fecha_vencimiento: "2027-01-10",
+  pagado: "800000.00",
+  saldo: "0.00",
+  created_at: "2026-12-10T10:00:00Z",
+};
+
+async function renderMixed() {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([COMPRA_PAGADA, COMPRA_PEREZ])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([GASTO_PAGADO, GASTO_ARRIENDO])),
+  );
+  renderPage();
+  await screen.findByRole("row", { name: /PUB-77/ });
+}
+
+it("Buscar proveedor o acreedor encuentra compras y gastos por el nombre, sin importar mayúsculas ni tildes", async () => {
+  const user = userEvent.setup();
+  await renderMixed();
+
+  // «perez» encuentra a la Distribuidora Pérez (compra) y al Arrendador Pérez (gasto)
+  await user.type(screen.getByLabelText("Buscar proveedor o acreedor"), "perez");
+
+  expect(visibleNumbers()).toEqual(["FE-0012", "FAC-0012"]);
+});
+
+it("Buscar factura encuentra compras y gastos por el número", async () => {
+  const user = userEvent.setup();
+  await renderMixed();
+
+  // «0012» está en FAC-0012 (compra) y en FE-0012 (gasto)
+  await user.type(screen.getByLabelText("Buscar factura"), "0012");
+
+  expect(visibleNumbers()).toEqual(["FE-0012", "FAC-0012"]);
+});
+
+it("Fecha desde y Fecha hasta filtran compras y gastos por su fecha, con las dos puntas incluidas", async () => {
+  const user = userEvent.setup();
+  await renderMixed();
+
+  // Del 3 al 5: el gasto del 3 y la compra del 5, las dos puntas
+  await user.type(screen.getByLabelText("Fecha desde"), "2026-12-03");
+  await user.type(screen.getByLabelText("Fecha hasta"), "2026-12-05");
+
+  expect(visibleNumbers()).toEqual(["FAC-0450", "FE-0012"]);
+});
+
+it("Vence desde y Vence hasta filtran compras y gastos por su vencimiento", async () => {
+  const user = userEvent.setup();
+  await renderMixed();
+
+  // Vencen del 31 de diciembre al 5 de enero: el gasto del 31 y la compra del 5
+  await user.type(screen.getByLabelText("Vence desde"), "2026-12-31");
+  await user.type(screen.getByLabelText("Vence hasta"), "2027-01-05");
+
+  expect(visibleNumbers()).toEqual(["FAC-0450", "FE-0012"]);
+});
+
+it("Pendientes y Pagados aplican a compras y gastos, combinados con la búsqueda", async () => {
+  const user = userEvent.setup();
+  await renderMixed();
+
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pendientes");
+  expect(visibleNumbers()).toEqual(["FE-0012", "FAC-0012"]);
+
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pagados");
+  expect(visibleNumbers()).toEqual(["PUB-77", "FAC-0450"]);
+
+  // Pagados + «agencia»: solo el gasto pagado de la Agencia Creativa
+  await user.type(screen.getByLabelText("Buscar proveedor o acreedor"), "agencia");
+  expect(visibleNumbers()).toEqual(["PUB-77"]);
+});
+
+it("sin coincidencias entre compras y gastos dice No hay cuentas por pagar que coincidan con los filtros", async () => {
+  const user = userEvent.setup();
+  await renderMixed();
+
+  // Pendientes + «agencia»: la Agencia Creativa ya está pagada
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pendientes");
+  await user.type(screen.getByLabelText("Buscar proveedor o acreedor"), "agencia");
+
+  expect(
+    screen.getByText("No hay cuentas por pagar que coincidan con los filtros"),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

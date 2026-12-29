@@ -20,7 +20,9 @@ type Props = {
   onPagoChange: (pago: PaymentFilter) => void;
 };
 
-// Filtros de Cuentas por pagar (historia 9d). Propio de esta pantalla: buscar por proveedor y por
+// Filtros de Cuentas por pagar (historia 9d). Desde la 9l alcanzan a compras y gastos: «Buscar
+// proveedor o acreedor» y «Fecha desde/hasta» (antes «Buscar proveedor» y «Compra desde/hasta»).
+// Las props conservan sus nombres de la 9d. Propio de esta pantalla: buscar por proveedor y por
 // número, filtrar por dos rangos de fechas, el de la compra y el de vencimiento, y por estado de
 // pago (historia 9e).
 export function AccountsPayableFilters({
@@ -42,7 +44,7 @@ export function AccountsPayableFilters({
   return (
     <HStack gap="4" align="end" wrap="wrap">
       <Field.Root maxW="sm">
-        <Field.Label>Buscar proveedor</Field.Label>
+        <Field.Label>Buscar proveedor o acreedor</Field.Label>
         <Input
           type="search"
           placeholder="Escribe un nombre"
@@ -60,7 +62,7 @@ export function AccountsPayableFilters({
         />
       </Field.Root>
       <Field.Root width="auto">
-        <Field.Label>Compra desde</Field.Label>
+        <Field.Label>Fecha desde</Field.Label>
         <Input
           type="date"
           value={compraDesde}
@@ -68,7 +70,7 @@ export function AccountsPayableFilters({
         />
       </Field.Root>
       <Field.Root width="auto">
-        <Field.Label>Compra hasta</Field.Label>
+        <Field.Label>Fecha hasta</Field.Label>
         <Input
           type="date"
           value={compraHasta}
