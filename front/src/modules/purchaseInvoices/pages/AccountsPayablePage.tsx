@@ -11,7 +11,7 @@ import { AccountsPayableFilters, type PaymentFilter } from "../components/Accoun
 import { AccountsPayableTable } from "../components/AccountsPayableTable";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
 import { PaymentDialog } from "../components/PaymentDialog";
-import { PurchasePaymentSummaryDialog } from "../components/PurchasePaymentSummaryDialog";
+import { PaymentSummaryDialog } from "../components/PaymentSummaryDialog";
 import { useAccountsPayable } from "../hooks/useAccountsPayable";
 import { useRegisterPurchasePayment } from "../hooks/useRegisterPurchasePayment";
 import { isPaid } from "../purchaseInvoiceLabels";
@@ -223,8 +223,13 @@ export function AccountsPayablePage() {
       )}
 
       {summaryPurchase && (
-        <PurchasePaymentSummaryDialog
-          purchaseInvoice={summaryPurchase}
+        <PaymentSummaryDialog
+          title={`Resumen de pago ${summaryPurchase.numero_documento}`}
+          tercero={`Proveedor: ${summaryPurchase.proveedor_nombre}`}
+          total={summaryPurchase.total}
+          pagado={summaryPurchase.pagado}
+          saldo={summaryPurchase.saldo}
+          pagos={summaryPurchase.pagos}
           onClose={() => setSummaryPurchase(null)}
         />
       )}
