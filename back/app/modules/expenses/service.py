@@ -382,9 +382,20 @@ def update_expense(
 ) -> ExpenseRead:
     """Corrige un gasto (historia 10c): solo cambia lo que llega en `data`."""
     logger.debug(f"Editando gasto {expense_id}")
-    expense = _get_expense(session, expense_id, empresa_id)
+    # Bloqueado (historia 9n): si llega un abono a la vez, uno espera al otro, y la edicion no
+    # cambia el monto de un gasto que acaba de recibir un abono
+    expense = _get_expense(session, expense_id, empresa_id, lock=True)
     # Un campo que no llega, o que llega en null, no cambia
     cambios = data.model_dump(exclude_unset=True, exclude_none=True)
+    # Con abonos (historia 9n), el monto no cambia: es el total contra el que se pago. En un gasto a
+    # credito todo pago activo es un abono; el pago de contado no cuenta. El mismo valor no es un
+    # cambio: el formulario lo manda siempre
+    con_abonos = expense.condicion == "credito" and _paid(session, expense) > 0
+    if con_abonos and cambios.get("monto", expense.monto) != expense.monto:
+        raise BusinessError("No se puede cambiar el monto de un gasto con abonos")
+    # Ni el acreedor: es a quien se le pago
+    if con_abonos and cambios.get("tercero_id", expense.tercero_id) != expense.tercero_id:
+        raise BusinessError("No se puede cambiar el acreedor de un gasto con abonos")
     if "descripcion" in cambios:
         cambios["descripcion"] = cambios["descripcion"].strip()
         _validate_description(cambios["descripcion"])
