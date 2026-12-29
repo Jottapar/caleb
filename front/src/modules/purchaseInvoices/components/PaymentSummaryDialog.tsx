@@ -29,6 +29,8 @@ type Props = {
   onRemove: (paymentId: number, onRemoved: () => void) => void;
   isRemoving: boolean;
   removeError: unknown; // el error al quitar; null si no hubo
+  // Limpia el error al cerrar la confirmación, para que no aparezca en la de otro abono
+  onRemoveReset: () => void;
   onClose: () => void;
 };
 
@@ -46,10 +48,16 @@ export function PaymentSummaryDialog({
   onRemove,
   isRemoving,
   removeError,
+  onRemoveReset,
   onClose,
 }: Props) {
   // El abono que se está confirmando para quitar; null si no hay confirmación abierta
   const [removingId, setRemovingId] = useState<number | null>(null);
+
+  function closeConfirmation() {
+    onRemoveReset();
+    setRemovingId(null);
+  }
 
   return (
     <>
@@ -123,7 +131,7 @@ export function PaymentSummaryDialog({
       <Dialog.Root
         role="alertdialog"
         open
-        onOpenChange={(details) => !details.open && setRemovingId(null)}
+        onOpenChange={(details) => !details.open && closeConfirmation()}
       >
         <Dialog.Backdrop />
         <Dialog.Positioner>
@@ -141,13 +149,13 @@ export function PaymentSummaryDialog({
             </Dialog.Body>
             <Dialog.Footer>
               <HStack>
-                <Button variant="outline" onClick={() => setRemovingId(null)}>
+                <Button variant="outline" onClick={closeConfirmation}>
                   Cancelar
                 </Button>
                 <Button
                   colorPalette="red"
                   loading={isRemoving}
-                  onClick={() => onRemove(removingId, () => setRemovingId(null))}
+                  onClick={() => onRemove(removingId, closeConfirmation)}
                 >
                   Quitar
                 </Button>

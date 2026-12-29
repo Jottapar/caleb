@@ -263,6 +263,7 @@ export function AccountsPayablePage() {
           }
           isRemoving={cancelPurchasePayment.isPending}
           removeError={cancelPurchasePayment.error}
+          onRemoveReset={cancelPurchasePayment.reset}
           onClose={closePurchaseSummary}
         />
       )}
@@ -301,6 +302,7 @@ export function AccountsPayablePage() {
           }
           isRemoving={cancelExpensePayment.isPending}
           removeError={cancelExpensePayment.error}
+          onRemoveReset={cancelExpensePayment.reset}
           onClose={closeExpenseSummary}
         />
       )}

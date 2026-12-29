@@ -1290,3 +1290,40 @@ it("sin coincidencias entre compras y gastos dice No hay cuentas por pagar que c
   ).toBeInTheDocument();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
+
+it("el error de quitar un abono no aparece al elegir otro abono", async () => {
+  // Code review del módulo: el error del primer intento no debe pasar a la confirmación del segundo
+  const conDosAbonos = {
+    ...COMPRA_CREDITO,
+    pagos: [
+      { id: 71, fecha: "2026-12-12", monto: "3000.00", falta: "12000.00", ...EN_EFECTIVO },
+      { id: 72, fecha: "2026-12-13", monto: "1000.00", falta: "11000.00", ...EN_EFECTIVO },
+    ],
+  };
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([conDosAbonos])),
+    http.post(CANCEL_PAYMENT_URL, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "Este abono ya fue quitado" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
+  const resumen = await screen.findByRole("dialog", { name: "Resumen de pago FAC-100" });
+  const [primero, segundo] = within(resumen).getAllByRole("button", { name: "Quitar" });
+
+  await user.click(primero);
+  let confirmacion = await screen.findByRole("alertdialog", { name: "Quitar el abono" });
+  await user.click(within(confirmacion).getByRole("button", { name: "Quitar" }));
+  await within(confirmacion).findByText("Este abono ya fue quitado");
+  await user.click(within(confirmacion).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+  await user.click(segundo);
+  confirmacion = await screen.findByRole("alertdialog", { name: "Quitar el abono" });
+  expect(within(confirmacion).queryByText("Este abono ya fue quitado")).not.toBeInTheDocument();
+});
