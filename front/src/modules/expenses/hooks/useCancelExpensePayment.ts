@@ -15,7 +15,8 @@ export function useCancelExpensePayment() {
         .then((response) => response.data),
     onSuccess: () => {
       // Cambia lo pagado y la deuda: los gastos de Cuentas por pagar se vuelven a pedir
-      queryClient.invalidateQueries({ queryKey: ["expenses"] });
+      // Solo esa lista: la de «Gastos» no muestra pagos ni deuda (code review del módulo)
+      queryClient.invalidateQueries({ queryKey: ["expenses", "accounts-payable"] });
     },
   });
 }
