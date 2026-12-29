@@ -6,6 +6,7 @@ from app.modules.users.models import User
 from tests.modules.expenses.conftest import EMAIL
 from tests.modules.expenses.test_document import PDF, _upload
 from tests.modules.expenses.test_payments import _credit_expense, _pay, _payment_rows
+from tests.modules.purchase_invoices.test_locking import _sql_sent
 from tests.modules.expenses.test_router import (
     _create_third_party,
     _csrf_headers,
@@ -117,3 +118,15 @@ def test_delete_expense_with_payments_voids_them(logged_in_client, session):
     assert response.status_code == 204
     session.expire_all()
     assert [pago.estado for pago in _payment_rows(session, gasto["id"])] == ["anulado", "anulado"]
+
+
+def test_delete_expense_locks_the_expense(logged_in_client, session, connection):
+    # Si un abono y la eliminacion llegan a la vez, uno espera al otro: la eliminacion ve el abono
+    # que entro y tambien lo anula (code review del modulo Cuentas por pagar)
+    gasto = _credit_expense(logged_in_client)
+
+    with _sql_sent(connection) as enviadas:
+        response = _delete(logged_in_client, gasto["id"])
+
+    assert response.status_code == 204
+    assert any("FROM gastos" in sql and "FOR UPDATE" in sql for sql, _ in enviadas)

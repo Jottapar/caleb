@@ -511,7 +511,9 @@ def delete_expense(session: Session, expense_id: int, empresa_id: int) -> None:
     """Elimina un gasto (historia 10d): borrado logico que lo oculta de la lista. El autor lo
     llena la auditoria. Su pago de contado pasa a `anulado` (no se borra), para que no cuente como
     plata que salio. El documento se queda en el almacen, como el resto del historial."""
-    expense = _get_expense(session, expense_id, empresa_id)
+    # Bloqueado: si llega un abono a la vez, uno espera al otro y la eliminacion ve el abono que
+    # entro, para anularlo tambien (code review del modulo Cuentas por pagar)
+    expense = _get_expense(session, expense_id, empresa_id, lock=True)
     pagos = session.exec(
         select(ExpensePayment).where(
             ExpensePayment.gasto_id == expense.id, ExpensePayment.estado == "activo"
