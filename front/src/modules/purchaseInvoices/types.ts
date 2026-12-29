@@ -36,7 +36,7 @@ export type PayableRow = {
   fecha_vencimiento: string;
   total: string;
   saldo: string;
-  vencida: boolean; // un gasto todavía no se marca vencido (historia 9k)
+  vencida: boolean; // la de la compra (9g) o el `vencido` del gasto (9k); los calcula el backend
   created_at: string;
   compra: PurchaseInvoice | null; // null en un gasto
   gasto: ExpensePayable | null; // null en una compra; un gasto pendiente lleva «Abono» (historia 9j)

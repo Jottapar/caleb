@@ -84,7 +84,7 @@ function expenseRow(gasto: ExpensePayable): PayableRow {
     fecha_vencimiento: gasto.fecha_vencimiento,
     total: gasto.monto,
     saldo: gasto.saldo,
-    vencida: false, // marcar los gastos vencidos es la 9k
+    vencida: gasto.vencido, // lo calcula el backend (historia 9k)
     created_at: gasto.created_at,
     compra: null,
     gasto,

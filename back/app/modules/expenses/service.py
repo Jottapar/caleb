@@ -244,17 +244,23 @@ def _read_payable(session: Session, expenses: list[Expense]) -> list[ExpensePaya
             )
         ).all()
     }
+    hoy = today_in_colombia()
     respuestas = []
     # _read_many devuelve los gastos en el mismo orden en que llegan
     for expense, gasto in zip(expenses, _read_many(session, expenses)):
         activos = pagos_por_gasto[expense.id]
         # Empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00" como cualquier monto
         pagado = sum((pago.monto for pago in activos), Decimal("0.00"))
+        saldo = gasto.monto - pagado
         respuestas.append(
             ExpensePayableRead(
                 **gasto.model_dump(),
                 pagado=pagado,
-                saldo=gasto.monto - pagado,
+                saldo=saldo,
+                # Vencido (historia 9k): todavia debe y su vencimiento es anterior a hoy en Colombia.
+                # El que vence hoy no esta vencido. Aqui solo llegan gastos a credito no eliminados.
+                # Copia del de compras (9g); se calcula, no se guarda
+                vencido=saldo > 0 and expense.fecha_vencimiento < hoy,
                 created_at=expense.created_at,
                 acreedor_cuenta=third_party_account(acreedores[expense.tercero_id]),
                 pagos=_payments_with_remaining(expense, activos),

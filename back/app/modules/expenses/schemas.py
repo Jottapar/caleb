@@ -71,6 +71,8 @@ class ExpensePayableRead(ExpenseRead):
     # La cuenta del acreedor, para ofrecerla al abonar (historia 9j). None si no tiene
     acreedor_cuenta: ThirdPartyAccountRead | None
     pagos: list[ExpensePaymentRead]  # los activos, del mas viejo al mas nuevo (historia 9m)
+    # Vencido (historia 9k): todavia debe y su vencimiento es anterior a hoy en Colombia. Calculado
+    vencido: bool
 
 
 class ExpensePaymentCreate(SQLModel):

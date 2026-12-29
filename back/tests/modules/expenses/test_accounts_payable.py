@@ -6,12 +6,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from app.core import dates
 from app.modules.banks.models import Bank
 from app.modules.expense_types.models import ExpenseType
 from app.modules.expenses.models import Expense, ExpensePayment
 from app.modules.third_parties import service as third_parties_service
 from app.modules.third_parties.schemas import ThirdPartyCreate
 from tests.modules.purchase_invoices.test_locking import _sql_sent
+from tests.modules.purchase_invoices.test_router import _clock_at
 from tests.modules.expenses.test_router import (
     THIRD_PARTIES_URL,
     THIRD_PARTY_DATA,
@@ -336,3 +338,62 @@ def test_accounts_payable_returns_no_payments_for_expense_without_payments(logge
 
     # El front muestra «Todavia no hay abonos»
     assert cuenta["pagos"] == []
+
+
+# ---------- Vencidos (historia 9k) ----------
+
+
+def _credit_expense_due_dec_5(logged_in_client, monkeypatch) -> dict:
+    """Un gasto a credito de $800.000 del 2026-12-01 que vence el 2026-12-05, sin abonos. Cada test
+    pone despues el reloj en el dia en que consulta."""
+    monkeypatch.setattr(dates, "datetime", _clock_at("2026-12-01"))
+    acreedor_id = _create_third_party(logged_in_client)
+    body = _expense(
+        logged_in_client,
+        acreedor_id,
+        fecha="2026-12-01",
+        condicion="credito",
+        fecha_vencimiento="2026-12-05",
+        monto="800000",
+    )
+    return _post(logged_in_client, body).json()
+
+
+def test_accounts_payable_marks_overdue_expense_with_debt(logged_in_client, monkeypatch):
+    gasto = _credit_expense_due_dec_5(logged_in_client, monkeypatch)
+    monkeypatch.setattr(dates, "datetime", _clock_at("2026-12-10"))
+
+    cuentas = _accounts_payable(logged_in_client)
+
+    # Vencio el 5 y el 10 todavia debe todo: esta vencido
+    assert [(cuenta["id"], cuenta["vencido"]) for cuenta in cuentas] == [(gasto["id"], True)]
+
+
+def test_accounts_payable_expense_due_today_is_not_overdue(logged_in_client, monkeypatch):
+    gasto = _credit_expense_due_dec_5(logged_in_client, monkeypatch)
+    monkeypatch.setattr(dates, "datetime", _clock_at("2026-12-05"))
+
+    cuentas = _accounts_payable(logged_in_client)
+
+    # Vence hoy: todavia no esta vencido (lo estara desde mañana)
+    assert [(cuenta["id"], cuenta["vencido"]) for cuenta in cuentas] == [(gasto["id"], False)]
+
+
+def test_accounts_payable_paid_expense_with_past_due_date_is_not_overdue(
+    logged_in_client, monkeypatch
+):
+    gasto = _credit_expense_due_dec_5(logged_in_client, monkeypatch)
+    abono = logged_in_client.post(
+        f"/api/v1/expenses/{gasto['id']}/payments",
+        json={"monto": "800000", "medio": "Efectivo"},
+        headers=_csrf_headers(logged_in_client),
+    )
+    assert abono.status_code == 201
+    monkeypatch.setattr(dates, "datetime", _clock_at("2026-12-10"))
+
+    cuentas = _accounts_payable(logged_in_client)
+
+    # Vencio el 5, pero un abono de $800.000 lo pago del todo: no esta vencido
+    assert [(cuenta["id"], cuenta["saldo"], cuenta["vencido"]) for cuenta in cuentas] == [
+        (gasto["id"], "0.00", False)
+    ]

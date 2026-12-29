@@ -35,6 +35,7 @@ export type ExpensePayable = Expense & {
   // La cuenta del acreedor, para ofrecerla al abonar (historia 9j). null si no tiene
   acreedor_cuenta: { banco: string; numero_cuenta: string } | null;
   pagos: ExpensePayablePayment[]; // los activos, del más viejo al más nuevo (historia 9m)
+  vencido: boolean; // todavía debe y su vencimiento ya pasó (historia 9k); lo calcula el backend
 };
 
 // Un abono activo del gasto, para su resumen de pago (historia 9m). Lo que falta lo calcula el

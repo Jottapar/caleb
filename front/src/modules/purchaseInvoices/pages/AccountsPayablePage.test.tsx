@@ -64,6 +64,7 @@ const GASTO_CREDITO = {
   saldo: "500000.00",
   created_at: "2026-12-05T15:00:00Z",
   acreedor_cuenta: null as { banco: string; numero_cuenta: string } | null,
+  vencido: false,
   pagos: [] as {
     id: number;
     fecha: string;
@@ -1118,4 +1119,49 @@ it("si el backend rechaza quitar el abono, el resumen muestra el motivo", async 
   await user.click(within(confirmacion).getByRole("button", { name: "Quitar" }));
 
   expect(await within(confirmacion).findByText("Este abono ya fue quitado")).toBeInTheDocument();
+});
+
+// ---------- Gastos vencidos (historia 9k): el backend dice si un gasto está vencido ----------
+
+it("un gasto vencido dice Vencido en la columna Pago", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([{ ...GASTO_CREDITO, vencido: true }])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /FE-200/ });
+  expect(row).toHaveTextContent("Vencido");
+  expect(row).not.toHaveTextContent("Pendiente");
+});
+
+it("un gasto no vencido que debe sigue diciendo Pendiente", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([{ ...GASTO_CREDITO, vencido: false }])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /FE-200/ });
+  expect(row).toHaveTextContent("Pendiente");
+  expect(row).not.toHaveTextContent("Vencido");
+});
+
+it("Pendientes deja también los gastos vencidos", async () => {
+  const vencido = { ...GASTO_CREDITO, vencido: true };
+  const pagado = { ...GASTO_CREDITO, id: 2, numero_documento: "FE-300", pagado: "800000.00", saldo: "0.00" };
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([vencido, pagado])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByRole("row", { name: /FE-200/ });
+  await user.selectOptions(screen.getByLabelText("Estado de pago"), "Pendientes");
+
+  // Un vencido sigue siendo pendiente: todavía debe
+  expect(visibleNumbers()).toEqual(["FE-200"]);
 });
