@@ -149,9 +149,12 @@ def active_expenses():
     return select(Expense).where(Expense.deleted_at.is_(None))
 
 
-def _read_many(session: Session, expenses: list[Expense]) -> list[ExpenseRead]:
+def _read_many(
+    session: Session, expenses: list[Expense], acreedores: dict[int, ThirdParty] | None = None
+) -> list[ExpenseRead]:
     """Arma la respuesta de varios gastos con dos consultas fijas, no dos por gasto: los tipos y
-    los acreedores de todos se leen de una vez con `IN (...)`."""
+    los acreedores de todos se leen de una vez con `IN (...)`. Si quien llama ya leyo los
+    acreedores ({id: acreedor}), los pasa y no se vuelven a consultar."""
     if not expenses:
         return []
     tipos = {
@@ -161,18 +164,19 @@ def _read_many(session: Session, expenses: list[Expense]) -> list[ExpenseRead]:
         ).all()
     }
     # Sin el filtro de eliminados: un gasto viejo conserva el nombre de su acreedor (historia 2o)
-    acreedores = {
-        tercero.id: tercero.nombre
-        for tercero in session.exec(
-            select(ThirdParty).where(ThirdParty.id.in_({e.tercero_id for e in expenses}))
-        ).all()
-    }
+    if acreedores is None:
+        acreedores = {
+            tercero.id: tercero
+            for tercero in session.exec(
+                select(ThirdParty).where(ThirdParty.id.in_({e.tercero_id for e in expenses}))
+            ).all()
+        }
     return [
         ExpenseRead.model_validate(
             expense,
             update={
                 "tipo_gasto_nombre": tipos[expense.tipo_gasto_id],
-                "tercero_nombre": acreedores[expense.tercero_id],
+                "tercero_nombre": acreedores[expense.tercero_id].nombre,
             },
         )
         for expense in expenses
@@ -247,7 +251,7 @@ def _read_payable(session: Session, expenses: list[Expense]) -> list[ExpensePaya
     hoy = today_in_colombia()
     respuestas = []
     # _read_many devuelve los gastos en el mismo orden en que llegan
-    for expense, gasto in zip(expenses, _read_many(session, expenses)):
+    for expense, gasto in zip(expenses, _read_many(session, expenses, acreedores)):
         activos = pagos_por_gasto[expense.id]
         # Empieza en 0.00 (no en 0) para que, sin pagos, la API devuelva "0.00" como cualquier monto
         pagado = sum((pago.monto for pago in activos), Decimal("0.00"))

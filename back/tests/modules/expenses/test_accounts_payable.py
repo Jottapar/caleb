@@ -2,6 +2,7 @@
 eliminados; lo pagado (`pagado`) y la deuda (`saldo`, el monto menos los pagos activos) se calculan
 al consultar."""
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -397,3 +398,17 @@ def test_accounts_payable_paid_expense_with_past_due_date_is_not_overdue(
     assert [(cuenta["id"], cuenta["saldo"], cuenta["vencido"]) for cuenta in cuentas] == [
         (gasto["id"], "0.00", False)
     ]
+
+
+def test_accounts_payable_reads_the_creditors_once(logged_in_client, connection):
+    # Los acreedores se leen una sola vez para la respuesta (code review del modulo)
+    acreedor_id = _create_third_party(logged_in_client)
+    _credit(logged_in_client, acreedor_id)
+
+    with _sql_sent(connection) as enviadas:
+        assert len(_accounts_payable(logged_in_client)) == 1
+
+    lecturas = [
+        sql for sql, _ in enviadas if re.search(r"FROM terceros\b(?!_)", sql) and "SELECT" in sql
+    ]
+    assert len(lecturas) == 1
