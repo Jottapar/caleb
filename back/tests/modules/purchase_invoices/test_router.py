@@ -844,6 +844,28 @@ def test_list_purchase_invoices_keeps_deleted_supplier_name(logged_in_client, se
     assert [compra["proveedor_nombre"] for compra in response.json()] == ["Proveedor Viejo"]
 
 
+def test_restored_supplier_can_be_used_in_a_new_purchase(logged_in_client, session):
+    # Historia 2g: eliminado no se puede usar; restaurado vuelve a estar disponible
+    proveedor_id = _deleted_supplier(logged_in_client, session)
+    pan = _create_item(logged_in_client, session)
+    rechazada = logged_in_client.post(
+        URL, json=_purchase(proveedor_id, [_line(pan)]), headers=_csrf_headers(logged_in_client)
+    )
+    assert rechazada.status_code == 404
+
+    restaurado = logged_in_client.post(
+        f"{THIRD_PARTIES_URL}/{proveedor_id}/restore", headers=_csrf_headers(logged_in_client)
+    )
+    assert restaurado.status_code == 200
+
+    response = logged_in_client.post(
+        URL, json=_purchase(proveedor_id, [_line(pan)]), headers=_csrf_headers(logged_in_client)
+    )
+
+    assert response.status_code == 201
+    assert response.json()["tercero_id"] == proveedor_id
+
+
 def test_list_purchase_invoices_requires_authentication(client):
     response = client.get(URL)
 

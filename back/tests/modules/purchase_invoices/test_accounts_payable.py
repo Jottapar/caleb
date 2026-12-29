@@ -439,3 +439,23 @@ def test_accounts_payable_returns_registration_time(logged_in_client, session):
 
     # La fecha y hora de registro, para desempatar el orden junto a los gastos en el front
     assert datetime.fromisoformat(cuenta["created_at"]) >= antes
+
+
+# ---------- Proveedor eliminado (historia 2g) ----------
+
+
+def test_accounts_payable_keeps_deleted_supplier_name(logged_in_client, session):
+    proveedor_id = _create_proveedor(logged_in_client, nombre="Proveedor Viejo")
+    pan = _create_item(logged_in_client, session)
+    _register(
+        logged_in_client, proveedor_id, [_line(pan)], condicion="credito", fecha_vencimiento=_vence()
+    )
+    eliminado = logged_in_client.delete(
+        f"{THIRD_PARTIES_URL}/{proveedor_id}", headers=_csrf_headers(logged_in_client)
+    )
+    assert eliminado.status_code == 204
+
+    cuentas = logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()
+
+    # Eliminar el proveedor no borra su historial: la compra sigue con su nombre
+    assert [cuenta["proveedor_nombre"] for cuenta in cuentas] == ["Proveedor Viejo"]

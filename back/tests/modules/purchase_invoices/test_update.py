@@ -175,6 +175,24 @@ def test_update_keeps_current_supplier_even_if_inactive(logged_in_client, sessio
     assert response.json()["notas"] == "Corregida"
 
 
+def test_update_keeps_current_supplier_even_if_deleted(logged_in_client, session):
+    # Historia 2g: eliminar el proveedor no impide corregir sus compras viejas
+    uno = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    compra = _register(logged_in_client, uno, [_line(pan)])
+    eliminado = logged_in_client.delete(
+        f"{THIRD_PARTIES_URL}/{uno}", headers=_csrf_headers(logged_in_client)
+    )
+    assert eliminado.status_code == 204
+
+    # El formulario manda el proveedor y las notas, tambien el proveedor que ya tenia
+    response = _update(logged_in_client, compra["id"], tercero_id=uno, notas="Corregida")
+
+    assert response.status_code == 200
+    assert response.json()["notas"] == "Corregida"
+    assert response.json()["tercero_id"] == uno
+
+
 def test_update_rejects_cancelled_purchase(logged_in_client, session):
     uno = _create_proveedor(logged_in_client)
     pan = _create_item(logged_in_client, session)
