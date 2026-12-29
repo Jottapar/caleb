@@ -4,6 +4,7 @@ import { useState } from "react";
 import { normalizeText } from "../../../shared/lib/normalizeText";
 import {
   useExpensesPayable,
+  useCancelExpensePayment,
   useRegisterExpensePayment,
   type ExpensePayable,
 } from "../../expenses";
@@ -13,6 +14,7 @@ import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetail
 import { PaymentDialog } from "../components/PaymentDialog";
 import { PaymentSummaryDialog } from "../components/PaymentSummaryDialog";
 import { useAccountsPayable } from "../hooks/useAccountsPayable";
+import { useCancelPurchasePayment } from "../hooks/useCancelPurchasePayment";
 import { useRegisterPurchasePayment } from "../hooks/useRegisterPurchasePayment";
 import { isPaid } from "../purchaseInvoiceLabels";
 import type { PayableRow, PurchaseInvoice } from "../types";
@@ -117,14 +119,18 @@ export function AccountsPayablePage() {
   const expensesPayable = useExpensesPayable();
   const registerPurchasePayment = useRegisterPurchasePayment();
   const registerExpensePayment = useRegisterExpensePayment();
+  const cancelPurchasePayment = useCancelPurchasePayment();
+  const cancelExpensePayment = useCancelExpensePayment();
   // La compra cuyo detalle está abierto; null si no hay ninguno
   const [viewingPurchase, setViewingPurchase] = useState<PurchaseInvoice | null>(null);
   // La compra cuyo resumen de pago está abierto (historia 9c); null si no hay ninguna
-  const [summaryPurchase, setSummaryPurchase] = useState<PurchaseInvoice | null>(null);
+  // Se guarda solo el id: el resumen se busca en la lista recién cargada, para que muestre los
+  // datos nuevos después de quitar un abono (historia 9o) sin cerrarse
+  const [summaryPurchaseId, setSummaryPurchaseId] = useState<number | null>(null);
   // La compra a la que se le está registrando un abono (historia 9b); null si no hay ninguna
   const [paymentPurchase, setPaymentPurchase] = useState<PurchaseInvoice | null>(null);
   // El gasto cuyo resumen de pago está abierto (historia 9m); null si no hay ninguno
-  const [summaryExpense, setSummaryExpense] = useState<ExpensePayable | null>(null);
+  const [summaryExpenseId, setSummaryExpenseId] = useState<number | null>(null);
   // El gasto al que se le está registrando un abono (historia 9j); null si no hay ninguno
   const [paymentExpense, setPaymentExpense] = useState<ExpensePayable | null>(null);
   // Lo que se escribió en «Buscar proveedor» (historia 9d)
@@ -142,6 +148,22 @@ export function AccountsPayablePage() {
 
   // La petición vive en la página: al cerrar se limpia, para que el error de un abono fallido no
   // aparezca al abrir la ventana de otra compra
+  const summaryPurchase =
+    accountsPayable.data?.find((compra) => compra.id === summaryPurchaseId) ?? null;
+  const summaryExpense =
+    expensesPayable.data?.find((gasto) => gasto.id === summaryExpenseId) ?? null;
+
+  // Al cerrar el resumen se limpia la petición de quitar, para que su error no aparezca en otro
+  function closePurchaseSummary() {
+    cancelPurchasePayment.reset();
+    setSummaryPurchaseId(null);
+  }
+
+  function closeExpenseSummary() {
+    cancelExpensePayment.reset();
+    setSummaryExpenseId(null);
+  }
+
   function closePurchasePayment() {
     registerPurchasePayment.reset();
     setPaymentPurchase(null);
@@ -218,10 +240,10 @@ export function AccountsPayablePage() {
         <AccountsPayableTable
           rows={filtered}
           onView={setViewingPurchase}
-          onPaymentSummary={setSummaryPurchase}
+          onPaymentSummary={(compra) => setSummaryPurchaseId(compra.id)}
           onPayment={setPaymentPurchase}
           onExpensePayment={setPaymentExpense}
-          onExpenseSummary={setSummaryExpense}
+          onExpenseSummary={(gasto) => setSummaryExpenseId(gasto.id)}
         />
       )}
 
@@ -233,7 +255,15 @@ export function AccountsPayablePage() {
           pagado={summaryPurchase.pagado}
           saldo={summaryPurchase.saldo}
           pagos={summaryPurchase.pagos}
-          onClose={() => setSummaryPurchase(null)}
+          onRemove={(paymentId, onRemoved) =>
+            cancelPurchasePayment.mutate(
+              { purchaseInvoiceId: summaryPurchase.id, paymentId },
+              { onSuccess: onRemoved },
+            )
+          }
+          isRemoving={cancelPurchasePayment.isPending}
+          removeError={cancelPurchasePayment.error}
+          onClose={closePurchaseSummary}
         />
       )}
 
@@ -263,7 +293,15 @@ export function AccountsPayablePage() {
           pagado={summaryExpense.pagado}
           saldo={summaryExpense.saldo}
           pagos={summaryExpense.pagos}
-          onClose={() => setSummaryExpense(null)}
+          onRemove={(paymentId, onRemoved) =>
+            cancelExpensePayment.mutate(
+              { expenseId: summaryExpense.id, paymentId },
+              { onSuccess: onRemoved },
+            )
+          }
+          isRemoving={cancelExpensePayment.isPending}
+          removeError={cancelExpensePayment.error}
+          onClose={closeExpenseSummary}
         />
       )}
 

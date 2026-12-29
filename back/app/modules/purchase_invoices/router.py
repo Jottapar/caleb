@@ -71,3 +71,12 @@ def register_payment(
     empresa_id: CurrentCompanyId,
 ):
     return service.register_payment(session, purchase_invoice_id, empresa_id, data)
+
+
+@router.post(
+    "/{purchase_invoice_id}/payments/{payment_id}/cancel", response_model=PurchaseInvoiceRead
+)
+def cancel_purchase_payment(
+    purchase_invoice_id: int, payment_id: int, session: SessionDep, empresa_id: CurrentCompanyId
+):
+    return service.cancel_payment(session, purchase_invoice_id, payment_id, empresa_id)

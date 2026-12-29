@@ -311,6 +311,8 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
     # Todavia no hay forma de abonar por la API (historia 9b): los pagos se crean en la base.
     # Se crean desordenados para probar que el orden sale de la fecha; los dos del 3 van en el
     # orden en que se registraron.
+    # {monto: id del pago}: desde la historia 9o cada abono trae su id, para quitarlo
+    ids = {}
     for monto, fecha, estado in [
         ("2000.00", date(2026, 12, 5), "activo"),
         ("1500.00", date(2026, 12, 3), "activo"),
@@ -318,17 +320,17 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
         ("3000.00", date(2026, 12, 1), "activo"),
         ("1000.00", date(2026, 12, 4), "anulado"),
     ]:
-        session.add(
-            AccountPayablePayment(
-                empresa_id=empresa_id,
-                factura_compra_id=compra["id"],
-                monto=Decimal(monto),
-                fecha=fecha,
-                estado=estado,
-                medio="Efectivo",
-            )
+        pago = AccountPayablePayment(
+            empresa_id=empresa_id,
+            factura_compra_id=compra["id"],
+            monto=Decimal(monto),
+            fecha=fecha,
+            estado=estado,
+            medio="Efectivo",
         )
-    session.flush()
+        session.add(pago)
+        session.flush()
+        ids[monto] = pago.id
 
     cuenta = logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()[0]
 
@@ -336,10 +338,13 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
     # $2.000, $3.000. El anulado no aparece ni cuenta.
     en_efectivo = {"medio": "Efectivo", "numero_cuenta": "", "referencia": ""}
     assert cuenta["pagos"] == [
-        {"fecha": "2026-12-01", "monto": "3000.00", "falta": "7000.00", **en_efectivo},
-        {"fecha": "2026-12-03", "monto": "1500.00", "falta": "5500.00", **en_efectivo},
-        {"fecha": "2026-12-03", "monto": "500.00", "falta": "5000.00", **en_efectivo},
-        {"fecha": "2026-12-05", "monto": "2000.00", "falta": "3000.00", **en_efectivo},
+        {"id": ids[monto], "fecha": fecha, "monto": monto, "falta": falta, **en_efectivo}
+        for monto, fecha, falta in [
+            ("3000.00", "2026-12-01", "7000.00"),
+            ("1500.00", "2026-12-03", "5500.00"),
+            ("500.00", "2026-12-03", "5000.00"),
+            ("2000.00", "2026-12-05", "3000.00"),
+        ]
     ]
     assert cuenta["pagado"] == "7000.00"
     assert cuenta["saldo"] == "3000.00"

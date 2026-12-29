@@ -200,6 +200,7 @@ def _payments_with_remaining(
         falta -= pago.monto
         pagos.append(
             ExpensePaymentRead(
+                id=pago.id,
                 fecha=pago.fecha,
                 monto=pago.monto,
                 falta=falta,
@@ -338,6 +339,34 @@ def register_payment(
     session.commit()
     session.refresh(expense)
     logger.info(f"Abono registrado | gasto={expense.id}")
+    return _read_payable(session, [expense])[0]
+
+
+def cancel_payment(
+    session: Session, expense_id: int, payment_id: int, empresa_id: int
+) -> ExpensePayableRead:
+    """Quita un abono de un gasto (historia 9o): lo anula, no lo borra. Quien lo anulo queda en su
+    `updated_by_id`, que llena la auditoria. Copia del de compras, sin una funcion comun."""
+    logger.debug(f"Quitando el abono {payment_id} del gasto {expense_id}")
+    # Bloqueado, como al abonar: un abono y su anulacion no se cruzan
+    expense = _get_expense(session, expense_id, empresa_id, lock=True)
+    # Uno de contado no tiene abonos: su unico pago es el de contado
+    if expense.condicion != "credito":
+        raise BusinessError("Solo se puede quitar un abono de un gasto a credito")
+    pago = session.exec(
+        select(ExpensePayment).where(
+            ExpensePayment.id == payment_id, ExpensePayment.gasto_id == expense.id
+        )
+    ).first()
+    if not pago:
+        raise NotFoundError("Abono", payment_id)
+    if pago.estado != "activo":
+        raise BusinessError("Este abono ya fue quitado")
+    pago.estado = "anulado"
+    session.add(pago)
+    session.commit()
+    session.refresh(expense)
+    logger.info(f"Abono anulado | id={payment_id} gasto={expense.id}")
     return _read_payable(session, [expense])[0]
 
 

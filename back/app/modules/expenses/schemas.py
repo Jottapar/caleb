@@ -52,6 +52,7 @@ class ExpenseRead(SQLModel):
 class ExpensePaymentRead(SQLModel):
     """Un abono activo del gasto, para su resumen de pago (historia 9m). Igual que el de compras."""
 
+    id: int  # para quitarlo desde el resumen (historia 9o)
     fecha: date
     monto: Decimal
     falta: Decimal  # lo que quedaba por pagar justo despues de este abono; calculado

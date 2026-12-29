@@ -9,6 +9,8 @@ import { AccountsPayablePage } from "./AccountsPayablePage";
 const ACCOUNTS_PAYABLE_URL = "/api/v1/purchase-invoices/accounts-payable";
 const EXPENSES_PAYABLE_URL = "/api/v1/expenses/accounts-payable";
 const EXPENSE_PAYMENTS_URL = "/api/v1/expenses/:id/payments";
+const CANCEL_PAYMENT_URL = "/api/v1/purchase-invoices/:id/payments/:paymentId/cancel";
+const CANCEL_EXPENSE_PAYMENT_URL = "/api/v1/expenses/:id/payments/:paymentId/cancel";
 const PAYMENTS_URL = "/api/v1/purchase-invoices/:id/payments";
 const BANKS_URL = "/api/v1/banks";
 
@@ -39,7 +41,7 @@ const COMPRA_CREDITO = {
   pagado: "3000.00",
   saldo: "12000.00",
   vencida: false,
-  pagos: [{ fecha: "2026-12-12", monto: "3000.00", falta: "12000.00", ...EN_EFECTIVO }],
+  pagos: [{ id: 31, fecha: "2026-12-12", monto: "3000.00", falta: "12000.00", ...EN_EFECTIVO }],
   lineas: [],
 };
 
@@ -63,6 +65,7 @@ const GASTO_CREDITO = {
   created_at: "2026-12-05T15:00:00Z",
   acreedor_cuenta: null as { banco: string; numero_cuenta: string } | null,
   pagos: [] as {
+    id: number;
     fecha: string;
     monto: string;
     falta: string;
@@ -150,8 +153,8 @@ it("Resumen de pago lista cada abono con su fecha, su monto y lo que falta", asy
     pagado: "8000.00",
     saldo: "7000.00",
     pagos: [
-      { fecha: "2026-12-12", monto: "3000.00", falta: "12000.00", ...EN_EFECTIVO },
-      { fecha: "2026-12-15", monto: "5000.00", falta: "7000.00", ...EN_EFECTIVO },
+      { id: 41, fecha: "2026-12-12", monto: "3000.00", falta: "12000.00", ...EN_EFECTIVO },
+      { id: 42, fecha: "2026-12-15", monto: "5000.00", falta: "7000.00", ...EN_EFECTIVO },
     ],
   };
   server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([conDosAbonos])));
@@ -210,7 +213,7 @@ it("registrar un abono envía el monto y la nota, y el resumen muestra el abono 
         saldo: "9500.00",
         pagos: [
           ...COMPRA_CREDITO.pagos,
-          { fecha: "2026-12-19", monto: "2500.00", falta: "9500.00", ...EN_EFECTIVO },
+          { id: 43, fecha: "2026-12-19", monto: "2500.00", falta: "9500.00", ...EN_EFECTIVO },
         ],
       };
       return HttpResponse.json(compra, { status: 201 });
@@ -285,7 +288,7 @@ it("cada cuenta por pagar muestra su estado de pago: Pendiente o Pagado", async 
     numero_documento: "FAC-200",
     pagado: "15000.00",
     saldo: "0.00",
-    pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00", ...EN_EFECTIVO }],
+    pagos: [{ id: 44, fecha: "2026-12-12", monto: "15000.00", falta: "0.00", ...EN_EFECTIVO }],
   };
   server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([COMPRA_CREDITO, pagada])));
 
@@ -301,7 +304,7 @@ it("una compra pagada no tiene botón Abono", async () => {
     ...COMPRA_CREDITO,
     pagado: "15000.00",
     saldo: "0.00",
-    pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00", ...EN_EFECTIVO }],
+    pagos: [{ id: 45, fecha: "2026-12-12", monto: "15000.00", falta: "0.00", ...EN_EFECTIVO }],
   };
   server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([pagada])));
 
@@ -319,7 +322,7 @@ it("una compra con deuda negativa (se pagó de más) se muestra Pagado y no tien
     pagado: "15000.00",
     total: "10000.00",
     saldo: "-5000.00",
-    pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "-5000.00", ...EN_EFECTIVO }],
+    pagos: [{ id: 46, fecha: "2026-12-12", monto: "15000.00", falta: "-5000.00", ...EN_EFECTIVO }],
   };
   server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([pagadaDeMas])));
 
@@ -491,7 +494,7 @@ const DE_SUR_PAGADA = {
   ...DE_SUR,
   pagado: "15000.00",
   saldo: "0.00",
-  pagos: [{ fecha: "2026-12-12", monto: "15000.00", falta: "0.00", ...EN_EFECTIVO }],
+  pagos: [{ id: 47, fecha: "2026-12-12", monto: "15000.00", falta: "0.00", ...EN_EFECTIVO }],
 };
 
 async function renderWithOnePaid() {
@@ -670,7 +673,7 @@ it("el resumen de pago muestra el medio con su cuenta y la referencia de cada ab
         numero_cuenta: "0123456789",
         referencia: "TRX-88213",
       },
-      { fecha: "2026-12-15", monto: "5000.00", falta: "7000.00", ...EN_EFECTIVO },
+      { id: 48, fecha: "2026-12-15", monto: "5000.00", falta: "7000.00", ...EN_EFECTIVO },
     ],
   };
   server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([conDosMedios])));
@@ -954,8 +957,9 @@ const GASTO_CON_ABONOS = {
   pagado: "300000.00",
   saldo: "500000.00",
   pagos: [
-    { fecha: "2026-12-10", monto: "250000.00", falta: "550000.00", ...EN_EFECTIVO },
+    { id: 49, fecha: "2026-12-10", monto: "250000.00", falta: "550000.00", ...EN_EFECTIVO },
     {
+      id: 52,
       fecha: "2026-12-12",
       monto: "50000.00",
       falta: "500000.00",
@@ -1007,4 +1011,111 @@ it("Resumen de pago de un gasto sin abonos dice Todavía no hay abonos", async (
 
   expect(within(resumen).getByText("Todavía no hay abonos.")).toBeInTheDocument();
   expect(within(resumen).queryByRole("table")).not.toBeInTheDocument();
+});
+
+// ---------- Quitar un abono (historia 9o) ----------
+
+// Abre el resumen y le da «Quitar» al único abono; devuelve la confirmación
+async function askToRemoveOnlyPayment(user: ReturnType<typeof userEvent.setup>, title: string) {
+  await user.click(await screen.findByRole("button", { name: "Resumen de pago" }));
+  const resumen = await screen.findByRole("dialog", { name: title });
+  await user.click(within(resumen).getByRole("button", { name: "Quitar" }));
+  const confirmacion = await screen.findByRole("alertdialog", { name: "Quitar el abono" });
+  expect(
+    within(confirmacion).getByText("¿Seguro que quieres quitar este abono? No se puede deshacer."),
+  ).toBeInTheDocument();
+  return { resumen, confirmacion };
+}
+
+it("Quitar un abono de una compra pide confirmación, lo envía y el resumen muestra la deuda nueva", async () => {
+  let enviado: unknown = null;
+  // Debe $12.000 con un abono de $3.000; sin él, vuelve a deber los $15.000
+  let compra = COMPRA_CREDITO;
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([compra])),
+    http.post(CANCEL_PAYMENT_URL, ({ params }) => {
+      enviado = { id: params.id, paymentId: params.paymentId };
+      compra = { ...COMPRA_CREDITO, pagado: "0.00", saldo: "15000.00", pagos: [] };
+      return HttpResponse.json(compra);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const { resumen, confirmacion } = await askToRemoveOnlyPayment(user, "Resumen de pago FAC-100");
+  await user.click(within(confirmacion).getByRole("button", { name: "Quitar" }));
+
+  await waitFor(() => expect(enviado).toEqual({ id: "1", paymentId: "31" }));
+  // El resumen sigue abierto y ya muestra los datos nuevos
+  expect(await within(resumen).findByText("Todavía no hay abonos.")).toBeInTheDocument();
+  expect(within(resumen).getByText("Deuda: 15.000 COP")).toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+it("Quitar un abono de un gasto pide confirmación, lo envía y el resumen muestra la deuda nueva", async () => {
+  let enviado: unknown = null;
+  // Debe $500.000 con un abono de $300.000; sin él, vuelve a deber los $800.000
+  const conAbono = {
+    ...GASTO_CREDITO,
+    pagos: [{ id: 61, fecha: "2026-12-10", monto: "300000.00", falta: "500000.00", ...EN_EFECTIVO }],
+  };
+  let gasto = conAbono;
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([gasto])),
+    http.post(CANCEL_EXPENSE_PAYMENT_URL, ({ params }) => {
+      enviado = { id: params.id, paymentId: params.paymentId };
+      gasto = { ...conAbono, pagado: "0.00", saldo: "800000.00", pagos: [] };
+      return HttpResponse.json(gasto);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const { resumen, confirmacion } = await askToRemoveOnlyPayment(user, "Resumen de pago FE-200");
+  await user.click(within(confirmacion).getByRole("button", { name: "Quitar" }));
+
+  await waitFor(() => expect(enviado).toEqual({ id: "1", paymentId: "61" }));
+  expect(await within(resumen).findByText("Todavía no hay abonos.")).toBeInTheDocument();
+  expect(within(resumen).getByText("Deuda: 800.000 COP")).toBeInTheDocument();
+});
+
+it("Cancelar en la confirmación no quita el abono", async () => {
+  let enviado = false;
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([COMPRA_CREDITO])),
+    http.post(CANCEL_PAYMENT_URL, () => {
+      enviado = true;
+      return HttpResponse.json(COMPRA_CREDITO);
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const { resumen, confirmacion } = await askToRemoveOnlyPayment(user, "Resumen de pago FAC-100");
+  await user.click(within(confirmacion).getByRole("button", { name: "Cancelar" }));
+
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(enviado).toBe(false);
+  // El abono sigue en el resumen
+  expect(within(resumen).getByText("3.000 COP")).toBeInTheDocument();
+});
+
+it("si el backend rechaza quitar el abono, el resumen muestra el motivo", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([COMPRA_CREDITO])),
+    http.post(CANCEL_PAYMENT_URL, () =>
+      HttpResponse.json(
+        { error: "business_error", message: "Este abono ya fue quitado" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  const { confirmacion } = await askToRemoveOnlyPayment(user, "Resumen de pago FAC-100");
+  await user.click(within(confirmacion).getByRole("button", { name: "Quitar" }));
+
+  expect(await within(confirmacion).findByText("Este abono ya fue quitado")).toBeInTheDocument();
 });

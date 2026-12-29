@@ -10,6 +10,7 @@ from app.core.database import save_or_raise
 from app.core.dates import today_in_colombia
 from app.core.decimals import round_two_decimals
 from app.core.errors import BusinessError, NotFoundError
+from app.core.logger import logger
 from app.core.mixins import utc_now
 from app.core.units import PRESENTATION, to_item_unit
 from app.core.validators import validate_no_thousands_separator
@@ -364,6 +365,7 @@ def _payments_with_remaining(
         falta -= pago.monto
         pagos.append(
             PurchaseInvoicePaymentRead(
+                id=pago.id,
                 fecha=pago.fecha,
                 monto=pago.monto,
                 falta=falta,
@@ -551,6 +553,34 @@ def register_payment(
         )
     )
     session.commit()
+    return _with_lines(session, invoice)
+
+
+def cancel_payment(
+    session: Session, invoice_id: int, payment_id: int, empresa_id: int
+) -> PurchaseInvoiceRead:
+    """Quita un abono de una compra (historia 9o): lo anula, no lo borra. Quien lo anulo queda en
+    su `updated_by_id`, que llena la auditoria."""
+    logger.debug(f"Quitando el abono {payment_id} de la compra {invoice_id}")
+    # La compra llega bloqueada, como al abonar: un abono y su anulacion no se cruzan
+    invoice = _get_purchase_invoice(session, invoice_id, empresa_id)
+    # Al cancelarla, sus abonos ya se anularon; una de contado no tiene abonos, solo su pago
+    if invoice.estado != "emitido" or invoice.condicion != "credito":
+        raise BusinessError("Solo se puede quitar un abono de una compra activa a credito")
+    pago = session.exec(
+        select(AccountPayablePayment).where(
+            AccountPayablePayment.id == payment_id,
+            AccountPayablePayment.factura_compra_id == invoice.id,
+        )
+    ).first()
+    if not pago:
+        raise NotFoundError("Abono", payment_id)
+    if pago.estado != "activo":
+        raise BusinessError("Este abono ya fue quitado")
+    pago.estado = "anulado"
+    session.add(pago)
+    session.commit()
+    logger.info(f"Abono anulado | id={payment_id} compra={invoice.id}")
     return _with_lines(session, invoice)
 
 

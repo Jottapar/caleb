@@ -40,6 +40,7 @@ export type ExpensePayable = Expense & {
 // Un abono activo del gasto, para su resumen de pago (historia 9m). Lo que falta lo calcula el
 // backend. medio → "Efectivo", "Bancolombia"; numero_cuenta "" si no se pagó desde la cuenta
 export type ExpensePayablePayment = {
+  id: number; // para quitarlo desde el resumen (historia 9o)
   fecha: string;
   monto: string;
   falta: string;

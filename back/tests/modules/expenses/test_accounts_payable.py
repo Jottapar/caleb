@@ -64,7 +64,7 @@ def _payment(
     estado: str = "activo",
     fecha: date = date(2026, 12, 20),
     **medio,
-) -> None:
+) -> ExpensePayment:
     """Un pago del gasto, escrito directo en la base: los abonos a gastos llegan con la 9j. La
     empresa y el autor son los del gasto."""
     expense = session.get(Expense, gasto["id"])
@@ -85,6 +85,7 @@ def _payment(
     # Se relee de la base, como lo leeria la API en uso real: el monto queda con sus centavos
     # ("300000.00"), no como se escribio aqui
     session.refresh(pago)
+    return pago
 
 
 def test_accounts_payable_subtracts_only_active_payments_from_the_debt(logged_in_client, session):
@@ -262,9 +263,11 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
     acreedor_id = _create_third_party(logged_in_client)
     gasto = _credit(logged_in_client, acreedor_id, monto="800000")
     # Se registran en desorden: el del 22 primero; despues dos del 18, en ese orden
-    _payment(session, gasto, "100000", fecha=date(2026, 12, 22), medio="Nequi", referencia="M-1")
-    _payment(session, gasto, "300000", fecha=date(2026, 12, 18))
-    _payment(
+    del_22 = _payment(
+        session, gasto, "100000", fecha=date(2026, 12, 22), medio="Nequi", referencia="M-1"
+    )
+    primero_del_18 = _payment(session, gasto, "300000", fecha=date(2026, 12, 18))
+    segundo_del_18 = _payment(
         session,
         gasto,
         "50000",
@@ -280,6 +283,7 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
     # $350.000. Los del 18 van en el orden en que se registraron
     assert cuenta["pagos"] == [
         {
+            "id": primero_del_18.id,
             "fecha": "2026-12-18",
             "monto": "300000.00",
             "falta": "500000.00",
@@ -288,6 +292,7 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
             "referencia": "",
         },
         {
+            "id": segundo_del_18.id,
             "fecha": "2026-12-18",
             "monto": "50000.00",
             "falta": "450000.00",
@@ -296,6 +301,7 @@ def test_accounts_payable_returns_active_payments_oldest_first_with_remaining_ba
             "referencia": "TRX-2",
         },
         {
+            "id": del_22.id,
             "fecha": "2026-12-22",
             "monto": "100000.00",
             "falta": "350000.00",

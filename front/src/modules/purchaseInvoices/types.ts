@@ -44,6 +44,7 @@ export type PayableRow = {
 
 // Un pago activo de la compra, para su resumen de pago (historia 9c)
 export type PurchaseInvoicePayment = {
+  id: number; // para quitarlo desde el resumen (historia 9o)
   fecha: string;
   monto: string;
   falta: string; // lo que quedaba por pagar justo después de este pago; lo calcula el backend

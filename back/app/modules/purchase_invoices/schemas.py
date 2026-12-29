@@ -60,6 +60,7 @@ class PurchasePaymentCreate(SQLModel):
 class PurchaseInvoicePaymentRead(SQLModel):
     """Un pago activo de la compra, para su resumen de pago (historia 9c)."""
 
+    id: int  # para quitarlo desde el resumen (historia 9o)
     fecha: date
     monto: Decimal
     falta: Decimal  # lo que quedaba por pagar justo despues de este pago, calculado

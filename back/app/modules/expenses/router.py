@@ -47,6 +47,13 @@ def register_expense_payment(
     return service.register_payment(session, expense_id, empresa_id, data)
 
 
+@router.post("/{expense_id}/payments/{payment_id}/cancel", response_model=ExpensePayableRead)
+def cancel_expense_payment(
+    expense_id: int, payment_id: int, session: SessionDep, empresa_id: CurrentCompanyId
+):
+    return service.cancel_payment(session, expense_id, payment_id, empresa_id)
+
+
 @router.patch("/{expense_id}", response_model=ExpenseRead)
 def update_expense(
     expense_id: int, data: ExpenseUpdate, session: SessionDep, empresa_id: CurrentCompanyId

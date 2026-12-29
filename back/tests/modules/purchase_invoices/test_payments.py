@@ -70,8 +70,11 @@ def test_register_payment_saves_it_with_today_date_and_lowers_balance(logged_in_
     # Debia $10.000 y abono $2.500: quedan $7.500
     assert abonada["pagado"] == "2500.00"
     assert abonada["saldo"] == "7500.00"
+    # Desde la historia 9o cada abono trae su id, para quitarlo
+    [pago] = _payment_rows(session, compra["id"])
     assert abonada["pagos"] == [
         {
+            "id": pago.id,
             "fecha": _today_in_colombia().isoformat(),
             "monto": "2500.00",
             "falta": "7500.00",
