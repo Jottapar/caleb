@@ -20,6 +20,24 @@ export type PurchaseInvoice = {
   vencida: boolean; // todavía debe y su vencimiento ya pasó (historia 9g); la calcula el backend
   pagos: PurchaseInvoicePayment[]; // los activos, del más viejo al más nuevo (historia 9c)
   lineas: PurchaseInvoiceItem[];
+  created_at: string; // → "2026-12-05T15:00:00Z": cuándo se registró (historia 9i)
+};
+
+// Una fila de Cuentas por pagar (historia 9i): una compra o un gasto a crédito, con lo que la tabla
+// y los filtros necesitan. Los dos llegan con nombres distintos (proveedor_nombre/tercero_nombre,
+// total/monto) y la página los pasa a esta forma.
+export type PayableRow = {
+  key: string; // → "compra-1", "gasto-1": los id se repiten entre compras y gastos
+  tipo: "Compra" | "Gasto";
+  nombre: string; // el proveedor o el acreedor
+  numero_documento: string;
+  fecha: string;
+  fecha_vencimiento: string;
+  total: string;
+  saldo: string;
+  vencida: boolean; // un gasto todavía no se marca vencido (historia 9k)
+  created_at: string;
+  compra: PurchaseInvoice | null; // null en un gasto: su fila no lleva botones
 };
 
 // Un pago activo de la compra, para su resumen de pago (historia 9c)

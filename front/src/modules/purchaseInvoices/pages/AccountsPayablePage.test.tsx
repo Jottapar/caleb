@@ -7,6 +7,7 @@ import { server } from "../../../shared/test/server";
 import { AccountsPayablePage } from "./AccountsPayablePage";
 
 const ACCOUNTS_PAYABLE_URL = "/api/v1/purchase-invoices/accounts-payable";
+const EXPENSES_PAYABLE_URL = "/api/v1/expenses/accounts-payable";
 const PAYMENTS_URL = "/api/v1/purchase-invoices/:id/payments";
 const BANKS_URL = "/api/v1/banks";
 
@@ -40,6 +41,32 @@ const COMPRA_CREDITO = {
   pagos: [{ fecha: "2026-12-12", monto: "3000.00", falta: "12000.00", ...EN_EFECTIVO }],
   lineas: [],
 };
+
+// Un gasto a crédito (historia 9i). El monto y la deuda son distintos para saber qué columna
+// muestra cuál
+const GASTO_CREDITO = {
+  id: 1,
+  tipo_gasto_id: 1,
+  tipo_gasto_nombre: "Administrativo",
+  tercero_id: 7,
+  tercero_nombre: "Arrendador",
+  numero_documento: "FE-200",
+  descripcion: "Arriendo de diciembre",
+  monto: "800000.00",
+  fecha: "2026-12-05",
+  condicion: "credito",
+  fecha_vencimiento: "2027-01-04",
+  adjunto_ruta: "",
+  pagado: "300000.00",
+  saldo: "500000.00",
+  created_at: "2026-12-05T15:00:00Z",
+};
+
+// La página también pide los gastos a crédito (historia 9i). Por defecto no hay ninguno; los tests
+// de gastos reemplazan esta respuesta con la suya.
+beforeEach(() => {
+  server.use(http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([])));
+});
 
 function renderPage() {
   renderWithProviders([{ path: "/", element: <AccountsPayablePage /> }]);
@@ -678,4 +705,99 @@ it("una compra no vencida que debe sigue diciendo Pendiente", async () => {
   const row = await screen.findByRole("row", { name: /FAC-100/ });
   expect(row).toHaveTextContent("Pendiente");
   expect(row).not.toHaveTextContent("Vencido");
+});
+
+// ---------- Gastos a crédito (historia 9i) ----------
+
+it("muestra los gastos a crédito junto a las compras, con Gasto en Tipo, el acreedor, factura, fecha, vencimiento, total, deuda y Pendiente", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([COMPRA_CREDITO])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([GASTO_CREDITO])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /FE-200/ });
+  expect(row).toHaveTextContent("Gasto");
+  expect(row).toHaveTextContent("Arrendador");
+  expect(row).toHaveTextContent("2026-12-05");
+  expect(row).toHaveTextContent("2027-01-04");
+  expect(row).toHaveTextContent("800.000 COP");
+  expect(row).toHaveTextContent("500.000 COP");
+  expect(row).toHaveTextContent("Pendiente");
+  // La compra sigue en la misma tabla
+  expect(screen.getByRole("row", { name: /FAC-100/ })).toBeInTheDocument();
+});
+
+it("las compras dicen Compra en Tipo y la columna se llama Proveedor / Acreedor", async () => {
+  server.use(http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([COMPRA_CREDITO])));
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /FAC-100/ });
+  expect(row).toHaveTextContent("Compra");
+  expect(screen.getByRole("columnheader", { name: "Tipo" })).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "Proveedor / Acreedor" })).toBeInTheDocument();
+});
+
+it("la fila de un gasto no tiene botones", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([GASTO_CREDITO])),
+  );
+
+  renderPage();
+
+  const row = await screen.findByRole("row", { name: /FE-200/ });
+  // Ni Ver, ni Resumen de pago, ni Abono: llegan con la 9j
+  expect(within(row).queryAllByRole("button")).toHaveLength(0);
+});
+
+it("compras y gastos van mezclados, con la fecha más reciente primero y, si empatan, el último registrado", async () => {
+  // Cada lista llega ordenada como la manda el backend: la más reciente primero
+  const compras = [
+    { ...COMPRA_CREDITO, id: 1, numero_documento: "C-DIA10", fecha: "2026-12-10", created_at: "2026-12-10T14:00:00Z" },
+    { ...COMPRA_CREDITO, id: 2, numero_documento: "C-DIA03", fecha: "2026-12-03", created_at: "2026-12-03T09:00:00Z" },
+  ];
+  const gastos = [
+    { ...GASTO_CREDITO, id: 1, numero_documento: "G-DIA12", fecha: "2026-12-12", created_at: "2026-12-12T08:00:00Z" },
+    { ...GASTO_CREDITO, id: 2, numero_documento: "G-DIA10", fecha: "2026-12-10", created_at: "2026-12-10T16:00:00Z" },
+    { ...GASTO_CREDITO, id: 3, numero_documento: "G-DIA01", fecha: "2026-12-01", created_at: "2026-12-01T10:00:00Z" },
+  ];
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json(compras)),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json(gastos)),
+  );
+
+  renderPage();
+  await screen.findByRole("row", { name: /G-DIA12/ });
+
+  // El 10 de diciembre empatan: el gasto se registró a las 16:00 y la compra a las 14:00
+  expect(visibleNumbers()).toEqual(["G-DIA12", "G-DIA10", "C-DIA10", "C-DIA03", "G-DIA01"]);
+});
+
+it("con solo gastos muestra la tabla y no dice No tienes cuentas por pagar pendientes", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([])),
+    http.get(EXPENSES_PAYABLE_URL, () => HttpResponse.json([GASTO_CREDITO])),
+  );
+
+  renderPage();
+
+  expect(await screen.findByRole("row", { name: /FE-200/ })).toBeInTheDocument();
+  expect(screen.queryByText("No tienes cuentas por pagar pendientes.")).not.toBeInTheDocument();
+});
+
+it("si falla la lista de gastos dice No pudimos cargar las cuentas por pagar", async () => {
+  server.use(
+    http.get(ACCOUNTS_PAYABLE_URL, () => HttpResponse.json([COMPRA_CREDITO])),
+    http.get(EXPENSES_PAYABLE_URL, () => new HttpResponse(null, { status: 500 })),
+  );
+
+  renderPage();
+
+  expect(
+    await screen.findByText("No pudimos cargar las cuentas por pagar. Intenta de nuevo."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

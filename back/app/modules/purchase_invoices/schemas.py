@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlmodel import SQLModel
@@ -99,4 +99,6 @@ class PurchaseInvoiceRead(SQLModel):
     # Vencida (historia 9g): todavia debe y su vencimiento es anterior a hoy en Colombia. Calculado
     vencida: bool
     pagos: list[PurchaseInvoicePaymentRead]  # los activos, del mas viejo al mas nuevo (historia 9c)
+    # Cuando se registro (historia 9i): el front lo usa para desempatar el orden junto a los gastos
+    created_at: datetime
     lineas: list[PurchaseInvoiceItemRead]

@@ -2,6 +2,7 @@ import { Center, Heading, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
 import { normalizeText } from "../../../shared/lib/normalizeText";
+import { useExpensesPayable, type ExpensePayable } from "../../expenses";
 import { AccountsPayableFilters, type PaymentFilter } from "../components/AccountsPayableFilters";
 import { AccountsPayableTable } from "../components/AccountsPayableTable";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
@@ -9,7 +10,7 @@ import { PurchasePaymentDialog } from "../components/PurchasePaymentDialog";
 import { PurchasePaymentSummaryDialog } from "../components/PurchasePaymentSummaryDialog";
 import { useAccountsPayable } from "../hooks/useAccountsPayable";
 import { isPaid } from "../purchaseInvoiceLabels";
-import type { PurchaseInvoice } from "../types";
+import type { PayableRow, PurchaseInvoice } from "../types";
 
 // Lo elegido en los filtros de la pantalla (historia 9d). "" significa sin filtro. Las fechas van
 // como "AAAA-MM-DD": así se comparan como texto, igual que en Compras.
@@ -23,34 +24,90 @@ type Filters = {
   pago: PaymentFilter;
 };
 
-// ¿La compra cumple el estado de pago elegido? (historia 9e)
-function matchesPago(compra: PurchaseInvoice, pago: PaymentFilter) {
-  if (pago === "pendientes") return !isPaid(compra);
-  if (pago === "pagados") return isPaid(compra);
+// ¿La fila cumple el estado de pago elegido? (historia 9e)
+function matchesPago(row: PayableRow, pago: PaymentFilter) {
+  if (pago === "pendientes") return !isPaid(row);
+  if (pago === "pagados") return isPaid(row);
   return true;
 }
 
-// Deja solo las compras cuyo proveedor y cuyo número contienen lo buscado, y cuya fecha y cuyo
-// vencimiento caen en sus rangos (las dos puntas incluidas)
-function filterPurchases(compras: PurchaseInvoice[], filters: Filters) {
+// Deja solo las filas cuyo nombre y cuyo número contienen lo buscado, y cuya fecha y cuyo
+// vencimiento caen en sus rangos (las dos puntas incluidas). Desde la 9i alcanza también a los
+// gastos, tal como salen; la 9l renombra los filtros y lo prueba.
+function filterRows(rows: PayableRow[], filters: Filters) {
   const proveedorBuscado = normalizeText(filters.proveedor);
   const facturaBuscada = normalizeText(filters.factura);
   const { compraDesde, compraHasta, venceDesde, venceHasta } = filters;
-  return compras.filter(
-    (compra) =>
-      normalizeText(compra.proveedor_nombre).includes(proveedorBuscado) &&
-      normalizeText(compra.numero_documento).includes(facturaBuscada) &&
-      (!compraDesde || compra.fecha >= compraDesde) &&
-      (!compraHasta || compra.fecha <= compraHasta) &&
-      (!venceDesde || compra.fecha_vencimiento >= venceDesde) &&
-      (!venceHasta || compra.fecha_vencimiento <= venceHasta) &&
-      matchesPago(compra, filters.pago),
+  return rows.filter(
+    (row) =>
+      normalizeText(row.nombre).includes(proveedorBuscado) &&
+      normalizeText(row.numero_documento).includes(facturaBuscada) &&
+      (!compraDesde || row.fecha >= compraDesde) &&
+      (!compraHasta || row.fecha <= compraHasta) &&
+      (!venceDesde || row.fecha_vencimiento >= venceDesde) &&
+      (!venceHasta || row.fecha_vencimiento <= venceHasta) &&
+      matchesPago(row, filters.pago),
   );
 }
 
-// «Cuentas por pagar» (historia 9): las compras a crédito que todavía se deben
+function purchaseRow(compra: PurchaseInvoice): PayableRow {
+  return {
+    key: `compra-${compra.id}`,
+    tipo: "Compra",
+    nombre: compra.proveedor_nombre,
+    numero_documento: compra.numero_documento,
+    fecha: compra.fecha,
+    fecha_vencimiento: compra.fecha_vencimiento,
+    total: compra.total,
+    saldo: compra.saldo,
+    vencida: compra.vencida,
+    created_at: compra.created_at,
+    compra,
+  };
+}
+
+function expenseRow(gasto: ExpensePayable): PayableRow {
+  return {
+    key: `gasto-${gasto.id}`,
+    tipo: "Gasto",
+    nombre: gasto.tercero_nombre,
+    numero_documento: gasto.numero_documento,
+    fecha: gasto.fecha,
+    fecha_vencimiento: gasto.fecha_vencimiento,
+    total: gasto.monto,
+    saldo: gasto.saldo,
+    vencida: false, // marcar los gastos vencidos es la 9k
+    created_at: gasto.created_at,
+    compra: null,
+  };
+}
+
+// ¿La fila `a` va antes que `b`? La fecha más reciente primero y, si empatan, la última registrada.
+// Las fechas "AAAA-MM-DD" se comparan como texto; la hora de registro, como instante.
+function goesFirst(a: PayableRow, b: PayableRow) {
+  if (a.fecha !== b.fecha) return a.fecha > b.fecha;
+  return new Date(a.created_at).getTime() > new Date(b.created_at).getTime();
+}
+
+// Intercala compras y gastos (historia 9i). Las dos listas ya llegan ordenadas del backend, así
+// que en cada paso basta tomar la que vaya primero entre la siguiente de cada una; el orden propio
+// de cada lista se respeta.
+function mergeRows(compras: PayableRow[], gastos: PayableRow[]) {
+  const merged: PayableRow[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < compras.length && j < gastos.length) {
+    if (goesFirst(gastos[j], compras[i])) merged.push(gastos[j++]);
+    else merged.push(compras[i++]);
+  }
+  // Lo que sobre de una de las dos ya está en orden
+  return [...merged, ...compras.slice(i), ...gastos.slice(j)];
+}
+
+// «Cuentas por pagar» (historia 9): las compras a crédito y, desde la 9i, los gastos a crédito
 export function AccountsPayablePage() {
   const accountsPayable = useAccountsPayable();
+  const expensesPayable = useExpensesPayable();
   // La compra cuyo detalle está abierto; null si no hay ninguno
   const [viewingPurchase, setViewingPurchase] = useState<PurchaseInvoice | null>(null);
   // La compra cuyo resumen de pago está abierto (historia 9c); null si no hay ninguna
@@ -70,7 +127,16 @@ export function AccountsPayablePage() {
   // El estado de pago elegido (historia 9e); la pantalla abre en «Todos»
   const [pagoFilter, setPagoFilter] = useState<PaymentFilter>("todos");
 
-  const filtered = filterPurchases(accountsPayable.data ?? [], {
+  // Mientras alguna de las dos listas carga, se espera; si falla cualquiera, la pantalla lo dice
+  const isPending = accountsPayable.isPending || expensesPayable.isPending;
+  const isError = accountsPayable.isError || expensesPayable.isError;
+  // Solo con las dos listas: sin una de ellas, «no tienes cuentas» podría ser falso
+  const rows =
+    accountsPayable.data && expensesPayable.data
+      ? mergeRows(accountsPayable.data.map(purchaseRow), expensesPayable.data.map(expenseRow))
+      : null;
+
+  const filtered = filterRows(rows ?? [], {
     proveedor: proveedorFilter,
     factura: facturaFilter,
     compraDesde: compraDesdeFilter,
@@ -84,21 +150,21 @@ export function AccountsPayablePage() {
     <Stack gap="6">
       <Heading size="xl">Cuentas por pagar</Heading>
 
-      {accountsPayable.isPending && (
+      {isPending && !isError && (
         <Center py="8">
           <Spinner />
         </Center>
       )}
 
-      {accountsPayable.isError && (
+      {isError && (
         <Text color="fg.error">No pudimos cargar las cuentas por pagar. Intenta de nuevo.</Text>
       )}
 
-      {accountsPayable.data && accountsPayable.data.length === 0 && (
+      {rows && rows.length === 0 && (
         <Text color="fg.muted">No tienes cuentas por pagar pendientes.</Text>
       )}
 
-      {accountsPayable.data && accountsPayable.data.length > 0 && (
+      {rows && rows.length > 0 && (
         <AccountsPayableFilters
           proveedor={proveedorFilter}
           onProveedorChange={setProveedorFilter}
@@ -118,14 +184,14 @@ export function AccountsPayablePage() {
       )}
 
       {/* Hay cuentas, pero ninguna cumple los filtros (historia 9d) */}
-      {accountsPayable.data && accountsPayable.data.length > 0 && filtered.length === 0 && (
+      {rows && rows.length > 0 && filtered.length === 0 && (
         <Text color="fg.muted">No hay cuentas por pagar que coincidan con los filtros</Text>
       )}
 
       {/* Sin coincidencias no se muestra la tabla: quedaría solo con los encabezados */}
       {filtered.length > 0 && (
         <AccountsPayableTable
-          purchaseInvoices={filtered}
+          rows={filtered}
           onView={setViewingPurchase}
           onPaymentSummary={setSummaryPurchase}
           onPayment={setPaymentPurchase}

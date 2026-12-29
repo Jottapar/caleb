@@ -6,7 +6,12 @@ from app.core.storage import StorageDep
 from app.core.security import auth
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.expenses import service
-from app.modules.expenses.schemas import ExpenseCreate, ExpenseRead, ExpenseUpdate
+from app.modules.expenses.schemas import (
+    ExpenseCreate,
+    ExpensePayableRead,
+    ExpenseRead,
+    ExpenseUpdate,
+)
 
 router = APIRouter(
     prefix="/expenses",
@@ -23,6 +28,11 @@ def create_expense(data: ExpenseCreate, session: SessionDep, empresa_id: Current
 @router.get("", response_model=list[ExpenseRead])
 def list_expenses(session: SessionDep, empresa_id: CurrentCompanyId):
     return service.list_expenses(session, empresa_id)
+
+
+@router.get("/accounts-payable", response_model=list[ExpensePayableRead])
+def list_accounts_payable(session: SessionDep, empresa_id: CurrentCompanyId):
+    return service.list_accounts_payable(session, empresa_id)
 
 
 @router.patch("/{expense_id}", response_model=ExpenseRead)

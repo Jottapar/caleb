@@ -26,6 +26,14 @@ export type Expense = {
   adjunto_ruta: string; // la ruta del documento en el bucket; "" si no tiene
 };
 
+// Un gasto a crédito tal como lo devuelve GET /expenses/accounts-payable (ExpensePayableRead en el
+// backend, historia 9i): el gasto con lo pagado y la deuda, calculados por el backend
+export type ExpensePayable = Expense & {
+  pagado: string; // → "300000.00": la suma de los pagos activos
+  saldo: string; // → "500000.00": la deuda, el monto menos lo pagado
+  created_at: string; // → "2026-12-05T15:00:00Z": cuándo se registró, para desempatar el orden
+};
+
 // Lo que se envia a PATCH /expenses/{id} (ExpenseUpdate en el backend, historia 10c). El numero de
 // factura y la condicion no van: el gasto queda como se creo. El vencimiento, solo a credito.
 export type ExpenseUpdate = Pick<

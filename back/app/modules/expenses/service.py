@@ -21,7 +21,12 @@ from app.core.logger import logger
 from app.core.mixins import utc_now
 from app.modules.expense_types.models import ExpenseType
 from app.modules.expenses.models import Expense, ExpensePayment
-from app.modules.expenses.schemas import ExpenseCreate, ExpenseRead, ExpenseUpdate
+from app.modules.expenses.schemas import (
+    ExpenseCreate,
+    ExpensePayableRead,
+    ExpenseRead,
+    ExpenseUpdate,
+)
 from app.modules.third_parties.models import ThirdParty
 from app.modules.third_parties.service import active_third_parties
 
@@ -172,6 +177,47 @@ def list_expenses(session: Session, empresa_id: int) -> list[ExpenseRead]:
         .order_by(Expense.fecha.desc(), Expense.id.desc())
     ).all()
     return _read_many(session, list(expenses))
+
+
+def list_accounts_payable(session: Session, empresa_id: int) -> list[ExpensePayableRead]:
+    """Los gastos a credito de la empresa, para «Cuentas por pagar» (historia 9i), cada uno con lo
+    pagado y la deuda."""
+    expenses = list(
+        session.exec(
+            active_expenses()
+            .where(Expense.empresa_id == empresa_id, Expense.condicion == "credito")
+            # La fecha mas reciente primero; con la misma fecha, el ultimo registrado
+            .order_by(Expense.fecha.desc(), Expense.id.desc())
+        ).all()
+    )
+    if not expenses:
+        return []
+    # Lo pagado de todos los gastos en una sola consulta: {gasto_id: suma}. Un gasto sin pagos no
+    # sale aqui, y por eso abajo empieza en 0.00
+    pagado_por_gasto = dict(
+        session.exec(
+            select(ExpensePayment.gasto_id, func.sum(ExpensePayment.monto))
+            .where(
+                ExpensePayment.gasto_id.in_([e.id for e in expenses]),
+                # Un pago anulado no cuenta para la deuda
+                ExpensePayment.estado == "activo",
+            )
+            .group_by(ExpensePayment.gasto_id)
+        ).all()
+    )
+    respuestas = []
+    # _read_many devuelve los gastos en el mismo orden en que llegan
+    for expense, gasto in zip(expenses, _read_many(session, expenses)):
+        pagado = pagado_por_gasto.get(gasto.id, Decimal("0.00"))
+        respuestas.append(
+            ExpensePayableRead(
+                **gasto.model_dump(),
+                pagado=pagado,
+                saldo=gasto.monto - pagado,
+                created_at=expense.created_at,
+            )
+        )
+    return respuestas
 
 
 def create_expense(session: Session, empresa_id: int, data: ExpenseCreate) -> ExpenseRead:

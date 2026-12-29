@@ -4,7 +4,7 @@ deuda (`saldo`) es el total menos los pagos activos, calculada al consultar.
 Historia 9c: el resumen de pago. Lo pagado (`pagado`) y cada pago activo con lo que falta despues
 de el (`pagos`), tambien calculados."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.core import dates
@@ -417,3 +417,20 @@ def test_cancelled_purchase_with_past_due_date_is_not_overdue(
     assert [(c["id"], c["estado"], c["vencida"]) for c in compras] == [
         (compra["id"], "anulado", False)
     ]
+
+
+# ---------- Hora de registro (historia 9i) ----------
+
+
+def test_accounts_payable_returns_registration_time(logged_in_client, session):
+    antes = datetime.now(timezone.utc)
+    proveedor_id = _create_proveedor(logged_in_client)
+    pan = _create_item(logged_in_client, session)
+    _register(
+        logged_in_client, proveedor_id, [_line(pan)], condicion="credito", fecha_vencimiento=_vence()
+    )
+
+    [cuenta] = logged_in_client.get(ACCOUNTS_PAYABLE_URL).json()
+
+    # La fecha y hora de registro, para desempatar el orden junto a los gastos en el front
+    assert datetime.fromisoformat(cuenta["created_at"]) >= antes

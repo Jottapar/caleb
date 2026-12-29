@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlmodel import SQLModel
@@ -45,3 +45,12 @@ class ExpenseRead(SQLModel):
     # La ruta del documento en el bucket ('' si no tiene). Cambia con cada documento nuevo: el front
     # la usa para saber si mostrar «Adjuntar» o «Ver documento», y como version en la URL.
     adjunto_ruta: str
+
+
+class ExpensePayableRead(ExpenseRead):
+    """Un gasto a credito en «Cuentas por pagar» (historia 9i): el gasto con lo pagado y la deuda."""
+
+    pagado: Decimal  # suma de los pagos activos, calculada
+    saldo: Decimal  # la deuda: el monto menos lo pagado. Se calcula, no se guarda
+    # Cuando se registro: el front lo usa para desempatar el orden junto a las compras
+    created_at: datetime

@@ -1,0 +1,204 @@
+"""Historia 9i: los gastos a credito en «Cuentas por pagar». Solo los gastos a credito que no estan
+eliminados; lo pagado (`pagado`) y la deuda (`saldo`, el monto menos los pagos activos) se calculan
+al consultar."""
+
+from datetime import date, datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from app.modules.expense_types.models import ExpenseType
+from app.modules.expenses.models import Expense, ExpensePayment
+from app.modules.third_parties import service as third_parties_service
+from app.modules.third_parties.schemas import ThirdPartyCreate
+from tests.modules.purchase_invoices.test_locking import _sql_sent
+from tests.modules.expenses.test_router import (
+    THIRD_PARTIES_URL,
+    THIRD_PARTY_DATA,
+    _create_third_party,
+    _csrf_headers,
+    _expense,
+    _other_company,
+    _post,
+)
+
+ACCOUNTS_PAYABLE_URL = "/api/v1/expenses/accounts-payable"
+# Un vencimiento lejano sirve para cualquier fecha de gasto
+VENCE = "2027-01-31"
+
+
+def _credit(logged_in_client, tercero_id: int, **overrides) -> dict:
+    """Registra un gasto a credito y devuelve su respuesta."""
+    body = _expense(
+        logged_in_client, tercero_id, condicion="credito", fecha_vencimiento=VENCE, **overrides
+    )
+    return _post(logged_in_client, body).json()
+
+
+def _accounts_payable(logged_in_client) -> list[dict]:
+    response = logged_in_client.get(ACCOUNTS_PAYABLE_URL)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_accounts_payable_lists_only_credit_expenses_with_their_debt(logged_in_client):
+    acreedor_id = _create_third_party(logged_in_client)
+    _credit(logged_in_client, acreedor_id, numero_documento="CREDITO", monto="800000")
+    _post(logged_in_client, _expense(logged_in_client, acreedor_id, numero_documento="CONTADO"))
+
+    [cuenta] = _accounts_payable(logged_in_client)
+
+    # El de contado nace pagado y no sale. El de credito, sin abonos, debe todo su monto
+    assert cuenta["numero_documento"] == "CREDITO"
+    assert cuenta["tercero_nombre"] == "Arrendador"
+    assert cuenta["fecha_vencimiento"] == VENCE
+    assert cuenta["monto"] == "800000.00"
+    assert cuenta["pagado"] == "0.00"
+    assert cuenta["saldo"] == "800000.00"
+
+
+def _payment(session, gasto: dict, monto: str, estado: str = "activo") -> None:
+    """Un pago del gasto, escrito directo en la base: los abonos a gastos llegan con la 9j. La
+    empresa y el autor son los del gasto."""
+    expense = session.get(Expense, gasto["id"])
+    session.add(
+        ExpensePayment(
+            empresa_id=expense.empresa_id,
+            gasto_id=expense.id,
+            monto=Decimal(monto),
+            fecha=date(2026, 12, 20),
+            estado=estado,
+            medio="Efectivo",
+            created_by_id=expense.created_by_id,
+            updated_by_id=expense.created_by_id,
+        )
+    )
+    session.flush()
+
+
+def test_accounts_payable_subtracts_only_active_payments_from_the_debt(logged_in_client, session):
+    acreedor_id = _create_third_party(logged_in_client)
+    gasto = _credit(logged_in_client, acreedor_id, monto="800000")
+    _payment(session, gasto, "300000")
+    _payment(session, gasto, "100000", estado="anulado")
+
+    [cuenta] = _accounts_payable(logged_in_client)
+
+    # El anulado no cuenta: se pagaron 300.000 de 800.000
+    assert cuenta["pagado"] == "300000.00"
+    assert cuenta["saldo"] == "500000.00"
+
+
+def test_accounts_payable_excludes_deleted_expenses(logged_in_client, session):
+    acreedor_id = _create_third_party(logged_in_client)
+    _credit(logged_in_client, acreedor_id, numero_documento="VIVO")
+    borrado = _credit(logged_in_client, acreedor_id, numero_documento="BORRADO")
+    logged_in_client.delete(
+        f"/api/v1/expenses/{borrado['id']}", headers=_csrf_headers(logged_in_client)
+    )
+
+    numeros = [cuenta["numero_documento"] for cuenta in _accounts_payable(logged_in_client)]
+
+    assert numeros == ["VIVO"]
+
+
+def test_accounts_payable_returns_only_current_company(logged_in_client, session):
+    otra = _other_company(session)
+    ajeno = third_parties_service.create_third_party(
+        session,
+        otra.id,
+        ThirdPartyCreate(tipo="acreedor", nombre="Acreedor Ajeno", **THIRD_PARTY_DATA),
+    )
+    tipo_ajeno = ExpenseType(empresa_id=otra.id, nombre="Ajeno")
+    session.add(tipo_ajeno)
+    session.flush()
+    session.add(
+        Expense(
+            empresa_id=otra.id,
+            tipo_gasto_id=tipo_ajeno.id,
+            tercero_id=ajeno.id,
+            numero_documento="AJENO",
+            descripcion="De otra empresa",
+            monto=Decimal("1000"),
+            fecha=date(2026, 12, 1),
+            condicion="credito",
+            fecha_vencimiento=date(2027, 1, 31),
+        )
+    )
+    session.flush()
+
+    assert _accounts_payable(logged_in_client) == []
+
+
+def test_accounts_payable_lists_most_recent_first(logged_in_client):
+    acreedor_id = _create_third_party(logged_in_client)
+    for numero, fecha in [
+        ("VIEJO", "2026-11-01"),
+        ("MISMO-DIA-1", "2026-12-10"),
+        ("RECIENTE", "2026-12-15"),
+        ("MISMO-DIA-2", "2026-12-10"),
+    ]:
+        _credit(logged_in_client, acreedor_id, numero_documento=numero, fecha=fecha)
+
+    numeros = [cuenta["numero_documento"] for cuenta in _accounts_payable(logged_in_client)]
+
+    # La fecha mas reciente primero; con la misma fecha, el ultimo registrado
+    assert numeros == ["RECIENTE", "MISMO-DIA-2", "MISMO-DIA-1", "VIEJO"]
+
+
+def test_accounts_payable_keeps_the_name_of_a_deleted_creditor(logged_in_client):
+    acreedor_id = _create_third_party(logged_in_client)
+    _credit(logged_in_client, acreedor_id)
+    logged_in_client.delete(
+        f"{THIRD_PARTIES_URL}/{acreedor_id}", headers=_csrf_headers(logged_in_client)
+    )
+
+    [cuenta] = _accounts_payable(logged_in_client)
+
+    assert cuenta["tercero_nombre"] == "Arrendador"
+
+
+def test_accounts_payable_returns_registration_time(logged_in_client):
+    antes = datetime.now(ZoneInfo("UTC"))
+    acreedor_id = _create_third_party(logged_in_client)
+    _credit(logged_in_client, acreedor_id)
+
+    [cuenta] = _accounts_payable(logged_in_client)
+
+    # La fecha y hora de registro, para desempatar el orden junto a las compras en el front
+    assert datetime.fromisoformat(cuenta["created_at"]) >= antes
+
+
+def test_accounts_payable_requires_authentication(client):
+    response = client.get(ACCOUNTS_PAYABLE_URL)
+
+    assert response.status_code == 401
+
+
+def _credit_with_payment(logged_in_client, session, numero: str) -> None:
+    """Un gasto a credito con un pago, de un acreedor nuevo: asi cada gasto trae todo lo que la
+    respuesta tiene que leer."""
+    acreedor_id = _create_third_party(
+        logged_in_client, nombre=f"Acreedor {numero}", documento=numero
+    )
+    gasto = _credit(logged_in_client, acreedor_id, numero_documento=f"FE-{numero}")
+    _payment(session, gasto, "1000")
+
+
+def test_accounts_payable_reads_the_same_number_of_queries_with_more_expenses(
+    logged_in_client, session, connection
+):
+    # La lista no hace unas consultas por cada gasto: con uno o con tres, salen las mismas
+    _credit_with_payment(logged_in_client, session, "1")
+    session.expire_all()
+    with _sql_sent(connection) as con_uno:
+        assert len(_accounts_payable(logged_in_client)) == 1
+
+    _credit_with_payment(logged_in_client, session, "2")
+    _credit_with_payment(logged_in_client, session, "3")
+    session.expire_all()
+    with _sql_sent(connection) as con_tres:
+        cuentas = _accounts_payable(logged_in_client)
+
+    assert len(cuentas) == 3
+    assert all(cuenta["pagado"] == "1000.00" for cuenta in cuentas)
+    assert len(con_tres) == len(con_uno)

@@ -2,10 +2,10 @@ import { Badge, Button, HStack, Table } from "@chakra-ui/react";
 
 import { formatCop } from "../../../shared/lib/formatters";
 import { isPaid } from "../purchaseInvoiceLabels";
-import type { PurchaseInvoice } from "../types";
+import type { PayableRow, PurchaseInvoice } from "../types";
 
 type Props = {
-  purchaseInvoices: PurchaseInvoice[];
+  rows: PayableRow[];
   onView: (purchaseInvoice: PurchaseInvoice) => void;
   onPaymentSummary: (purchaseInvoice: PurchaseInvoice) => void;
   onPayment: (purchaseInvoice: PurchaseInvoice) => void;
@@ -13,6 +13,7 @@ type Props = {
 
 // Tabla propia de Cuentas por pagar (historia 9): la 9c y la 9b le agregan botones que la tabla de
 // Compras no usa. Sin «Condición» ni «Estado»: todas serían «Crédito» y «Activa».
+// Desde la 9i trae compras y gastos: «Tipo» dice cuál es, y un gasto no lleva botones.
 // La columna «Pago» dice si ya se pagó todo (historia 9b), con la regla de `isPaid`.
 // «Vencido» en rojo reemplaza a «Pendiente» en naranja (historia 9g). Una pagada nunca llega vencida.
 function pagoLabel(pagada: boolean, vencida: boolean) {
@@ -26,7 +27,7 @@ function pagoColor(pagada: boolean, vencida: boolean) {
 }
 
 export function AccountsPayableTable({
-  purchaseInvoices,
+  rows,
   onView,
   onPaymentSummary,
   onPayment,
@@ -36,7 +37,8 @@ export function AccountsPayableTable({
       <Table.Header>
         <Table.Row>
           <Table.ColumnHeader>Número de factura</Table.ColumnHeader>
-          <Table.ColumnHeader>Proveedor</Table.ColumnHeader>
+          <Table.ColumnHeader>Tipo</Table.ColumnHeader>
+          <Table.ColumnHeader>Proveedor / Acreedor</Table.ColumnHeader>
           <Table.ColumnHeader>Fecha</Table.ColumnHeader>
           <Table.ColumnHeader>Vencimiento</Table.ColumnHeader>
           <Table.ColumnHeader>Total</Table.ColumnHeader>
@@ -46,51 +48,44 @@ export function AccountsPayableTable({
         </Table.Row>
       </Table.Header>
       <Table.Body>
-        {purchaseInvoices.map((compra) => {
-          const pagada = isPaid(compra);
+        {rows.map((row) => {
+          const pagada = isPaid(row);
+          const { compra } = row;
           return (
-            <Table.Row key={compra.id}>
-              <Table.Cell>{compra.numero_documento}</Table.Cell>
-              <Table.Cell>{compra.proveedor_nombre}</Table.Cell>
-              <Table.Cell>{compra.fecha}</Table.Cell>
+            <Table.Row key={row.key}>
+              <Table.Cell>{row.numero_documento}</Table.Cell>
+              <Table.Cell>{row.tipo}</Table.Cell>
+              <Table.Cell>{row.nombre}</Table.Cell>
+              <Table.Cell>{row.fecha}</Table.Cell>
               {/* Una vencida muestra su fecha en rojo (historia 9g) */}
-              <Table.Cell color={compra.vencida ? "fg.error" : undefined}>
-                {compra.fecha_vencimiento}
+              <Table.Cell color={row.vencida ? "fg.error" : undefined}>
+                {row.fecha_vencimiento}
               </Table.Cell>
-              <Table.Cell>{formatCop(compra.total)}</Table.Cell>
-              <Table.Cell>{formatCop(compra.saldo)}</Table.Cell>
+              <Table.Cell>{formatCop(row.total)}</Table.Cell>
+              <Table.Cell>{formatCop(row.saldo)}</Table.Cell>
               <Table.Cell>
-                <Badge colorPalette={pagoColor(pagada, compra.vencida)}>
-                  {pagoLabel(pagada, compra.vencida)}
+                <Badge colorPalette={pagoColor(pagada, row.vencida)}>
+                  {pagoLabel(pagada, row.vencida)}
                 </Badge>
               </Table.Cell>
               <Table.Cell>
-                <HStack gap="1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => onView(compra)}
-                  >
-                    Ver
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => onPaymentSummary(compra)}
-                  >
-                    Resumen de pago
-                  </Button>
-                  {/* Una compra pagada ya no se abona */}
-                  {!pagada && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onPayment(compra)}
-                    >
-                      Abono
+                {/* Un gasto no lleva botones: su resumen y sus abonos llegan con la 9j */}
+                {compra && (
+                  <HStack gap="1">
+                    <Button size="sm" variant="ghost" onClick={() => onView(compra)}>
+                      Ver
                     </Button>
-                  )}
-                </HStack>
+                    <Button size="sm" variant="ghost" onClick={() => onPaymentSummary(compra)}>
+                      Resumen de pago
+                    </Button>
+                    {/* Una compra pagada ya no se abona */}
+                    {!pagada && (
+                      <Button size="sm" variant="ghost" onClick={() => onPayment(compra)}>
+                        Abono
+                      </Button>
+                    )}
+                  </HStack>
+                )}
               </Table.Cell>
             </Table.Row>
           );
