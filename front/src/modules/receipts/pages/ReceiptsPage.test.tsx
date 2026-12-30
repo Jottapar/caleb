@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
-import { chooseThirdParty, thirdPartiesHandler } from "../../../shared/test/thirdPartyHelpers";
+import { chooseThirdParty, clickThirdPartyOption, thirdPartiesHandler, typeInThirdParty } from "../../../shared/test/thirdPartyHelpers";
 import { ReceiptsPage } from "./ReceiptsPage";
 
 const RECEIPTS_URL = "/api/v1/receipts";
@@ -2380,7 +2380,12 @@ it("al escribir en Cliente muestra las coincidencias del backend y deja elegir u
   const user = userEvent.setup();
 
   const dialog = await openCreateDialog(user);
-  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
+  await typeInThirdParty(user, dialog, "Cliente", "Cliente Uno");
+  // Se elige cuando ya salio la busqueda completa: sale al dejar de escribir
+  await waitFor(() =>
+    expect(peticiones.some((params) => params.get("search") === "Cliente Uno")).toBe(true),
+  );
+  await clickThirdPartyOption(user, "Cliente Uno");
 
   expect(within(dialog).getByText(/900123456/)).toBeInTheDocument();
   // La peticion de lo que se escribio. No es la ultima: al elegir, el selector vuelve a buscar

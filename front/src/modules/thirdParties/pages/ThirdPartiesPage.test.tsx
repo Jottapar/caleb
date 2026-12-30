@@ -674,7 +674,8 @@ it("avisa cuando ningun tercero coincide con el filtro", async () => {
   await screen.findByText("Ana Pérez");
   await user.type(screen.getByLabelText(/buscar cliente/i), "zzz");
 
-  expect(screen.getByText(/ningún cliente coincide con la búsqueda/i)).toBeInTheDocument();
+  // La busqueda sale cuando se deja de escribir
+  expect(await screen.findByText(/ningún cliente coincide con la búsqueda/i)).toBeInTheDocument();
   // El buscador sigue a la vista para poder corregir lo que se escribio.
   expect(screen.getByLabelText(/buscar cliente/i)).toHaveValue("zzz");
 });
@@ -1026,4 +1027,19 @@ it("no ofrece elegir cuantos terceros ver por pagina", async () => {
   await screen.findByText("Tercero 01");
 
   expect(screen.queryByRole("combobox", { name: /por página/i })).not.toBeInTheDocument();
+});
+
+// ---------- la busqueda espera a que se termine de escribir (historia 3z) ----------
+
+it("escribir varias letras seguidas hace una sola peticion de busqueda", async () => {
+  const peticiones = paginatedBackend();
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Tercero 01");
+  await user.type(screen.getByLabelText(/buscar cliente/i), "jose");
+
+  await waitFor(() => expect(peticiones.at(-1)?.get("search")).toBe("jose"));
+  // Ni "j", ni "jo", ni "jos": solo la busqueda completa
+  expect(peticiones.filter((params) => params.has("search"))).toHaveLength(1);
 });

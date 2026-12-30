@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
-import { chooseThirdParty, thirdPartiesHandler } from "../../../shared/test/thirdPartyHelpers";
+import { chooseThirdParty, clickThirdPartyOption, thirdPartiesHandler, typeInThirdParty } from "../../../shared/test/thirdPartyHelpers";
 import { PurchaseInvoicesPage } from "./PurchaseInvoicesPage";
 
 const PURCHASE_INVOICES_URL = "/api/v1/purchase-invoices";
@@ -2447,7 +2447,12 @@ it("el proveedor al registrar una compra busca en el backend solo activos", asyn
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
-  await chooseThirdParty(user, dialog, "Proveedor", "Distribuidora Uno");
+  await typeInThirdParty(user, dialog, "Proveedor", "Distribuidora Uno");
+  // Se elige cuando ya salio la busqueda completa: sale al dejar de escribir
+  await waitFor(() =>
+    expect(peticiones.some((params) => params.get("search") === "Distribuidora Uno")).toBe(true),
+  );
+  await clickThirdPartyOption(user, "Distribuidora Uno");
 
   expect(within(dialog).getByRole("combobox", { name: "Proveedor" })).toHaveValue(
     "Distribuidora Uno",

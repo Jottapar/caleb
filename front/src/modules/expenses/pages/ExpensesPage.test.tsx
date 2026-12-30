@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
-import { chooseThirdParty, thirdPartiesHandler } from "../../../shared/test/thirdPartyHelpers";
+import { chooseThirdParty, clickThirdPartyOption, thirdPartiesHandler, typeInThirdParty } from "../../../shared/test/thirdPartyHelpers";
 import { ExpensesPage } from "./ExpensesPage";
 
 const URL = "/api/v1/expenses";
@@ -208,7 +208,12 @@ it("el acreedor al registrar un gasto busca en el backend solo activos", async (
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
-  await chooseThirdParty(user, dialog, "Acreedor", "Arrendador");
+  await typeInThirdParty(user, dialog, "Acreedor", "Arrendador");
+  // Se elige cuando ya salio la busqueda completa: sale al dejar de escribir
+  await waitFor(() =>
+    expect(peticiones.some((params) => params.get("search") === "Arrendador")).toBe(true),
+  );
+  await clickThirdPartyOption(user, "Arrendador");
 
   expect(within(dialog).getByRole("combobox", { name: "Acreedor" })).toHaveValue("Arrendador");
   // La peticion de lo que se escribio. No es la ultima: al elegir, el selector vuelve a buscar

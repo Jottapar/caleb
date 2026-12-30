@@ -1,6 +1,7 @@
 import { Combobox, createListCollection, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
+import { useDebouncedValue } from "../../../shared/lib/useDebouncedValue";
 import { useThirdPartiesPage } from "../hooks/useThirdPartiesPage";
 import type { ThirdParty, ThirdPartyType } from "../types";
 
@@ -48,7 +49,9 @@ export function ThirdPartyCombobox({
   // Mientras el campo muestra el nombre del elegido, se busca sin texto: al reabrir la lista se
   // ven los demas, no solo el elegido. En cuanto se escribe otra cosa, se busca eso.
   const term = selected && search === selected.nombre ? "" : search;
-  const found = useThirdPartiesPage(tipo, 1, term, onlyActive || undefined);
+  // Al backend va lo escrito cuando se deja de escribir, no cada letra
+  const debouncedTerm = useDebouncedValue(term);
+  const found = useThirdPartiesPage(tipo, 1, debouncedTerm, onlyActive || undefined);
   const items: ThirdPartyOption[] = found.data?.items ?? [];
   // El elegido siempre esta entre las opciones, aunque la busqueda no lo traiga (inactivo).
   const options =

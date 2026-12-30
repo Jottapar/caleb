@@ -2,6 +2,8 @@ import { Button, Center, Dialog, Drawer, Heading, HStack, Spinner, Stack, Text }
 import { useState } from "react";
 
 import { backendMessage } from "../../../shared/lib/backendMessage";
+import { PAGE_SIZE } from "../../../shared/lib/pagination";
+import { useDebouncedValue } from "../../../shared/lib/useDebouncedValue";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { CreateThirdPartyDialog } from "../components/CreateThirdPartyDialog";
 import { RestoreThirdPartiesDialog } from "../components/RestoreThirdPartiesDialog";
@@ -82,9 +84,6 @@ function getErrorMessage(isError: boolean, error: unknown, errorGenerico = GENER
   return backendMessage(error) ?? errorGenerico;
 }
 
-// Fijo en el backend (historia 2q): aqui solo sirve para saber cuantas paginas hay.
-const PAGE_SIZE = 10;
-
 type Props = {
   // La pantalla de Clientes, Proveedores o Acreedores: muestra, crea y edita solo este tipo.
   tipo: ThirdPartyType;
@@ -102,7 +101,9 @@ export function ThirdPartiesPage({ tipo }: Props) {
   const [page, setPage] = useState(1);
   const [nameFilter, setNameFilter] = useState("");
   // El backend ya trae solo esta pagina, del tipo de esta pantalla y con la busqueda puesta.
-  const thirdParties = useThirdPartiesPage(tipo, page, nameFilter);
+  // Al backend va lo escrito cuando se deja de escribir, no cada letra
+  const search = useDebouncedValue(nameFilter);
+  const thirdParties = useThirdPartiesPage(tipo, page, search);
   const total = thirdParties.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 

@@ -28,6 +28,22 @@ export function thirdPartiesHandler(terceros: Tercero[] | (() => Tercero[])) {
   });
 }
 
+// Escribe en un selector de tercero que busca escribiendo, sin elegir nada todavía.
+export async function typeInThirdParty(
+  user: ReturnType<typeof userEvent.setup>,
+  container: HTMLElement,
+  label: string,
+  texto: string,
+) {
+  const campo = within(container).getByRole("combobox", { name: label });
+  await user.clear(campo);
+  // Letra por letra: con un solo user.type, en jsdom el Combobox de Chakra toca el campo a mitad
+  // de la palabra y se pierde una letra (lo mismo pasa en «Producto o insumo» de la compra).
+  for (const letra of texto) {
+    await user.type(campo, letra);
+  }
+}
+
 // Elige un tercero en un selector que busca escribiendo, como lo haría el usuario: escribe el
 // nombre en el campo y hace clic en la opción.
 export async function chooseThirdParty(
@@ -36,12 +52,14 @@ export async function chooseThirdParty(
   label: string,
   nombre: string,
 ) {
-  const campo = within(container).getByRole("combobox", { name: label });
-  await user.clear(campo);
-  // Letra por letra: con un solo user.type, en jsdom el Combobox de Chakra toca el campo a mitad
-  // de la palabra y se pierde una letra (lo mismo pasa en «Producto o insumo» de la compra).
-  for (const letra of nombre) {
-    await user.type(campo, letra);
-  }
+  await typeInThirdParty(user, container, label, nombre);
+  await clickThirdPartyOption(user, nombre);
+}
+
+// Hace clic en una opción de la lista abierta del selector.
+export async function clickThirdPartyOption(
+  user: ReturnType<typeof userEvent.setup>,
+  nombre: string,
+) {
   await user.click(await within(screen.getByRole("listbox")).findByRole("option", { name: nombre }));
 }
