@@ -45,6 +45,13 @@ def _create(logged_in_client, **overrides) -> dict:
     return response.json()
 
 
+def _list(logged_in_client, tipo: str = "cliente", **params) -> list[dict]:
+    """Los terceros de la primera pagina de un tipo (historia 2q: la lista pide pagina y tipo)."""
+    response = logged_in_client.get(URL, params={"page": 1, "tipo": tipo, **params})
+    assert response.status_code == 200, response.json()
+    return response.json()["items"]
+
+
 def _create_in_other_company(session) -> int:
     otra_empresa = Company(nombre="Otra Empresa")
     session.add(otra_empresa)
@@ -103,7 +110,10 @@ def test_same_person_can_be_registered_as_client_and_supplier(logged_in_client):
     proveedor = _create(logged_in_client, tipo="proveedor", documento="900123")
 
     assert cliente["id"] != proveedor["id"]
-    tipos = sorted(tercero["tipo"] for tercero in logged_in_client.get(URL).json())
+    tipos = [
+        tercero["tipo"]
+        for tercero in _list(logged_in_client, "cliente") + _list(logged_in_client, "proveedor")
+    ]
     assert tipos == ["cliente", "proveedor"]
 
 
@@ -117,7 +127,7 @@ def test_create_creditor_returns_201_and_appears_in_list_as_acreedor(logged_in_c
 
     assert response.status_code == 201
     assert response.json()["tipo"] == "acreedor"
-    listado = logged_in_client.get(URL).json()
+    listado = _list(logged_in_client, "acreedor")
     assert [(t["nombre"], t["tipo"]) for t in listado] == [("Arrendamientos SAS", "acreedor")]
 
 
@@ -143,7 +153,7 @@ def test_create_rejects_document_of_another_third_party_of_same_type(logged_in_c
 
     assert response.status_code == 422
     assert response.json()["message"] == f"Ya existe un {tipo} con el documento 123"
-    nombres = [tercero["nombre"] for tercero in logged_in_client.get(URL).json()]
+    nombres = [tercero["nombre"] for tercero in _list(logged_in_client, tipo)]
     assert nombres == ["Carlos"]
 
 
@@ -186,10 +196,8 @@ def test_create_allows_document_of_a_third_party_in_other_company(logged_in_clie
 def test_create_third_party_appears_in_list(logged_in_client):
     _create(logged_in_client, tipo="proveedor", nombre="Insumos SAS")
 
-    response = logged_in_client.get(URL)
+    nombres = [tercero["nombre"] for tercero in _list(logged_in_client, "proveedor")]
 
-    assert response.status_code == 200
-    nombres = [tercero["nombre"] for tercero in response.json()]
     assert "Insumos SAS" in nombres
 
 
@@ -197,9 +205,8 @@ def test_list_third_parties_only_returns_current_company(logged_in_client, sessi
     _create_in_other_company(session)
     _create(logged_in_client, nombre="Tercero Propio")
 
-    response = logged_in_client.get(URL)
+    nombres = [tercero["nombre"] for tercero in _list(logged_in_client)]
 
-    nombres = [tercero["nombre"] for tercero in response.json()]
     assert "Tercero Propio" in nombres
     assert "Tercero Ajeno" not in nombres
 
@@ -421,7 +428,7 @@ def test_update_rejects_document_of_another_third_party_of_same_type(logged_in_c
 
     assert response.status_code == 422
     assert response.json()["message"] == f"Ya existe un {tipo} con el documento 123"
-    documentos = {t["nombre"]: t["documento"] for t in logged_in_client.get(URL).json()}
+    documentos = {t["nombre"]: t["documento"] for t in _list(logged_in_client, tipo)}
     assert documentos["Ana"] == "456"
 
 
@@ -461,7 +468,7 @@ def test_update_third_party_rejects_type_change(logged_in_client):
 
     assert response.status_code == 422
     assert response.json()["message"] == "El tipo de un tercero no se puede cambiar"
-    listed = logged_in_client.get(URL).json()
+    listed = _list(logged_in_client, "cliente")
     assert listed[0]["tipo"] == "cliente"
 
 
@@ -580,7 +587,7 @@ def test_update_creditor_returns_new_data_and_keeps_it_as_acreedor(logged_in_cli
     assert body["nombre"] == "Arrendamientos del Valle SAS"
     assert body["direccion"] == "Carrera 9"
     assert body["tipo"] == "acreedor"
-    listado = logged_in_client.get(URL).json()
+    listado = _list(logged_in_client, "acreedor")
     assert [(t["nombre"], t["tipo"]) for t in listado] == [("Arrendamientos del Valle SAS", "acreedor")]
 
 
@@ -591,11 +598,11 @@ def test_creditor_can_be_deactivated_and_reactivated(logged_in_client):
     apagado = logged_in_client.patch(url, json={"activo": False}, headers=_csrf_headers(logged_in_client))
     assert apagado.status_code == 200
     # Desactivar no lo saca de la lista: sigue ahi, apagado.
-    assert [(t["id"], t["activo"]) for t in logged_in_client.get(URL).json()] == [(acreedor["id"], False)]
+    assert [(t["id"], t["activo"]) for t in _list(logged_in_client, "acreedor")] == [(acreedor["id"], False)]
 
     prendido = logged_in_client.patch(url, json={"activo": True}, headers=_csrf_headers(logged_in_client))
     assert prendido.status_code == 200
-    assert [(t["id"], t["activo"]) for t in logged_in_client.get(URL).json()] == [(acreedor["id"], True)]
+    assert [(t["id"], t["activo"]) for t in _list(logged_in_client, "acreedor")] == [(acreedor["id"], True)]
 
 
 @pytest.mark.parametrize("otro_tipo", ["proveedor", "cliente"])
@@ -608,7 +615,7 @@ def test_update_creditor_rejects_type_change(logged_in_client, otro_tipo):
 
     assert response.status_code == 422
     assert response.json()["message"] == "El tipo de un tercero no se puede cambiar"
-    assert logged_in_client.get(URL).json()[0]["tipo"] == "acreedor"
+    assert _list(logged_in_client, "acreedor")[0]["tipo"] == "acreedor"
 
 
 # ---------- cuenta bancaria al editar ----------
@@ -689,7 +696,7 @@ def test_delete_third_party_returns_204_and_removes_it(logged_in_client, tipo):
     )
 
     assert response.status_code == 204
-    nombres = [tercero["nombre"] for tercero in logged_in_client.get(URL).json()]
+    nombres = [tercero["nombre"] for tercero in _list(logged_in_client, tipo)]
     assert "Carlos" not in nombres
 
 
@@ -805,7 +812,7 @@ def test_restore_third_party_returns_200_and_it_appears_again_in_the_list(logged
     assert response.status_code == 200
     assert response.json()["nombre"] == "Carlos"
     assert response.json()["tipo"] == tipo
-    nombres = [tercero["nombre"] for tercero in logged_in_client.get(URL).json()]
+    nombres = [tercero["nombre"] for tercero in _list(logged_in_client, tipo)]
     assert "Carlos" in nombres
     assert logged_in_client.get(f"{URL}/deleted").json() == []
 
@@ -848,7 +855,7 @@ def test_restore_rejects_when_another_third_party_of_same_type_has_its_document(
         f"No se puede restaurar: ya existe un {tipo} con el documento 123. "
         f"Cambia o elimina ese {tipo} primero"
     )
-    nombres_activos = [tercero["nombre"] for tercero in logged_in_client.get(URL).json()]
+    nombres_activos = [tercero["nombre"] for tercero in _list(logged_in_client, tipo)]
     assert nombres_activos == ["Otro Carlos"]
     nombres_eliminados = [
         tercero["nombre"] for tercero in logged_in_client.get(f"{URL}/deleted").json()
@@ -1009,3 +1016,160 @@ def test_removing_the_bank_account_counts_as_editing_the_third_party(
     assert fila.updated_by_id == maria
     assert fila.updated_at > fila.created_at
     assert _account_rows(session, creado["id"]) == []
+
+
+# ---------- listar paginado, buscar y filtrar (historia 2q) ----------
+
+# Doce nombres escritos ya en orden alfabetico: el esperado sale de aqui, no de ordenar en el test.
+DOCE_CLIENTES = [
+    "Ana", "Beatriz", "Carlos", "Diana", "Elena", "Fabio",
+    "Gloria", "Hugo", "Inés", "Jorge", "Karen", "Luis",
+]
+
+
+def _create_many(logged_in_client, nombres: list[str], tipo: str = "cliente") -> None:
+    # Se crean al reves, para que el orden de la lista no salga del orden de creacion.
+    for nombre in reversed(nombres):
+        _create(logged_in_client, tipo=tipo, nombre=nombre)
+
+
+def test_list_returns_first_10_ordered_by_name_and_the_total(logged_in_client):
+    _create_many(logged_in_client, DOCE_CLIENTES)
+
+    response = logged_in_client.get(URL, params={"page": 1, "tipo": "cliente"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [t["nombre"] for t in body["items"]] == [
+        "Ana", "Beatriz", "Carlos", "Diana", "Elena",
+        "Fabio", "Gloria", "Hugo", "Inés", "Jorge",
+    ]
+    assert body["total"] == 12
+
+
+def test_list_second_page_returns_the_remaining_ones(logged_in_client):
+    _create_many(logged_in_client, DOCE_CLIENTES)
+
+    response = logged_in_client.get(URL, params={"page": 2, "tipo": "cliente"})
+
+    body = response.json()
+    assert [t["nombre"] for t in body["items"]] == ["Karen", "Luis"]
+    assert body["total"] == 12
+
+
+def test_list_with_same_name_keeps_creation_order(logged_in_client):
+    # Con nombres repetidos, el orden por nombre solo no decide quien va primero: sin un desempate,
+    # un tercero podria salir en la pagina 1 y despues en la 2. Desempata el primero creado.
+    creados = [_create(logged_in_client, nombre="Carlos")["id"] for _ in range(12)]
+
+    pagina_1 = _list(logged_in_client)
+    pagina_2 = logged_in_client.get(URL, params={"page": 2, "tipo": "cliente"}).json()["items"]
+
+    assert [t["id"] for t in pagina_1 + pagina_2] == creados
+
+
+def test_list_page_beyond_the_last_returns_empty_with_total(logged_in_client):
+    _create_many(logged_in_client, DOCE_CLIENTES)
+
+    response = logged_in_client.get(URL, params={"page": 5, "tipo": "cliente"})
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 12}
+
+
+def test_list_requires_page(logged_in_client):
+    response = logged_in_client.get(URL, params={"tipo": "cliente"})
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Falta el campo «page»"
+
+
+@pytest.mark.parametrize("page", [0, -1])
+def test_list_rejects_page_below_1(logged_in_client, page):
+    response = logged_in_client.get(URL, params={"page": page, "tipo": "cliente"})
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "El campo «page» no es válido"
+
+
+def test_list_requires_tipo(logged_in_client):
+    response = logged_in_client.get(URL, params={"page": 1})
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Falta el campo «tipo»"
+
+
+def test_list_rejects_an_invalid_tipo(logged_in_client):
+    response = logged_in_client.get(URL, params={"page": 1, "tipo": "socio"})
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Tipo de tercero invalido: socio"
+
+
+@pytest.mark.parametrize("tipo", ["cliente", "proveedor", "acreedor"])
+def test_list_only_returns_the_requested_type(logged_in_client, tipo):
+    _create(logged_in_client, tipo="cliente", nombre="Un cliente")
+    _create(logged_in_client, tipo="proveedor", nombre="Un proveedor")
+    _create(logged_in_client, tipo="acreedor", nombre="Un acreedor")
+
+    response = logged_in_client.get(URL, params={"page": 1, "tipo": tipo})
+
+    body = response.json()
+    assert [t["nombre"] for t in body["items"]] == [f"Un {tipo}"]
+    assert body["total"] == 1
+
+
+@pytest.mark.parametrize(
+    ("search", "esperado"),
+    [
+        ("jose", ["José Pérez", "jose ruiz"]),
+        ("JOSÉ", ["José Pérez", "jose ruiz"]),
+        ("perez", ["José Pérez"]),
+    ],
+)
+def test_search_ignores_case_and_accents(logged_in_client, search, esperado):
+    _create_many(logged_in_client, ["Ana", "José Pérez", "jose ruiz"])
+
+    nombres = [t["nombre"] for t in _list(logged_in_client, search=search)]
+
+    assert nombres == esperado
+
+
+def test_search_finds_matches_beyond_page_1_and_total_counts_only_matches(logged_in_client):
+    # "Luis" es el 12.º por orden: sin buscar, cae en la pagina 2.
+    _create_many(logged_in_client, DOCE_CLIENTES)
+
+    response = logged_in_client.get(URL, params={"page": 1, "tipo": "cliente", "search": "lui"})
+
+    body = response.json()
+    assert [t["nombre"] for t in body["items"]] == ["Luis"]
+    assert body["total"] == 1
+
+
+@pytest.mark.parametrize(
+    ("activo", "esperado"),
+    [("true", ["Ana"]), ("false", ["Beatriz"]), (None, ["Ana", "Beatriz"])],
+)
+def test_list_filters_by_activo_and_without_it_returns_both(logged_in_client, activo, esperado):
+    _create(logged_in_client, nombre="Ana")
+    inactivo = _create(logged_in_client, nombre="Beatriz")
+    logged_in_client.patch(
+        f"{URL}/{inactivo['id']}", json={"activo": False}, headers=_csrf_headers(logged_in_client)
+    )
+    params = {} if activo is None else {"activo": activo}
+
+    response = logged_in_client.get(URL, params={"page": 1, "tipo": "cliente", **params})
+
+    body = response.json()
+    assert [t["nombre"] for t in body["items"]] == esperado
+    assert body["total"] == len(esperado)
+
+
+@pytest.mark.parametrize(("search", "esperado"), [("%", ["Ahorro 100%"]), ("_", ["mi_tienda"])])
+def test_search_treats_percent_and_underscore_as_letters(logged_in_client, search, esperado):
+    # En Postgres "%" y "_" son comodines del LIKE: sin escaparlos, buscarlos traeria a todos.
+    _create_many(logged_in_client, ["Ahorro 100%", "Ana", "mi_tienda"])
+
+    nombres = [t["nombre"] for t in _list(logged_in_client, search=search)]
+
+    assert nombres == esperado

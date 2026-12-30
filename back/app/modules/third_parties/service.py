@@ -1,8 +1,9 @@
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app.core.database import save_or_raise
 from app.core.errors import BusinessError, NotFoundError
 from app.core.mixins import utc_now
+from app.core.pagination import PAGE_SIZE, contains_pattern, offset
 from app.core.validators import EMAIL_FORMAT, DIGITS_ONLY
 from app.modules.banks import service as banks_service
 from app.modules.third_parties.models import ThirdParty, ThirdPartyBankAccount
@@ -159,10 +160,34 @@ def list_deleted_third_parties(session: Session, empresa_id: int) -> list[ThirdP
     )
 
 
-def list_third_parties(session: Session, empresa_id: int) -> list[ThirdParty]:
-    return list(
-        session.exec(active_third_parties().where(ThirdParty.empresa_id == empresa_id)).all()
+def list_third_parties(
+    session: Session, empresa_id: int, page: int, tipo: str, search: str, activo: bool | None
+) -> tuple[list[ThirdParty], int]:
+    """Una pagina de los terceros de un tipo, ordenados por nombre, y cuantos hay en total.
+    `search` filtra por parte del nombre y `activo`, si viene, por activos o inactivos; el total
+    cuenta solo los que coinciden."""
+    if tipo not in VALID_TYPES:
+        raise BusinessError(f"Tipo de tercero invalido: {tipo}")
+    query = active_third_parties().where(
+        ThirdParty.empresa_id == empresa_id, ThirdParty.tipo == tipo
     )
+    if search.strip():
+        # ilike ignora mayusculas; unaccent (extension de Postgres) quita las tildes de los dos
+        # lados, asi "jose" encuentra a "José" y "JOSÉ" a "jose".
+        query = query.where(
+            func.unaccent(ThirdParty.nombre).ilike(
+                func.unaccent(contains_pattern(search.strip())), escape="\\"
+            )
+        )
+    if activo is not None:
+        query = query.where(ThirdParty.activo == activo)
+    total = session.exec(select(func.count()).select_from(query.subquery())).one()
+    items = session.exec(
+        # El id desempata los nombres repetidos: sin el, Postgres no promete el mismo orden en
+        # cada consulta y un tercero podria saltar de una pagina a otra.
+        query.order_by(ThirdParty.nombre, ThirdParty.id).offset(offset(page)).limit(PAGE_SIZE)
+    ).all()
+    return list(items), total
 
 
 def get_by_id(session: Session, third_party_id: int, empresa_id: int) -> ThirdParty:

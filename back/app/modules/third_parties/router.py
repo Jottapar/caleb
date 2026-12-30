@@ -1,6 +1,9 @@
-from fastapi import APIRouter, Depends, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, status
 
 from app.core.database import SessionDep
+from app.core.pagination import Page
 from app.core.security import auth
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.third_parties import service
@@ -18,9 +21,20 @@ def create_third_party(data: ThirdPartyCreate, session: SessionDep, empresa_id: 
     return service.create_third_party(session, empresa_id, data)
 
 
-@router.get("", response_model=list[ThirdPartyRead])
-def list_third_parties(session: SessionDep, empresa_id: CurrentCompanyId):
-    return service.list_third_parties(session, empresa_id)
+@router.get("", response_model=Page[ThirdPartyRead])
+def list_third_parties(
+    session: SessionDep,
+    empresa_id: CurrentCompanyId,
+    # Las paginas empiezan en 1: la 0 o una negativa se rechazan con 422.
+    page: Annotated[int, Query(ge=1)],
+    tipo: str,
+    # Opcional: sin texto no se filtra por nombre.
+    search: str = "",
+    # Opcional: sin el salen activos e inactivos juntos.
+    activo: bool | None = None,
+):
+    items, total = service.list_third_parties(session, empresa_id, page, tipo, search, activo)
+    return Page(items=items, total=total)
 
 
 @router.get("/deleted", response_model=list[ThirdPartyRead])

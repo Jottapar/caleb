@@ -17,6 +17,10 @@ from app.main import app
 def engine():
     engine = create_engine(settings.TEST_DATABASE_URL)
     SQLModel.metadata.drop_all(engine)
+    # La base de prueba se arma con create_all, no con las migraciones: la extension que crea la
+    # migracion de la historia 2q (busqueda sin tildes) se crea aqui a mano.
+    with engine.begin() as conexion:
+        conexion.execute(text("CREATE EXTENSION IF NOT EXISTS unaccent"))
     SQLModel.metadata.create_all(engine)
     # Caleb (el sistema) se crea una vez y se confirma aquí, fuera de la transaccion de cada test:
     # asi el rollback del final de un test no lo borra. "!" no es un hash valido: nadie entra con él.
