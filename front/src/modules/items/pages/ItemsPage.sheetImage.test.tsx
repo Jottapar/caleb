@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { beforeEach, vi } from "vitest";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
+import { itemsHandler } from "../../../shared/test/itemHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -34,7 +35,6 @@ vi.mock("../../../shared/lib/cropImage", () => ({
   ),
 }));
 
-const ITEMS_URL = "/api/v1/items";
 const SHEETS_URL = "/api/v1/technical-sheets";
 const TAXES_URL = "/api/v1/taxes";
 
@@ -94,7 +94,7 @@ const FICHA_CON_IMAGEN = {
 beforeEach(() => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([GEL])),
+    itemsHandler([GEL]),
     http.get("/api/v1/services", () => HttpResponse.json([])),
   );
 });
@@ -132,6 +132,13 @@ async function openEditSheet(user: ReturnType<typeof userEvent.setup>) {
   const fila = (await screen.findByText("Corte de pelo")).closest("tr") as HTMLElement;
   await user.click(within(fila).getByRole("button", { name: /editar/i }));
   return screen.findByRole("dialog", { name: /editar ficha técnica/i });
+}
+
+
+// Desde la historia 3z las fichas técnicas se ven en su propia pestaña de Productos.
+async function showSheetsTab() {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Fichas técnicas" }));
 }
 
 it("al crear una ficha con imagen, la recorta y la sube después de crearla", async () => {
@@ -181,6 +188,7 @@ it("si la imagen falla al crear, la ficha queda creada y avisa que se guardó pe
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const dialog = await fillNewSheet(user);
   await chooseAndCrop(user, dialog);
   await user.click(within(dialog).getByRole("button", { name: "Crear ficha técnica" }));
@@ -210,6 +218,7 @@ it("al editar una ficha se puede reemplazar la imagen y se sube al guardar", asy
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const drawer = await openEditSheet(user);
   await chooseAndCrop(user, drawer);
   await user.click(within(drawer).getByRole("button", { name: "Guardar" }));
@@ -236,6 +245,7 @@ it("al editar una ficha se puede quitar la imagen y se borra al guardar", async 
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const drawer = await openEditSheet(user);
   expect(within(drawer).getByRole("img", { name: "Imagen de Corte de pelo" })).toBeInTheDocument();
   await user.click(within(drawer).getByRole("button", { name: "Quitar imagen" }));
@@ -255,6 +265,7 @@ it("la tabla muestra la miniatura de la ficha con imagen y nada si no tiene", as
   );
 
   renderPage();
+  await showSheetsTab();
 
   const filaCorte = (await screen.findByText("Corte de pelo")).closest("tr") as HTMLElement;
   const filaBarba = screen.getByText("Barba").closest("tr") as HTMLElement;

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
+import { itemsHandler } from "../../../shared/test/itemHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -33,11 +34,18 @@ function renderPage() {
   renderWithProviders([{ path: "/", element: <ItemsPage /> }]);
 }
 
+
+// Desde la historia 3z las fichas técnicas se ven en su propia pestaña de Productos.
+async function showSheetsTab() {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Fichas técnicas" }));
+}
+
 it("muestra la lista de productos con sus existencias", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([
+    itemsHandler(
+      [
         {
           id: 1,
           codigo: "HAR-001",
@@ -57,7 +65,6 @@ it("muestra la lista de productos con sus existencias", async () => {
           existencias: "10.0000", existencias_compra: "10.0000", existencias_venta: "10.0000",
         },
       ]),
-    ),
   );
 
   renderPage();
@@ -75,7 +82,7 @@ it("registra un producto y aparece en la lista", async () => {
   let items: unknown[] = [];
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    itemsHandler(() => items),
     http.post(ITEMS_URL, async ({ request }) => {
       const data = (await request.json()) as Record<string, unknown>;
       const creado = {
@@ -118,7 +125,7 @@ it("el formulario de crear producto no tiene campo Código y no envía código",
   let enviado: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...HARINA, ...enviado }, { status: 201 });
@@ -149,7 +156,7 @@ it("Crear producto ofrece solo También se usa como insumo y envía las marcas s
   const enviados: Record<string, unknown>[] = [];
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, async ({ request }) => {
       const enviado = (await request.json()) as Record<string, unknown>;
       enviados.push(enviado);
@@ -186,7 +193,7 @@ it("Crear producto ofrece solo También se usa como insumo y envía las marcas s
 it("deja la ventana abierta y muestra el error si crear el producto falla", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, () =>
       HttpResponse.json(
         {
@@ -241,7 +248,7 @@ const HARINA = {
 it("abre el drawer con los datos del producto al hacer click en Editar", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
   );
   const user = userEvent.setup();
 
@@ -258,7 +265,7 @@ it("guarda la edición y la fila de la tabla queda actualizada", async () => {
   let producto = { ...HARINA };
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([producto])),
+    itemsHandler(() => [producto]),
     http.patch(`${ITEMS_URL}/:id`, async ({ request }) => {
       const data = (await request.json()) as Record<string, unknown>;
       producto = { ...producto, ...data };
@@ -280,7 +287,7 @@ it("guarda la edición y la fila de la tabla queda actualizada", async () => {
 it("cierra el drawer sin guardar al hacer click en Cerrar", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
   );
   const user = userEvent.setup();
 
@@ -298,7 +305,7 @@ function mockItemsConPatch(inicial: Record<string, unknown>[]) {
   let items = inicial;
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    itemsHandler(() => items),
     http.patch(`${ITEMS_URL}/:id`, async ({ request, params }) => {
       const data = (await request.json()) as Record<string, unknown>;
       items = items.map((item) =>
@@ -376,7 +383,7 @@ it("muestra el mensaje del backend y deja el diálogo abierto si un insumo lo us
     "No se puede desactivar Gel porque la ficha tecnica Corte de pelo para hombre lo esta utilizando";
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([GEL])),
+    itemsHandler([GEL]),
     http.patch(`${ITEMS_URL}/:id`, () =>
       HttpResponse.json(
         { error: "business_error", message: mensaje },
@@ -409,7 +416,7 @@ it("eliminar un producto con movimientos explica que el historial se conserva, d
   let items = [HARINA];
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    itemsHandler(() => items),
     http.delete(`${ITEMS_URL}/:id`, () => {
       items = [];
       return new HttpResponse(null, { status: 204 });
@@ -429,7 +436,7 @@ it("eliminar un producto con movimientos explica que el historial se conserva, d
   await user.click(within(dialog).getByRole("button", { name: /eliminar/i }));
 
   expect(
-    await screen.findByText(/no tienes productos registrados/i),
+    await screen.findByText("No tienes productos activos."),
   ).toBeInTheDocument();
 });
 
@@ -453,7 +460,7 @@ it("si una ficha usa el insumo, muestra el mensaje del backend y deja el diálog
     "No se puede eliminar Harina de trigo porque la ficha técnica Pan lo está utilizando";
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.delete(`${ITEMS_URL}/:id`, () =>
       HttpResponse.json({ error: "business_error", message: mensaje }, { status: 422 }),
     ),
@@ -507,7 +514,7 @@ const AZUCAR = {
 it("agrega una línea al carrito al elegir un producto y una cantidad", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA, AZUCAR])),
+    itemsHandler([HARINA, AZUCAR]),
   );
   const user = userEvent.setup();
 
@@ -532,7 +539,7 @@ it("agrega una línea al carrito al elegir un producto y una cantidad", async ()
 it("el carrito sigue abierto con sus líneas si cierro y vuelvo a abrir la ventana", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA, AZUCAR])),
+    itemsHandler([HARINA, AZUCAR]),
   );
   const user = userEvent.setup();
 
@@ -561,7 +568,7 @@ it("el carrito sigue abierto con sus líneas si cierro y vuelvo a abrir la venta
 it("quita una línea del carrito", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA, AZUCAR])),
+    itemsHandler([HARINA, AZUCAR]),
   );
   const user = userEvent.setup();
 
@@ -587,7 +594,7 @@ it("actualiza las existencias de todas las líneas al confirmar", async () => {
   let items = [HARINA, AZUCAR];
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    itemsHandler(() => items),
     http.post(`${ITEMS_URL}/stock-movements/bulk`, async ({ request }) => {
       const data = (await request.json()) as {
         lineas: { item_id: number; cantidad: string }[];
@@ -633,7 +640,7 @@ it("actualiza las existencias de todas las líneas al confirmar", async () => {
 it("si falla la actualización, el carrito sigue con sus líneas y muestra el error", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA, AZUCAR])),
+    itemsHandler([HARINA, AZUCAR]),
     http.post(`${ITEMS_URL}/stock-movements/bulk`, () =>
       HttpResponse.json(
         {
@@ -682,7 +689,7 @@ const VEINTITRES = Array.from({ length: 23 }, (_, index) => ({
 function mockItems(items: unknown[]) {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    itemsHandler(() => items),
   );
 }
 
@@ -697,112 +704,6 @@ it("muestra solo los primeros 10 productos al cargar", async () => {
   expect(screen.getByText("Mostrando 1–10 de 23")).toBeInTheDocument();
 });
 
-it("pasa a la siguiente página con el botón de página siguiente", async () => {
-  mockItems(VEINTITRES);
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Producto 01");
-  await user.click(screen.getByRole("button", { name: /página siguiente/i }));
-
-  expect(await screen.findByText("Producto 11")).toBeInTheDocument();
-  expect(screen.queryByText("Producto 01")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 11–20 de 23")).toBeInTheDocument();
-});
-
-it("permite ver 50 por página y solo ofrece 10 y 50", async () => {
-  mockItems(VEINTITRES);
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Producto 01");
-  const selector = screen.getByRole("combobox", {
-    name: /productos por página/i,
-  });
-  expect(
-    within(selector)
-      .getAllByRole("option")
-      .map((option) => option.textContent),
-  ).toEqual(["10", "50"]);
-  await user.selectOptions(selector, "50");
-
-  expect(screen.getByText("Producto 23")).toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–23 de 23")).toBeInTheDocument();
-});
-
-// Para los filtros: los pares son productos que se venden, los impares solo son insumos.
-// 30 productos de venta y 15 fichas técnicas: 45 filas, 5 páginas de 10.
-// Es una función (y no una constante) porque FICHA se declara más abajo en el archivo.
-function mockProductosYFichas() {
-  mockItems(
-    Array.from({ length: 30 }, (_, index) => ({
-      ...HARINA,
-      id: index + 1,
-      codigo: `P-${index + 1}`,
-      nombre: `Vendible ${index + 1}`,
-    })),
-  );
-  server.use(
-    http.get(SHEETS_URL, () =>
-      HttpResponse.json(
-        Array.from({ length: 15 }, (_, index) => ({
-          ...FICHA,
-          id: index + 1,
-          codigo: `F-${index + 1}`,
-          nombre: `Ficha ${index + 1}`,
-        })),
-      ),
-    ),
-  );
-}
-
-it("filtra por uso y pagina sobre los filtrados", async () => {
-  mockProductosYFichas();
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Vendible 1");
-  await user.selectOptions(
-    screen.getByLabelText(/filtrar por uso/i),
-    "fichas",
-  );
-
-  expect(screen.getByText("Ficha 2")).toBeInTheDocument();
-  expect(screen.queryByText("Vendible 1")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–10 de 15")).toBeInTheDocument();
-});
-
-it("al filtrar vuelve a la primera página", async () => {
-  mockProductosYFichas();
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Vendible 1");
-  await user.click(screen.getByRole("button", { name: "Página 3" }));
-  await user.selectOptions(
-    screen.getByLabelText(/filtrar por uso/i),
-    "fichas",
-  );
-
-  expect(screen.getByText("Ficha 1")).toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–10 de 15")).toBeInTheDocument();
-});
-
-it("busca por nombre sin importar mayúsculas ni tildes", async () => {
-  mockItems([
-    { ...HARINA, id: 1, nombre: "Azúcar" },
-    { ...HARINA, id: 2, nombre: "Harina" },
-  ]);
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Azúcar");
-  await user.type(screen.getByLabelText(/buscar producto/i), "AZUCAR");
-
-  expect(screen.getByText("Azúcar")).toBeInTheDocument();
-  expect(screen.queryByText("Harina")).not.toBeInTheDocument();
-});
-
 it("avisa cuando ningún producto coincide con el filtro", async () => {
   mockItems([HARINA]);
   const user = userEvent.setup();
@@ -812,20 +713,19 @@ it("avisa cuando ningún producto coincide con el filtro", async () => {
   await user.type(screen.getByLabelText(/buscar producto/i), "zzz");
 
   expect(
-    screen.getByText(/ningún producto coincide con el filtro/i),
+    await screen.findByText(/ningún producto coincide con el filtro/i),
   ).toBeInTheDocument();
 });
 
 it("Productos muestra los ítems que se venden y las fichas, pero no los que solo son insumo", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([
+    itemsHandler(
+      [
         { ...HARINA, id: 1, codigo: "P-1", nombre: "Pan", se_vende: true, es_insumo: false },
         { ...HARINA, id: 2, codigo: "P-2", nombre: "Harina", se_vende: false, es_insumo: true },
         { ...HARINA, id: 3, codigo: "P-3", nombre: "Agua", se_vende: true, es_insumo: true },
       ]),
-    ),
     http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
   );
 
@@ -833,20 +733,10 @@ it("Productos muestra los ítems que se venden y las fichas, pero no los que sol
 
   expect(await screen.findByText("Pan")).toBeInTheDocument();
   expect(screen.getByText("Agua")).toBeInTheDocument();
-  expect(screen.getByText("Corte de pelo para hombre")).toBeInTheDocument();
   expect(screen.queryByText("Harina")).not.toBeInTheDocument();
-});
-
-it("el filtro de uso de Productos ofrece Todos, Se venden y Fichas técnicas, y no Insumos", async () => {
-  mockItems([HARINA]);
-
-  renderPage();
-  await screen.findByText("Harina de trigo");
-  const opciones = within(screen.getByLabelText(/filtrar por uso/i))
-    .getAllByRole("option")
-    .map((opcion) => opcion.textContent);
-
-  expect(opciones).toEqual(["Todos", "Se venden", "Fichas técnicas"]);
+  // Las fichas se ven en su propia pestaña (historia 3z)
+  await showSheetsTab();
+  expect(await screen.findByText("Corte de pelo para hombre")).toBeInTheDocument();
 });
 
 it("el carrito de Agregar existencias en Productos solo ofrece los productos que se venden", async () => {
@@ -873,7 +763,7 @@ it("crear producto envía el código del fabricante escaneado, y el Enter del le
   let enviado: Record<string, unknown> | null = null;
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...HARINA, ...enviado }, { status: 201 });
@@ -918,9 +808,8 @@ it("el drawer de editar muestra el código del fabricante y al guardar envía el
   let enviado: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([{ ...HARINA, codigo_fabricante: "7702004003508" }]),
-    ),
+    itemsHandler(
+      [{ ...HARINA, codigo_fabricante: "7702004003508" }]),
     http.patch(`${ITEMS_URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...HARINA, ...enviado });
@@ -968,7 +857,7 @@ it("al guardar la edición envía el nombre y las marcas, sin código, y la tabl
   let enviado: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([producto])),
+    itemsHandler(() => [producto]),
     http.patch(`${ITEMS_URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       producto = { ...producto, ...enviado };
@@ -998,7 +887,7 @@ it("al guardar la edición envía el nombre y las marcas, sin código, y la tabl
 it("muestra en el drawer el error del backend si el código ya existe", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.patch(`${ITEMS_URL}/:id`, () =>
       HttpResponse.json(
         {
@@ -1129,11 +1018,12 @@ async function openSheetDialog(user: ReturnType<typeof userEvent.setup>) {
 it("muestra las fichas técnicas en la tabla de productos con su código F, costo y sin existencias", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
   );
 
   renderPage();
+  await showSheetsTab();
 
   const fila = (await screen.findByText("Corte de pelo para hombre")).closest(
     "tr",
@@ -1143,22 +1033,6 @@ it("muestra las fichas técnicas en la tabla de productos con su código F, cost
   expect(within(fila).getByText(/^25\.000\sCOP$/)).toBeInTheDocument();
   // Sin existencias de compra ni de venta (historia 3y)
   expect(within(fila).getAllByText("—")).toHaveLength(2);
-});
-
-it("el filtro Fichas técnicas muestra solo las fichas", async () => {
-  server.use(
-    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
-  );
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Corte de pelo para hombre");
-  await user.selectOptions(screen.getByLabelText(/filtrar por uso/i), "fichas");
-
-  expect(screen.getByText("Corte de pelo para hombre")).toBeInTheDocument();
-  expect(screen.queryByText("Harina de trigo")).not.toBeInTheDocument();
 });
 
 it("la ficha técnica solo ofrece productos marcados como insumo", async () => {
@@ -1181,7 +1055,7 @@ it("crea un servicio desde la ficha, entra a ella y se guarda la ficha con insum
   let fichaEnviada: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([SHAMPOO])),
+    itemsHandler([SHAMPOO]),
     http.get(SERVICES_URL, () => HttpResponse.json(servicios)),
     http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
     http.post(SERVICES_URL, async ({ request }) => {
@@ -1199,6 +1073,7 @@ it("crea un servicio desde la ficha, entra a ella y se guarda la ficha con insum
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const dialog = await openSheetDialog(user);
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(
@@ -1291,6 +1166,7 @@ it("el drawer de editar una ficha muestra sus datos y sus líneas, sin el códig
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Corte de pelo para hombre")).closest(
     "tr",
   ) as HTMLElement;
@@ -1325,6 +1201,7 @@ it("al guardar la edición de una ficha envía la ficha completa y la tabla se a
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Corte de pelo para hombre")).closest(
     "tr",
   ) as HTMLElement;
@@ -1363,6 +1240,7 @@ it("muestra en el drawer de la ficha el error del backend y lo deja abierto", as
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Corte de pelo para hombre")).closest(
     "tr",
   ) as HTMLElement;
@@ -1394,6 +1272,7 @@ it("desactiva una ficha tras confirmar y pasa a Inactivos", async () => {
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   await user.click(await screen.findByRole("button", { name: "Desactivar" }));
   const dialog = await screen.findByRole("alertdialog");
   // Una ficha no tiene existencias: la confirmación no las menciona
@@ -1425,6 +1304,7 @@ it("elimina una ficha tras confirmar y desaparece de la tabla", async () => {
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Corte de pelo para hombre")).closest(
     "tr",
   ) as HTMLElement;
@@ -1442,7 +1322,9 @@ it("elimina una ficha tras confirmar y desaparece de la tabla", async () => {
       screen.queryByText("Corte de pelo para hombre"),
     ).not.toBeInTheDocument(),
   );
-  expect(screen.getByText("Harina de trigo")).toBeInTheDocument();
+  // El producto sigue en su pestaña
+  await userEvent.setup().click(screen.getByRole("button", { name: "Productos" }));
+  expect(await screen.findByText("Harina de trigo")).toBeInTheDocument();
 });
 
 it("cancelar el diálogo de eliminar una ficha no la elimina", async () => {
@@ -1451,6 +1333,7 @@ it("cancelar el diálogo de eliminar una ficha no la elimina", async () => {
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Corte de pelo para hombre")).closest(
     "tr",
   ) as HTMLElement;
@@ -1491,7 +1374,7 @@ it("avisa cuando no hay productos marcados como insumo", async () => {
 it("deja la ventana de la ficha abierta y muestra el error si crearla falla", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([SHAMPOO])),
+    itemsHandler([SHAMPOO]),
     http.get(SERVICES_URL, () => HttpResponse.json([CORTE_SERVICIO])),
     http.post(SHEETS_URL, () =>
       HttpResponse.json(
@@ -1532,7 +1415,7 @@ it("deja la ventana de la ficha abierta y muestra el error si crearla falla", as
 it("deja la ventana del servicio abierta y muestra el error si crearlo falla", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([SHAMPOO])),
+    itemsHandler([SHAMPOO]),
     http.post(SERVICES_URL, () =>
       HttpResponse.json(
         {
@@ -1578,7 +1461,7 @@ it("la ventana de agregar servicio ofrece los existentes activos y los agrega co
   let fichaEnviada: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([SHAMPOO])),
+    itemsHandler([SHAMPOO]),
     http.get(SERVICES_URL, () => HttpResponse.json([CORTE_SERVICIO, INACTIVO])),
     http.post(SHEETS_URL, async ({ request }) => {
       fichaEnviada = (await request.json()) as Record<string, unknown>;
@@ -1639,7 +1522,7 @@ it("la ventana de agregar servicio ofrece los existentes activos y los agrega co
 it("agregar de nuevo un servicio que ya está en la ficha reemplaza su cantidad", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([SHAMPOO])),
+    itemsHandler([SHAMPOO]),
     http.get(SERVICES_URL, () => HttpResponse.json([CORTE_SERVICIO])),
   );
   const user = userEvent.setup();
@@ -1738,7 +1621,7 @@ it("por medida no pregunta cuánto trae y envía contenido 1, sin empaque y lo d
   let enviado: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...HARINA, ...enviado }, { status: 201 });
@@ -1782,7 +1665,7 @@ it("al editar un producto por medida, cómo se compra se ve bloqueado y no se en
   let enviado: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([{ ...HARINA, unidad: "kg" }])),
+    itemsHandler([{ ...HARINA, unidad: "kg" }]),
     http.patch(`${ITEMS_URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...HARINA, unidad: "kg", ...enviado });
@@ -1894,7 +1777,7 @@ it("al guardar la ficha envía la unidad de cada insumo", async () => {
   let fichaEnviada: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA_KG])),
+    itemsHandler([HARINA_KG]),
     http.post(SHEETS_URL, async ({ request }) => {
       fichaEnviada = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...FICHA, nombre: "Pan" }, { status: 201 });
@@ -1948,6 +1831,7 @@ it("el drawer de editar una ficha muestra cada insumo con su unidad y su costo c
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Pan")).closest("tr") as HTMLElement;
   await user.click(within(fila).getByRole("button", { name: /editar/i }));
   const drawer = await screen.findByRole("dialog", { name: /editar ficha técnica/i });
@@ -2002,6 +1886,7 @@ it("al agregar una hija, la ficha solo ofrece fichas activas que no llevan hijas
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const drawer = await openSheetDrawer(user, "Salsa de la casa");
   const opciones = within(within(drawer).getByLabelText("Ficha"))
     .getAllByRole("option")
@@ -2095,6 +1980,7 @@ it("el drawer de editar una ficha muestra sus fichas hijas precargadas", async (
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const drawer = await openSheetDrawer(user, "Hamburguesa");
 
   const fila = within(drawer).getByRole("cell", { name: "Salsa de la casa" }).closest(
@@ -2220,7 +2106,7 @@ it("por empaque, las preguntas dicen el nombre del empaque y lo de hoy va en pre
   let enviado: Record<string, unknown> = {};
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...SHAMPOO_250_ML, ...enviado }, { status: 201 });
@@ -2286,7 +2172,7 @@ it("por empaque, el nombre y cuánto trae llegan vacíos y no deja guardar sin e
   let creados = 0;
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, () => {
       creados += 1;
       return HttpResponse.json(SHAMPOO_250_ML, { status: 201 });
@@ -2386,6 +2272,7 @@ it("desactivar una ficha que otra lleva muestra el mensaje del backend y deja el
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   await user.click(await screen.findByRole("button", { name: "Desactivar" }));
   const dialog = await screen.findByRole("alertdialog");
   await user.click(within(dialog).getByRole("button", { name: "Desactivar" }));
@@ -2408,6 +2295,7 @@ it("eliminar una ficha que otra lleva muestra el mensaje del backend y deja el d
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Salsa de la casa")).closest("tr") as HTMLElement;
   await user.click(within(fila).getByRole("button", { name: /eliminar/i }));
   const dialog = await screen.findByRole("alertdialog");
@@ -2448,6 +2336,7 @@ it("activar una ficha con la receta inactiva muestra el mensaje arriba de la tab
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   await user.click(await screen.findByRole("button", { name: "Inactivos" }));
   await user.click(await screen.findByRole("button", { name: "Activar" }));
 
@@ -2478,6 +2367,7 @@ it("el aviso de activar se reemplaza al volver a intentarlo", async () => {
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   await user.click(await screen.findByRole("button", { name: "Inactivos" }));
   await user.click(await screen.findByRole("button", { name: "Activar" }));
   await screen.findByText(MENSAJE_RECETA_INACTIVA);
@@ -2492,6 +2382,7 @@ it("el aviso de activar se borra al cambiar a Activos", async () => {
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   await user.click(await screen.findByRole("button", { name: "Inactivos" }));
   await user.click(await screen.findByRole("button", { name: "Activar" }));
   await screen.findByText(MENSAJE_RECETA_INACTIVA);
@@ -2544,6 +2435,7 @@ it("el drawer de editar una ficha precarga Se vende y lo envía al guardar", asy
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Corte de pelo para hombre")).closest(
     "tr",
   ) as HTMLElement;
@@ -2561,28 +2453,12 @@ it("la fila de una ficha que no se vende la marca No se vende junto al nombre", 
   server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA_NO_SE_VENDE, FICHA])));
 
   renderPage();
+  await showSheetsTab();
   const salsa = (await screen.findByText("Salsa de la casa")).closest("tr") as HTMLElement;
   const corte = screen.getByText("Corte de pelo para hombre").closest("tr") as HTMLElement;
 
   expect(within(salsa).getByText("No se vende")).toBeInTheDocument();
   expect(within(corte).queryByText("No se vende")).not.toBeInTheDocument();
-});
-
-it("el filtro Se venden deja fuera la ficha que no se vende y Fichas técnicas la muestra", async () => {
-  mockItems([]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA_NO_SE_VENDE, FICHA])));
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Salsa de la casa");
-  await user.selectOptions(screen.getByLabelText(/filtrar por uso/i), "se_vende");
-
-  expect(screen.queryByText("Salsa de la casa")).not.toBeInTheDocument();
-  expect(screen.getByText("Corte de pelo para hombre")).toBeInTheDocument();
-
-  await user.selectOptions(screen.getByLabelText(/filtrar por uso/i), "fichas");
-
-  expect(screen.getByText("Salsa de la casa")).toBeInTheDocument();
 });
 
 // --- Codigo de barras y etiqueta de una ficha tecnica (historia 7b) ---
@@ -2593,6 +2469,7 @@ it("una ficha que se vende ofrece Etiquetas con su nombre, el código de barras 
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const dialog = await openLabelsDialog(user, "Corte de pelo para hombre");
   const copias = within(dialog).getByLabelText("Copias");
   await user.clear(copias);
@@ -2620,6 +2497,7 @@ it("una ficha que no se vende no ofrece Etiquetas", async () => {
   );
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Salsa de la casa")).closest("tr") as HTMLElement;
 
   expect(within(fila).queryByRole("button", { name: "Etiquetas" })).not.toBeInTheDocument();
@@ -2633,6 +2511,7 @@ it("el diálogo de eliminar una ficha dice que los recibos viejos la conservan",
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const fila = (await screen.findByText("Corte de pelo para hombre")).closest("tr") as HTMLElement;
   await user.click(within(fila).getByRole("button", { name: /eliminar/i }));
   const dialog = await screen.findByRole("alertdialog");
@@ -2695,7 +2574,7 @@ it("crear con la casilla marcada envía sin_codigo_fabricante true", async () =>
   let enviado: Record<string, unknown> | null = null;
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...HARINA, ...enviado }, { status: 201 });
@@ -2732,7 +2611,7 @@ it("editar un producto marcado abre con la casilla marcada y el campo deshabilit
 it("si el backend rechaza el producto por no tener ni código ni casilla, el formulario muestra el mensaje", async () => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, () =>
       HttpResponse.json(
         {
@@ -2843,6 +2722,7 @@ it("la etiqueta de una ficha técnica sigue con un solo campo Copias", async () 
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   const dialog = await openLabelsDialog(user, "Corte de pelo para hombre");
 
   expect(within(dialog).getByLabelText("Copias")).toHaveValue("1");
@@ -2888,7 +2768,7 @@ function capturePost() {
   const captured: { body: Record<string, unknown> } = { body: {} };
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, async ({ request }) => {
       captured.body = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...JABON, ...captured.body }, { status: 201 });
@@ -3060,7 +2940,7 @@ it("al crear un producto, escribir «harina de trigo» avisa que ya tiene «Hari
   let enviado: Record<string, unknown> | null = null;
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA_P0012])),
+    itemsHandler([HARINA_P0012]),
     http.post(ITEMS_URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...HARINA, id: 13, codigo: "P0013", ...enviado }, { status: 201 });
@@ -3145,4 +3025,159 @@ it("al editar un producto no hay aviso, aunque otro tenga un nombre parecido", a
 
   expect(within(drawer).getByDisplayValue("Harina de trigo")).toBeInTheDocument();
   expect(within(drawer).queryByText(AVISO_PARECIDO)).not.toBeInTheDocument();
+});
+
+// ---------- paginación y búsqueda en el backend (historia 3z) ----------
+
+function producto(id: number, nombre: string, extra: Partial<typeof HARINA> = {}) {
+  return { ...HARINA, id, codigo: `P${String(id).padStart(4, "0")}`, nombre, ...extra };
+}
+
+const PAGINA_1 = Array.from({ length: 10 }, (_, index) =>
+  producto(index + 1, `Producto ${String(index + 1).padStart(2, "0")}`),
+);
+const PAGINA_2 = [producto(11, "Producto 11"), producto(12, "Producto 12")];
+
+// El backend simulado: responde la página que se le pide de 12 productos y guarda las
+// peticiones de la tabla (las que traen `page`), para revisar qué parámetros mandó la pantalla.
+function paginatedItems() {
+  const peticiones: URLSearchParams[] = [];
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      // Sin página la piden «Agregar existencias» y los insumos de la ficha (hasta la 3aa)
+      if (!params.has("page")) {
+        return HttpResponse.json([...PAGINA_1, ...PAGINA_2]);
+      }
+      peticiones.push(params);
+      const items = params.get("page") === "2" ? PAGINA_2 : PAGINA_1;
+      return HttpResponse.json({ items, total: 12 });
+    }),
+  );
+  return peticiones;
+}
+
+it("muestra la página de productos que manda el backend y el total", async () => {
+  const peticiones = paginatedItems();
+
+  renderPage();
+
+  expect(await screen.findByText("Producto 01")).toBeInTheDocument();
+  expect(screen.getByText("Producto 10")).toBeInTheDocument();
+  expect(screen.getByText("Mostrando 1–10 de 12")).toBeInTheDocument();
+  expect(peticiones[0].get("page")).toBe("1");
+  expect(peticiones[0].get("pantalla")).toBe("productos");
+  expect(peticiones[0].get("activo")).toBe("true");
+});
+
+it("al cambiar de página pide esa página y muestra sus productos", async () => {
+  const peticiones = paginatedItems();
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Producto 01");
+  await user.click(screen.getByRole("button", { name: "Página 2" }));
+
+  expect(await screen.findByText("Producto 11")).toBeInTheDocument();
+  expect(screen.queryByText("Producto 01")).not.toBeInTheDocument();
+  expect(peticiones.at(-1)?.get("page")).toBe("2");
+});
+
+it("al buscar le pide la búsqueda al backend desde la página 1, al terminar de escribir", async () => {
+  const peticiones = paginatedItems();
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Producto 01");
+  await user.click(screen.getByRole("button", { name: "Página 2" }));
+  await screen.findByText("Producto 11");
+  await user.type(screen.getByLabelText("Buscar producto"), "harina");
+
+  await waitFor(() => expect(peticiones.at(-1)?.get("search")).toBe("harina"));
+  expect(peticiones.at(-1)?.get("page")).toBe("1");
+  // Una sola petición con búsqueda: no una por letra
+  expect(peticiones.filter((params) => params.has("search"))).toHaveLength(1);
+});
+
+it("al pasar a Inactivos pide los inactivos desde la página 1", async () => {
+  const peticiones = paginatedItems();
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Producto 01");
+  await user.click(screen.getByRole("button", { name: "Página 2" }));
+  await screen.findByText("Producto 11");
+  await user.click(screen.getByRole("button", { name: "Inactivos" }));
+
+  await waitFor(() => expect(peticiones.at(-1)?.get("activo")).toBe("false"));
+  expect(peticiones.at(-1)?.get("page")).toBe("1");
+});
+
+it("si la página de productos llega vacía, muestra la última que existe", async () => {
+  // Pasa al eliminar el único producto de la última página: la página 2 ya no existe.
+  let eliminado = false;
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    http.get(ITEMS_URL, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (!params.has("page")) {
+        return HttpResponse.json(PAGINA_1);
+      }
+      const page = params.get("page");
+      if (eliminado) {
+        return HttpResponse.json({ items: page === "1" ? PAGINA_1 : [], total: 10 });
+      }
+      return HttpResponse.json({ items: page === "2" ? [PAGINA_2[0]] : PAGINA_1, total: 11 });
+    }),
+    http.delete(`${ITEMS_URL}/:id`, () => {
+      eliminado = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Producto 01");
+  await user.click(screen.getByRole("button", { name: "Página 2" }));
+  await screen.findByText("Producto 11");
+  await user.click(screen.getByRole("button", { name: /^eliminar/i }));
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: /eliminar/i }));
+
+  expect(await screen.findByText("Producto 01")).toBeInTheDocument();
+  expect(screen.getByText("Mostrando 1–10 de 10")).toBeInTheDocument();
+});
+
+it("Insumos le pide al backend la pantalla de insumos", async () => {
+  const peticiones = paginatedItems();
+
+  renderWithProviders([{ path: "/", element: <ItemsPage kind="supplies" /> }]);
+
+  await screen.findByText("Producto 01");
+  expect(peticiones[0].get("pantalla")).toBe("insumos");
+});
+
+it("no ofrece elegir cuántos ver por página ni «Filtrar por uso»", async () => {
+  paginatedItems();
+
+  renderPage();
+  await screen.findByText("Producto 01");
+
+  expect(screen.queryByRole("combobox", { name: /por página/i })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Filtrar por uso")).not.toBeInTheDocument();
+});
+
+it("la pestaña «Fichas técnicas» muestra las fichas y la de productos no las muestra", async () => {
+  paginatedItems();
+  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Producto 01");
+  expect(screen.queryByText("Corte de pelo para hombre")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Fichas técnicas" }));
+
+  expect(await screen.findByText("Corte de pelo para hombre")).toBeInTheDocument();
+  expect(screen.queryByText("Producto 01")).not.toBeInTheDocument();
 });

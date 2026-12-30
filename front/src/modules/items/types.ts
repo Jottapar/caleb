@@ -80,3 +80,10 @@ export type StockCartLine = {
 // Una fila de la tabla de Productos: puede ser un producto o una ficha tecnica.
 // `kind` dice cual es, y TypeScript deja leer los campos de cada uno solo despues de revisarlo.
 export type ProductRow = { kind: "item"; item: Item } | { kind: "sheet"; sheet: TechnicalSheet };
+
+// Una página de la tabla de Productos o de Insumos (historia 3z): los de esta página y cuántos
+// hay en total con los filtros puestos. → { items: [...10 ítems], total: 23 }
+export type ItemPage = {
+  items: Item[];
+  total: number;
+};

@@ -16,6 +16,8 @@ import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { formatStock } from "../../../shared/lib/formatters";
 import { normalizeText } from "../../../shared/lib/normalizeText";
+import { PAGE_SIZE } from "../../../shared/lib/pagination";
+import { useDebouncedValue } from "../../../shared/lib/useDebouncedValue";
 import {
   CreateTechnicalSheetDialog,
   EditTechnicalSheetDrawer,
@@ -29,7 +31,7 @@ import {
   useUpdateTechnicalSheet,
 } from "../../technicalSheets";
 import { AddStockCartDialog } from "../components/AddStockCartDialog";
-import { ItemFilters, type UseFilter } from "../components/ItemFilters";
+import { ItemFilters } from "../components/ItemFilters";
 import { ItemForm } from "../components/ItemForm";
 import { ItemTable } from "../components/ItemTable";
 import { ProductImage } from "../components/ProductImage";
@@ -39,6 +41,7 @@ import { useAddStockBulk } from "../hooks/useAddStockBulk";
 import { ItemImageSaveError, useCreateItem } from "../hooks/useCreateItem";
 import { useDeleteItem } from "../hooks/useDeleteItem";
 import { useItems } from "../hooks/useItems";
+import { useItemsPage } from "../hooks/useItemsPage";
 import { useUpdateItem } from "../hooks/useUpdateItem";
 import type {
   Item,
@@ -71,33 +74,21 @@ function getErrorMessage(
 
 type View = "activos" | "inactivos";
 
-function isActive(row: ProductRow) {
-  return row.kind === "sheet" ? row.sheet.activo : row.item.activo;
-}
-
 function rowName(row: ProductRow) {
   return row.kind === "sheet" ? row.sheet.nombre : row.item.nombre;
 }
 
-function matchesUse(row: ProductRow, use: UseFilter) {
-  if (use === "todos") {
-    return true;
-  }
-  // Una ficha tecnica nunca es insumo, y pasa «Se venden» solo si se vende (historia 7g).
-  if (row.kind === "sheet") {
-    return use === "fichas" || (use === "se_vende" && row.sheet.se_vende);
-  }
-  // Un producto pasa «Se venden» y no «Fichas técnicas».
-  return use !== "fichas" && row.item[use];
+// La pestaña de fichas técnicas todavía filtra y pagina en el navegador: la lista de fichas llega
+// completa hasta la historia 7k. Sin mayúsculas ni tildes, como la búsqueda del backend.
+function filterSheets(sheets: TechnicalSheet[], name: string, activos: boolean) {
+  const search = normalizeText(name);
+  return sheets.filter(
+    (sheet) => sheet.activo === activos && normalizeText(sheet.nombre).includes(search),
+  );
 }
 
-function filterRows(rows: ProductRow[], name: string, use: UseFilter) {
-  const search = normalizeText(name);
-  return rows.filter((row) => {
-    const nombre = row.kind === "item" ? row.item.nombre : row.sheet.nombre;
-    return matchesUse(row, use) && normalizeText(nombre).includes(search);
-  });
-}
+// En Productos se elige qué se ve: los productos o las fichas técnicas (historia 3z).
+type Tab = "items" | "sheets";
 
 type Props = {
   // La misma página sirve para Productos (lo que se vende) e Insumos (lo que se gasta en las fichas).
@@ -138,9 +129,8 @@ export function ItemsPage({ kind = "products" }: Props) {
   const [isAddStockDialogOpen, setIsAddStockDialogOpen] = useState(false);
   const [cartLines, setCartLines] = useState<StockCartLine[]>([]);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
   const [nameFilter, setNameFilter] = useState("");
-  const [useFilter, setUseFilter] = useState<UseFilter>("todos");
+  const [tab, setTab] = useState<Tab>("items");
   const [view, setView] = useState<View>("activos");
   // La fila (producto o ficha) que se está por desactivar: mientras haya una, se pide confirmación.
   const [deactivating, setDeactivating] = useState<ProductRow | null>(null);
@@ -150,53 +140,42 @@ export function ItemsPage({ kind = "products" }: Props) {
   const screenItems = (items.data ?? []).filter((item) =>
     isSupplies ? item.es_insumo : item.se_vende,
   );
-  // Productos y fichas tecnicas van en la misma tabla: primero los productos, despues las fichas.
-  // Las fichas solo viven en Productos.
-  const rows: ProductRow[] = [
-    ...screenItems.map((item): ProductRow => ({ kind: "item", item })),
-    ...(isSupplies ? [] : (sheets.data ?? [])).map((sheet): ProductRow => ({
-      kind: "sheet",
-      sheet,
-    })),
-  ];
   // Solo los productos activos marcados como insumo pueden entrar en una ficha tecnica.
   const supplies = (items.data ?? []).filter(
     (item) => item.es_insumo && item.activo,
   );
-  // Insumos no muestra fichas: no espera su carga ni se cae si fallan.
-  const isPending = items.isPending || (!isSupplies && sheets.isPending);
-  const isError = items.isError || (!isSupplies && sheets.isError);
-  const hasData = Boolean(items.data && (isSupplies || sheets.data));
-
-  // La API devuelve todos los productos (los desplegables de Recibos los necesitan
-  // completos). Primero se filtra y despues se pagina: la pagina se corta del
-  // resultado filtrado, no de la lista completa.
-  // La vista decide si se ven los activos o los inactivos; los filtros se aplican sobre esa vista.
-  const viewRows = rows.filter((row) => isActive(row) === (view === "activos"));
-  const filtered = filterRows(viewRows, nameFilter, useFilter);
-  const total = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  // Si al eliminar se vacia la ultima pagina, se muestra la anterior en vez de una vacia.
-  const currentPage = Math.min(page, totalPages);
-  const pageItems = filtered.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize,
+  const showingSheets = !isSupplies && tab === "sheets";
+  // Al backend va lo escrito cuando se deja de escribir, no cada letra
+  const search = useDebouncedValue(nameFilter);
+  // La tabla de productos o de insumos: el backend trae solo esta página, de esta pantalla, con
+  // la búsqueda y la vista puestas (historia 3z).
+  const itemsPage = useItemsPage(
+    isSupplies ? "insumos" : "productos",
+    page,
+    search,
+    view === "activos",
   );
 
-  function handlePageSizeChange(newPageSize: number) {
-    setPageSize(newPageSize);
-    // Con otro tamano, la pagina en la que estaba ya no tiene sentido: vuelve a la primera.
-    setPage(1);
+  // Lo que se muestra: una página de productos o de insumos, o una de fichas
+  const sheetsFiltered = filterSheets(sheets.data ?? [], search, view === "activos");
+  const shown = showingSheets ? sheets : itemsPage;
+  const total = showingSheets ? sheetsFiltered.length : (itemsPage.data?.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageRows: ProductRow[] = showingSheets
+    ? sheetsFiltered
+        .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+        .map((sheet): ProductRow => ({ kind: "sheet", sheet }))
+    : (itemsPage.data?.items ?? []).map((item): ProductRow => ({ kind: "item", item }));
+
+  // Si al eliminar se vacía la última página, se pasa a la última que existe. Se ajusta durante
+  // el render, sin efecto: React vuelve a pintar con la página nueva.
+  if (shown.data && pageRows.length === 0 && page > totalPages) {
+    setPage(totalPages);
   }
 
   // Con otro filtro los resultados son otros: se empieza desde la primera pagina.
   function handleNameFilterChange(name: string) {
     setNameFilter(name);
-    setPage(1);
-  }
-
-  function handleUseFilterChange(use: UseFilter) {
-    setUseFilter(use);
     setPage(1);
   }
 
@@ -295,6 +274,12 @@ export function ItemsPage({ kind = "products" }: Props) {
         },
       },
     );
+  }
+
+  // Productos o fichas: lo que se ve es otro, se empieza desde la primera página
+  function handleTabChange(newTab: Tab) {
+    setTab(newTab);
+    setPage(1);
   }
 
   function handleViewChange(newView: View) {
@@ -441,15 +426,17 @@ export function ItemsPage({ kind = "products" }: Props) {
         </HStack>
       </HStack>
 
-      {isPending && (
+      {shown.isPending && (
         <Center py="8">
           <Spinner />
         </Center>
       )}
 
-      {isError && (
+      {shown.isError && (
         <Text color="fg.error">
-          No pudimos cargar tus {noun}s. Intenta de nuevo.
+          {showingSheets
+            ? "No pudimos cargar tus fichas técnicas. Intenta de nuevo."
+            : `No pudimos cargar tus ${noun}s. Intenta de nuevo.`}
         </Text>
       )}
 
@@ -457,12 +444,27 @@ export function ItemsPage({ kind = "products" }: Props) {
 
       {activateErrorMessage && <Text color="fg.error">{activateErrorMessage}</Text>}
 
-      {hasData && rows.length === 0 && (
-        <Text color="fg.muted">No tienes {noun}s registrados todavía.</Text>
-      )}
-
-      {hasData && rows.length > 0 && (
+      {shown.data && (
         <>
+          {/* Las fichas técnicas solo viven en Productos, en su propia pestaña (historia 3z) */}
+          {!isSupplies && (
+            <HStack>
+              <Button
+                variant={tab === "items" ? "solid" : "outline"}
+                aria-pressed={tab === "items"}
+                onClick={() => handleTabChange("items")}
+              >
+                Productos
+              </Button>
+              <Button
+                variant={tab === "sheets" ? "solid" : "outline"}
+                aria-pressed={tab === "sheets"}
+                onClick={() => handleTabChange("sheets")}
+              >
+                Fichas técnicas
+              </Button>
+            </HStack>
+          )}
           <HStack>
             <Button
               variant={view === "activos" ? "solid" : "outline"}
@@ -483,24 +485,24 @@ export function ItemsPage({ kind = "products" }: Props) {
             name={nameFilter}
             searchLabel={`Buscar ${noun}`}
             onNameChange={handleNameFilterChange}
-            // Insumos no tiene filtro de uso: no hay nada que separar ahí.
-            use={isSupplies ? undefined : useFilter}
-            onUseChange={isSupplies ? undefined : handleUseFilterChange}
           />
-          {viewRows.length === 0 ? (
+          {/* Sin búsqueda, vacío es «no hay de esta vista»; con búsqueda, «nada coincide» */}
+          {total === 0 && nameFilter === "" ? (
             <Text color="fg.muted">
-              {view === "activos"
-                ? `No tienes ${noun}s activos.`
-                : `No tienes ${noun}s inactivos.`}
+              {showingSheets
+                ? `No tienes fichas técnicas ${view}.`
+                : `No tienes ${noun}s ${view}.`}
             </Text>
           ) : total === 0 ? (
             <Text color="fg.muted">
-              Ningún {noun} coincide con el filtro.
+              {showingSheets
+                ? "Ninguna ficha técnica coincide con el filtro."
+                : `Ningún ${noun} coincide con el filtro.`}
             </Text>
           ) : (
             <>
               <ItemTable
-                rows={pageItems}
+                rows={pageRows}
                 onEdit={setEditingItem}
                 onEditSheet={handleOpenEditSheet}
                 onSetActive={handleSetActive}
@@ -509,12 +511,10 @@ export function ItemsPage({ kind = "products" }: Props) {
                 onDeleteSheet={setDeletingSheet}
               />
               <TablePagination
-                itemsPerPageLabel={isSupplies ? "Insumos por página" : "Productos por página"}
                 count={total}
-                page={currentPage}
-                pageSize={pageSize}
+                page={page}
+                pageSize={PAGE_SIZE}
                 onPageChange={setPage}
-                onPageSizeChange={handlePageSizeChange}
               />
             </>
           )}

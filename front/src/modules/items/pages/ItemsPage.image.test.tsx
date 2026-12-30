@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { beforeEach, vi } from "vitest";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
+import { itemsHandler } from "../../../shared/test/itemHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -89,7 +90,7 @@ it("al crear un producto con imagen, la recorta y la sube despuÃ©s de crearlo", 
   const pedidos: string[] = [];
   let imagenSubida: string | null = null;
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.post(ITEMS_URL, () => {
       pedidos.push("crear");
       return HttpResponse.json({ ...HARINA, id: 7 }, { status: 201 });
@@ -124,7 +125,7 @@ it("si la imagen falla al crear, cierra la ventana y avisa que el producto se gu
   const creado = { ...HARINA, id: 7 };
   let productos: (typeof creado)[] = [];
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json(productos)),
+    itemsHandler(() => productos),
     http.post(ITEMS_URL, () => {
       productos = [creado];
       return HttpResponse.json(creado, { status: 201 });
@@ -160,7 +161,7 @@ it("si la imagen falla al crear un insumo, el aviso dice que el insumo se guardÃ
   const creado = { ...HARINA, id: 7, nombre: "Levadura", se_vende: false, es_insumo: true };
   let insumos: (typeof creado)[] = [];
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json(insumos)),
+    itemsHandler(() => insumos),
     http.post(ITEMS_URL, () => {
       insumos = [creado];
       return HttpResponse.json(creado, { status: 201 });
@@ -190,7 +191,7 @@ it("si la imagen falla al crear un insumo, el aviso dice que el insumo se guardÃ
 });
 
 it("elegir un archivo que no es PNG, JPG ni WebP lo rechaza sin abrir el recorte", async () => {
-  server.use(http.get(ITEMS_URL, () => HttpResponse.json([])));
+  server.use(itemsHandler([]));
   // applyAccept: false para poder elegir un archivo que el campo no ofrece, como un usuario que
   // cambia el filtro del explorador de archivos.
   const user = userEvent.setup({ applyAccept: false });
@@ -212,7 +213,7 @@ const HARINA_CON_IMAGEN = { ...HARINA, imagen_ruta: "empresas/panaderia-luna-1/p
 it("al editar se puede reemplazar la imagen y se sube al guardar", async () => {
   const pedidos: string[] = [];
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA_CON_IMAGEN])),
+    itemsHandler([HARINA_CON_IMAGEN]),
     http.patch(`${ITEMS_URL}/1`, () => {
       pedidos.push("datos");
       return HttpResponse.json(HARINA_CON_IMAGEN);
@@ -239,7 +240,7 @@ it("al editar se puede reemplazar la imagen y se sube al guardar", async () => {
 it("al editar se puede quitar la imagen y se borra al guardar", async () => {
   const pedidos: string[] = [];
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA_CON_IMAGEN])),
+    itemsHandler([HARINA_CON_IMAGEN]),
     http.patch(`${ITEMS_URL}/1`, () => {
       pedidos.push("datos");
       return HttpResponse.json(HARINA_CON_IMAGEN);
@@ -264,9 +265,8 @@ it("al editar se puede quitar la imagen y se borra al guardar", async () => {
 
 it("la tabla muestra la miniatura del producto con imagen y nada si no tiene", async () => {
   server.use(
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([HARINA_CON_IMAGEN, { ...HARINA, id: 2, codigo: "AZU-001", nombre: "AzÃºcar" }]),
-    ),
+    itemsHandler(
+      [HARINA_CON_IMAGEN, { ...HARINA, id: 2, codigo: "AZU-001", nombre: "AzÃºcar" }]),
   );
 
   renderPage();
@@ -279,7 +279,7 @@ it("la tabla muestra la miniatura del producto con imagen y nada si no tiene", a
 });
 
 it("si la miniatura no carga, no muestra una imagen rota", async () => {
-  server.use(http.get(ITEMS_URL, () => HttpResponse.json([HARINA_CON_IMAGEN])));
+  server.use(itemsHandler([HARINA_CON_IMAGEN]));
 
   renderPage();
   const fila = (await screen.findByText("Harina de trigo")).closest("tr") as HTMLElement;

@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { beforeEach } from "vitest";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
+import { itemsHandler } from "../../../shared/test/itemHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -54,7 +55,7 @@ beforeEach(() => {
 });
 
 function mockItems(items: unknown[]) {
-  server.use(http.get(ITEMS_URL, () => HttpResponse.json(items)));
+  server.use(itemsHandler(() => items));
 }
 
 function renderPage() {
@@ -125,8 +126,8 @@ it("Insumos busca por nombre y no tiene filtro de uso", async () => {
 
   await user.type(screen.getByRole("searchbox"), "agu");
 
+  await waitFor(() => expect(screen.queryByText("Harina")).not.toBeInTheDocument());
   expect(screen.getByText("Agua")).toBeInTheDocument();
-  expect(screen.queryByText("Harina")).not.toBeInTheDocument();
 });
 
 it("los textos de Insumos hablan de insumos, no de productos", async () => {
@@ -136,40 +137,17 @@ it("los textos de Insumos hablan de insumos, no de productos", async () => {
   renderPage();
   await screen.findByText("Harina");
   await user.type(screen.getByLabelText("Buscar insumo"), "zzz");
-  expect(screen.getByText("Ningún insumo coincide con el filtro.")).toBeInTheDocument();
+  expect(await screen.findByText("Ningún insumo coincide con el filtro.")).toBeInTheDocument();
 
   await user.clear(screen.getByLabelText("Buscar insumo"));
   await user.click(screen.getByRole("button", { name: "Inactivos" }));
   expect(screen.getByText("No tienes insumos inactivos.")).toBeInTheDocument();
 });
 
-it("Insumos pagina igual que Productos", async () => {
-  mockItems(
-    Array.from({ length: 23 }, (_, index) => ({
-      ...HARINA,
-      id: index + 1,
-      codigo: `P-${index + 1}`,
-      nombre: `Insumo ${String(index + 1).padStart(2, "0")}`,
-    })),
-  );
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Insumo 01");
-  expect(screen.getByText("Mostrando 1–10 de 23")).toBeInTheDocument();
-  expect(screen.getByLabelText("Insumos por página")).toBeInTheDocument();
-
-  await user.click(screen.getByRole("button", { name: "Página 3" }));
-
-  expect(screen.getByText("Insumo 21")).toBeInTheDocument();
-  expect(screen.queryByText("Insumo 01")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 21–23 de 23")).toBeInTheDocument();
-});
-
 it("el carrito de Insumos solo ofrece insumos, y al confirmar la tabla muestra las existencias nuevas", async () => {
   let items = [PAN, HARINA, AGUA];
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    itemsHandler(() => items),
     http.post(`${ITEMS_URL}/stock-movements/bulk`, async ({ request }) => {
       const { lineas } = (await request.json()) as {
         lineas: { item_id: number; cantidad: string }[];
@@ -210,13 +188,13 @@ it("Insumos carga aunque falle la lista de fichas técnicas, porque no la usa", 
   expect(screen.queryByText(/no pudimos cargar/i)).not.toBeInTheDocument();
 });
 
-it("sin ningún insumo, Insumos dice que no hay insumos registrados", async () => {
+it("sin ningún insumo, Insumos dice que no hay insumos activos", async () => {
   mockItems([PAN]);
 
   renderPage();
 
   expect(
-    await screen.findByText("No tienes insumos registrados todavía."),
+    await screen.findByText("No tienes insumos activos."),
   ).toBeInTheDocument();
 });
 
@@ -225,7 +203,7 @@ function mockCreate(inicial: unknown[]) {
   const enviado: { body: Record<string, unknown> | null } = { body: null };
   let items = inicial;
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    itemsHandler(() => items),
     http.post(ITEMS_URL, async ({ request }) => {
       enviado.body = (await request.json()) as Record<string, unknown>;
       const creado = { ...BASE, id: 99, codigo: "P-99", existencias: "0", existencias_compra: "0", existencias_venta: "0", ...enviado.body };
@@ -274,7 +252,7 @@ it("al marcar También se vende, el insumo se crea con las dos marcas", async ()
 function mockPatch(inicial: Record<string, unknown>[]) {
   let items = inicial;
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    itemsHandler(() => items),
     http.patch(`${ITEMS_URL}/:id`, async ({ request, params }) => {
       const cambios = (await request.json()) as Record<string, unknown>;
       items = items.map((item) =>
@@ -334,7 +312,7 @@ it("desactivar en Insumos dice que dejará de verse en Insumos, y si una ficha l
 it("eliminar en Insumos: si una ficha lo usa se ve el mensaje que la nombra, y si no, sale de la tabla", async () => {
   let items = [HARINA, AGUA];
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json(items)),
+    itemsHandler(() => items),
     http.delete(`${ITEMS_URL}/:id`, ({ params }) => {
       // Harina la usa una ficha; Agua no
       if (Number(params.id) === HARINA.id) {

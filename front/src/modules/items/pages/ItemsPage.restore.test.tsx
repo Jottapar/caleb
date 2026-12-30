@@ -4,6 +4,7 @@ import { delay, http, HttpResponse } from "msw";
 import { beforeEach } from "vitest";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
+import { itemsHandler } from "../../../shared/test/itemHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -60,9 +61,16 @@ function renderPage() {
   renderWithProviders([{ path: "/", element: <ItemsPage /> }]);
 }
 
+
+// Desde la historia 3z las fichas técnicas se ven en su propia pestaña de Productos.
+async function showSheetsTab() {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Fichas técnicas" }));
+}
+
 it("«Restaurar productos» abre la lista de soft eliminados con código, nombre y existencias con su unidad", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.get(DELETED_URL, () => HttpResponse.json([AZUCAR_ELIMINADO])),
   );
   const user = userEvent.setup();
@@ -86,7 +94,7 @@ it("restaurar un producto lo saca de la lista de soft eliminados y vuelve a la t
   let eliminados = [AZUCAR_ELIMINADO];
   let restaurado: string | null = null;
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json(activos)),
+    itemsHandler(() => activos),
     http.get(DELETED_URL, () => HttpResponse.json(eliminados)),
     http.post(`${ITEMS_URL}/:id/restore`, ({ params }) => {
       restaurado = String(params.id);
@@ -111,7 +119,7 @@ it("restaurar un producto lo saca de la lista de soft eliminados y vuelve a la t
 
 it("sin productos soft eliminados, el diálogo dice que no hay ninguno", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.get(DELETED_URL, () => HttpResponse.json([])),
   );
   const user = userEvent.setup();
@@ -126,7 +134,7 @@ it("sin productos soft eliminados, el diálogo dice que no hay ninguno", async (
 
 it("mientras carga la lista de soft eliminados, muestra el cargando", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     // Nunca responde: la lista se queda cargando
     http.get(DELETED_URL, async () => {
       await delay("infinite");
@@ -145,7 +153,7 @@ it("mientras carga la lista de soft eliminados, muestra el cargando", async () =
 
 it("si la lista de soft eliminados no carga, muestra el error", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.get(DELETED_URL, () => new HttpResponse(null, { status: 500 })),
   );
   const user = userEvent.setup();
@@ -163,13 +171,13 @@ it("si la lista de soft eliminados no carga, muestra el error", async () => {
 
 it("si no queda ningún producto, «Restaurar productos» sigue disponible", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.get(DELETED_URL, () => HttpResponse.json([AZUCAR_ELIMINADO])),
   );
   const user = userEvent.setup();
 
   renderPage();
-  expect(await screen.findByText(/no tienes productos registrados/i)).toBeInTheDocument();
+  expect(await screen.findByText("No tienes productos activos.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Restaurar productos" }));
 
   const dialog = await screen.findByRole("dialog", { name: "Productos soft eliminados" });
@@ -191,7 +199,7 @@ it("«Restaurar insumos» abre la lista de insumos soft eliminados y al restaura
   let activos: (typeof HARINA)[] = [];
   let eliminados = [PAN_ELIMINADO, LEVADURA_ELIMINADA];
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json(activos)),
+    itemsHandler(() => activos),
     http.get(DELETED_URL, () => HttpResponse.json(eliminados)),
     http.post(`${ITEMS_URL}/:id/restore`, () => {
       activos = [LEVADURA_ELIMINADA];
@@ -218,7 +226,7 @@ it("«Restaurar insumos» abre la lista de insumos soft eliminados y al restaura
 
 it("«Restaurar productos» lista solo los eliminados que se venden, y un ítem con las dos marcas sale en las dos listas", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.get(DELETED_URL, () =>
       HttpResponse.json([PAN_ELIMINADO, LEVADURA_ELIMINADA, AGUA_ELIMINADA]),
     ),
@@ -243,7 +251,7 @@ it("«Restaurar productos» lista solo los eliminados que se venden, y un ítem 
 
 it("al eliminar desde Insumos, la confirmación dice que se restaura desde «Restaurar insumos»", async () => {
   const levadura = { ...LEVADURA_ELIMINADA };
-  server.use(http.get(ITEMS_URL, () => HttpResponse.json([levadura])));
+  server.use(itemsHandler(() => [levadura]));
   const user = userEvent.setup();
 
   renderSupplies();
@@ -256,7 +264,7 @@ it("al eliminar desde Insumos, la confirmación dice que se restaura desde «Res
 
 it("sin insumos soft eliminados, el diálogo dice que no hay ninguno", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     // Hay un eliminado, pero es solo de venta: en Insumos no cuenta
     http.get(DELETED_URL, () => HttpResponse.json([PAN_ELIMINADO])),
   );
@@ -271,13 +279,13 @@ it("sin insumos soft eliminados, el diálogo dice que no hay ninguno", async () 
 
 it("si no queda ningún insumo, «Restaurar insumos» sigue disponible", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.get(DELETED_URL, () => HttpResponse.json([LEVADURA_ELIMINADA])),
   );
   const user = userEvent.setup();
 
   renderSupplies();
-  expect(await screen.findByText(/no tienes insumos registrados/i)).toBeInTheDocument();
+  expect(await screen.findByText("No tienes insumos activos.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Restaurar insumos" }));
 
   const dialog = await screen.findByRole("dialog", { name: "Insumos soft eliminados" });
@@ -286,7 +294,7 @@ it("si no queda ningún insumo, «Restaurar insumos» sigue disponible", async (
 
 it("si la lista de insumos soft eliminados no carga, el error habla de insumos", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([])),
+    itemsHandler([]),
     http.get(DELETED_URL, () => new HttpResponse(null, { status: 500 })),
   );
   const user = userEvent.setup();
@@ -322,7 +330,7 @@ it("«Restaurar productos» también lista las fichas eliminadas, sin existencia
   let eliminadas = [CORTE_ELIMINADO];
   let restaurada: string | null = null;
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.get(DELETED_URL, () => HttpResponse.json([AZUCAR_ELIMINADO])),
     http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
     http.get(SHEETS_DELETED_URL, () => HttpResponse.json(eliminadas)),
@@ -336,6 +344,7 @@ it("«Restaurar productos» también lista las fichas eliminadas, sin existencia
   const user = userEvent.setup();
 
   renderPage();
+  await showSheetsTab();
   await user.click(await screen.findByRole("button", { name: "Restaurar productos" }));
   const dialog = await screen.findByRole("dialog", { name: "Productos soft eliminados" });
   const fila = (await within(dialog).findByText("Corte de pelo")).closest("tr") as HTMLElement;
@@ -355,7 +364,7 @@ it("si restaurar una ficha falla, el diálogo muestra el mensaje del backend", a
   const mensaje =
     "No se puede restaurar Corte de pelo porque lleva cosas eliminadas: Gel. Restauralas primero";
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.get(DELETED_URL, () => HttpResponse.json([])),
     http.get(SHEETS_DELETED_URL, () => HttpResponse.json([CORTE_ELIMINADO])),
     http.post(`${SHEETS_URL}/:id/restore`, () =>
@@ -375,7 +384,7 @@ it("si restaurar una ficha falla, el diálogo muestra el mensaje del backend", a
 
 it("si las fichas eliminadas no cargan, los productos eliminados se siguen mostrando", async () => {
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.get(DELETED_URL, () => HttpResponse.json([AZUCAR_ELIMINADO])),
     http.get(SHEETS_DELETED_URL, () => new HttpResponse(null, { status: 500 })),
   );
@@ -395,7 +404,7 @@ it("el error de restaurar una ficha se borra al restaurar otra cosa", async () =
   const mensaje =
     "No se puede restaurar Corte de pelo porque lleva cosas eliminadas: Azúcar. Restauralas primero";
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.get(DELETED_URL, () => HttpResponse.json([AZUCAR_ELIMINADO])),
     http.get(SHEETS_DELETED_URL, () => HttpResponse.json([CORTE_ELIMINADO])),
     http.post(`${SHEETS_URL}/:id/restore`, () =>
