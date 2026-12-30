@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 
 from app.core.database import SessionDep
-from app.core.pagination import Page
+from app.core.pagination import MAX_PAGE, Page
 from app.core.security import auth
 from app.modules.auth.dependencies import CurrentCompanyId
 from app.modules.third_parties import service
@@ -25,8 +25,8 @@ def create_third_party(data: ThirdPartyCreate, session: SessionDep, empresa_id: 
 def list_third_parties(
     session: SessionDep,
     empresa_id: CurrentCompanyId,
-    # Las paginas empiezan en 1: la 0 o una negativa se rechazan con 422.
-    page: Annotated[int, Query(ge=1)],
+    # Las paginas van de 1 a MAX_PAGE: fuera de eso se rechazan con 422.
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)],
     tipo: str,
     # Opcional: sin texto no se filtra por nombre.
     search: str = "",

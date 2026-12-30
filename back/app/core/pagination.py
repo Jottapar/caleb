@@ -4,6 +4,9 @@ from sqlmodel import SQLModel
 
 # Fijo: el usuario no elige cuantos ve por pagina (decision del 2026-12-30).
 PAGE_SIZE = 10
+# La pagina mas alta que se acepta: 100 000 paginas de 10 son un millon de registros. Sin tope,
+# una pagina gigante desborda el OFFSET de Postgres y la API responde 500 en vez de 422.
+MAX_PAGE = 100_000
 
 T = TypeVar("T")
 

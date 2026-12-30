@@ -1189,3 +1189,12 @@ def test_list_filters_by_exact_document(logged_in_client, documento):
     nombres = [t["nombre"] for t in _list(logged_in_client, documento=documento)]
 
     assert nombres == ["Carlos"]
+
+
+def test_list_rejects_a_page_too_large(logged_in_client):
+    # Sin tope, una pagina gigante desborda el OFFSET de Postgres y responde 500 (code review 2q).
+    # 100 000 paginas de 10 son un millon de registros.
+    response = logged_in_client.get(URL, params={"page": 100001, "tipo": "cliente"})
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "El campo «page» no es válido"
