@@ -1,24 +1,24 @@
 import { Button, Field, HStack, Input, NativeSelect } from "@chakra-ui/react";
+import type { ReactNode } from "react";
 
 // "todas" no es una condición: es la ausencia de filtro.
 export type ConditionFilter = "todas" | "contado" | "credito";
 
-type Tercero = { id: number; nombre: string };
 type StatusOption<S extends string> = { value: S; label: string };
 
 type Props<S extends string> = {
-  terceroLabel: string; // "Filtrar por cliente" o "Filtrar por proveedor"
-  terceros: Tercero[];
+  // El campo para filtrar por cliente o por proveedor lo arma cada pantalla: es el selector que
+  // busca escribiendo, del modulo de terceros, y shared/ no puede importar de los modulos (2s).
+  terceroFilter: ReactNode;
   // La primera opción es la de «sin filtro» ("Todos" en recibos, "Todas" en compras)
   estadoOptions: StatusOption<S>[];
   desdeLabel: string; // "Emitido desde" o "Fecha desde"
   hastaLabel: string;
-  terceroId: string; // "" significa todos los terceros
+  terceroId: string; // "" significa todos los terceros; aqui solo dice si hay filtro puesto
   desde: string; // fecha "AAAA-MM-DD"; "" significa sin límite
   hasta: string;
   condicion: ConditionFilter;
   estado: S;
-  onTerceroChange: (terceroId: string) => void;
   onDesdeChange: (fecha: string) => void;
   onHastaChange: (fecha: string) => void;
   onCondicionChange: (condicion: ConditionFilter) => void;
@@ -29,8 +29,7 @@ type Props<S extends string> = {
 // Los filtros de una lista de documentos: recibos (historia 4) y compras (historia 8j).
 // Cada página pone sus etiquetas; los filtros y su comportamiento son los mismos.
 export function DocumentFilters<S extends string>({
-  terceroLabel,
-  terceros,
+  terceroFilter,
   estadoOptions,
   desdeLabel,
   hastaLabel,
@@ -39,7 +38,6 @@ export function DocumentFilters<S extends string>({
   hasta,
   condicion,
   estado,
-  onTerceroChange,
   onDesdeChange,
   onHastaChange,
   onCondicionChange,
@@ -56,22 +54,7 @@ export function DocumentFilters<S extends string>({
 
   return (
     <HStack gap="4" align="end" wrap="wrap">
-      <Field.Root width="auto" minW="48">
-        <Field.Label>{terceroLabel}</Field.Label>
-        <NativeSelect.Root>
-          <NativeSelect.Field
-            value={terceroId}
-            onChange={(event) => onTerceroChange(event.target.value)}
-          >
-            <option value="">Todos</option>
-            {terceros.map((tercero) => (
-              <option key={tercero.id} value={tercero.id}>
-                {tercero.nombre}
-              </option>
-            ))}
-          </NativeSelect.Field>
-        </NativeSelect.Root>
-      </Field.Root>
+      {terceroFilter}
 
       <Field.Root width="auto">
         <Field.Label>Filtrar por condición</Field.Label>

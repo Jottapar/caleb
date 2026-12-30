@@ -17,7 +17,7 @@ import {
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { useItems } from "../../items/hooks/useItems";
-import { useThirdParties } from "../../thirdParties";
+import { ThirdPartyCombobox, type ThirdPartyOption } from "../../thirdParties";
 import { CreatePurchaseInvoiceDialog } from "../components/CreatePurchaseInvoiceDialog";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
 import { EditPurchaseInvoiceDialog } from "../components/EditPurchaseInvoiceDialog";
@@ -76,7 +76,6 @@ function filterPurchaseInvoices(
 
 export function PurchaseInvoicesPage() {
   const purchaseInvoices = usePurchaseInvoices();
-  const thirdParties = useThirdParties();
   const items = useItems();
   const createPurchaseInvoice = useCreatePurchaseInvoice();
   const cancelPurchaseInvoice = useCancelPurchaseInvoice();
@@ -96,7 +95,8 @@ export function PurchaseInvoicesPage() {
   const [deleting, setDeleting] = useState<PurchaseInvoice | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [proveedorFilter, setProveedorFilter] = useState("");
+  // El tercero del filtro, con su nombre para mostrarlo en el campo; null = todos
+  const [proveedorFilter, setProveedorFilter] = useState<ThirdPartyOption | null>(null);
   const [desdeFilter, setDesdeFilter] = useState("");
   const [hastaFilter, setHastaFilter] = useState("");
   const [condicionFilter, setCondicionFilter] =
@@ -106,7 +106,7 @@ export function PurchaseInvoicesPage() {
   const todasLasCompras = purchaseInvoices.data ?? [];
   // Primero se filtra y después se pagina: la página se corta del resultado filtrado.
   const compras = filterPurchaseInvoices(todasLasCompras, {
-    terceroId: proveedorFilter,
+    terceroId: proveedorFilter ? String(proveedorFilter.id) : "",
     desde: desdeFilter,
     hasta: hastaFilter,
     condicion: condicionFilter,
@@ -126,8 +126,8 @@ export function PurchaseInvoicesPage() {
   }
 
   // Con otro filtro los resultados son otros: se empieza desde la primera página.
-  function handleProveedorFilterChange(terceroId: string) {
-    setProveedorFilter(terceroId);
+  function handleProveedorFilterChange(tercero: ThirdPartyOption | null) {
+    setProveedorFilter(tercero);
     setPage(1);
   }
 
@@ -152,7 +152,7 @@ export function PurchaseInvoicesPage() {
   }
 
   function handleClearFilters() {
-    setProveedorFilter("");
+    setProveedorFilter(null);
     setDesdeFilter("");
     setHastaFilter("");
     setCondicionFilter("todas");
@@ -160,9 +160,6 @@ export function PurchaseInvoicesPage() {
     setPage(1);
   }
 
-  const proveedores = (thirdParties.data ?? []).filter(
-    (tercero) => tercero.tipo === "proveedor",
-  );
   // Se compran productos e insumos por igual: solo cuenta que estén activos
   const activeItems = (items.data ?? []).filter((item) => item.activo);
 
@@ -267,17 +264,26 @@ export function PurchaseInvoicesPage() {
       {todasLasCompras.length > 0 && (
         <>
           <DocumentFilters
-            terceroLabel="Filtrar por proveedor"
-            terceros={proveedores}
+            terceroFilter={
+              // Activos e inactivos: se filtra por cualquier proveedor que tenga compras
+              <ThirdPartyCombobox
+                label="Filtrar por proveedor"
+                placeholder="Todos"
+                tipo="proveedor"
+                selected={proveedorFilter}
+                onSelect={handleProveedorFilterChange}
+                onClear={() => handleProveedorFilterChange(null)}
+                clearLabel="Quitar el filtro por proveedor"
+              />
+            }
             estadoOptions={STATUS_OPTIONS}
             desdeLabel="Fecha desde"
             hastaLabel="Fecha hasta"
-            terceroId={proveedorFilter}
+            terceroId={proveedorFilter ? String(proveedorFilter.id) : ""}
             desde={desdeFilter}
             hasta={hastaFilter}
             condicion={condicionFilter}
             estado={estadoFilter}
-            onTerceroChange={handleProveedorFilterChange}
             onDesdeChange={handleDesdeFilterChange}
             onHastaChange={handleHastaFilterChange}
             onCondicionChange={handleCondicionFilterChange}

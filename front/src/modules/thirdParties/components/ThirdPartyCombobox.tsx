@@ -15,6 +15,10 @@ type Props = {
   onlyActive?: boolean; // true: solo ofrece los activos (compra y gasto)
   selected: ThirdPartyOption | null;
   onSelect: (tercero: ThirdParty) => void;
+  // Solo en los filtros (historia 2s): con esto aparece una × que vacia el campo, y vacio
+  // significa «todos». Los formularios no lo pasan: ahi el tercero se cambia, no se quita.
+  onClear?: () => void;
+  clearLabel?: string; // → "Quitar el filtro por cliente" (lo lee el lector de pantalla)
 };
 
 // El selector de tercero que busca mientras se escribe (historia 2r). La lista de terceros
@@ -27,6 +31,8 @@ export function ThirdPartyCombobox({
   onlyActive,
   selected,
   onSelect,
+  onClear,
+  clearLabel,
 }: Props) {
   const [search, setSearch] = useState(selected?.nombre ?? "");
   // Si el elegido cambia desde afuera (la busqueda por documento, «Crear cliente»), el campo
@@ -56,6 +62,11 @@ export function ThirdPartyCombobox({
       inputValue={search}
       onInputValueChange={(details) => setSearch(details.inputValue)}
       onValueChange={(details) => {
+        // La × deja el valor vacio
+        if (details.value.length === 0) {
+          onClear?.();
+          return;
+        }
         const elegido = found.data?.items.find(
           (item) => item.id.toString() === details.value[0],
         );
@@ -70,6 +81,7 @@ export function ThirdPartyCombobox({
       <Combobox.Control>
         <Combobox.Input placeholder={placeholder} />
         <Combobox.IndicatorGroup>
+          {onClear && <Combobox.ClearTrigger aria-label={clearLabel} />}
           <Combobox.Trigger />
         </Combobox.IndicatorGroup>
       </Combobox.Control>

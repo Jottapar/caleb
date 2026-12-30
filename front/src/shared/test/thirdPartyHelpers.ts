@@ -6,19 +6,14 @@ const THIRD_PARTIES_URL = "/api/v1/third-parties";
 
 type Tercero = { tipo: string; nombre: string; documento?: string; activo: boolean };
 
-// El GET /third-parties simulado para las pantallas que eligen un tercero.
-// - Con `page` (el selector que busca escribiendo, historia 2r) responde como el backend:
-//   { items, total }, solo los del tipo pedido y con los filtros que lleguen.
-// - Sin `page` responde la lista completa, como antes: la usan los filtros por cliente o por
-//   proveedor de las listas hasta la historia 2s, que los pasa al selector nuevo.
+// El GET /third-parties simulado para las pantallas que eligen un tercero con el selector que
+// busca escribiendo (historias 2r y 2s). Responde como el backend: { items, total }, solo los
+// del tipo pedido y con los filtros que lleguen.
 // `terceros` puede ser una funcion, para los tests en que la lista cambia (al crear uno).
 export function thirdPartiesHandler(terceros: Tercero[] | (() => Tercero[])) {
   return http.get(THIRD_PARTIES_URL, ({ request }) => {
     const lista = typeof terceros === "function" ? terceros() : terceros;
     const params = new URL(request.url).searchParams;
-    if (!params.has("page")) {
-      return HttpResponse.json(lista);
-    }
     const search = (params.get("search") ?? "").toLowerCase();
     const documento = params.get("documento");
     const activo = params.get("activo");

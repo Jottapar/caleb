@@ -20,8 +20,11 @@ import { useCompany } from "../../company";
 import { useItems } from "../../items/hooks/useItems";
 import { useTaxes } from "../../taxes";
 import { useTechnicalSheets } from "../../technicalSheets";
-import type { ThirdParty } from "../../thirdParties";
-import { useThirdParties } from "../../thirdParties/hooks/useThirdParties";
+import {
+  ThirdPartyCombobox,
+  type ThirdParty,
+  type ThirdPartyOption,
+} from "../../thirdParties";
 import { CreateReceiptDialog } from "../components/CreateReceiptDialog";
 import { PrintReceiptDialog } from "../components/PrintReceiptDialog";
 import { ReceiptDetailDialog } from "../components/ReceiptDetailDialog";
@@ -80,7 +83,6 @@ function sortNewestFirst(receipts: Receipt[]) {
 
 export function ReceiptsPage() {
   const receipts = useReceipts();
-  const thirdParties = useThirdParties();
   const items = useItems();
   const sheets = useTechnicalSheets();
   // El porcentaje de cada impuesto, para los totales del carrito (historia 4j)
@@ -97,7 +99,8 @@ export function ReceiptsPage() {
   const [cartLines, setCartLines] = useState<ReceiptCartLine[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [clienteFilter, setClienteFilter] = useState("");
+  // El tercero del filtro, con su nombre para mostrarlo en el campo; null = todos
+  const [clienteFilter, setClienteFilter] = useState<ThirdPartyOption | null>(null);
   const [desdeFilter, setDesdeFilter] = useState("");
   const [hastaFilter, setHastaFilter] = useState("");
   const [condicionFilter, setCondicionFilter] =
@@ -112,9 +115,6 @@ export function ReceiptsPage() {
 
   // Solo clientes pueden ir en un recibo. Se vende lo que está activo: productos
   // marcados para venderse y fichas técnicas.
-  const clientes = (thirdParties.data ?? []).filter(
-    (tercero) => tercero.tipo === "cliente",
-  );
   const vendibles = (items.data ?? []).filter(
     (item) => item.se_vende && item.activo,
   );
@@ -124,7 +124,7 @@ export function ReceiptsPage() {
   // Primero se filtra y después se pagina: la página se corta del resultado filtrado.
   const filtered = sortNewestFirst(
     filterReceipts(receipts.data ?? [], {
-      terceroId: clienteFilter,
+      terceroId: clienteFilter ? String(clienteFilter.id) : "",
       desde: desdeFilter,
       hasta: hastaFilter,
       condicion: condicionFilter,
@@ -146,8 +146,8 @@ export function ReceiptsPage() {
   }
 
   // Con otro filtro los resultados son otros: se empieza desde la primera página.
-  function handleClienteFilterChange(terceroId: string) {
-    setClienteFilter(terceroId);
+  function handleClienteFilterChange(tercero: ThirdPartyOption | null) {
+    setClienteFilter(tercero);
     setPage(1);
   }
 
@@ -174,7 +174,7 @@ export function ReceiptsPage() {
   function handleClearFilters() {
     setCondicionFilter("todas");
     setEstadoFilter("todos");
-    setClienteFilter("");
+    setClienteFilter(null);
     setDesdeFilter("");
     setHastaFilter("");
     setPage(1);
@@ -285,17 +285,26 @@ export function ReceiptsPage() {
       {receipts.data && receipts.data.length > 0 && (
         <>
           <DocumentFilters
-            terceroLabel="Filtrar por cliente"
-            terceros={clientes}
+            terceroFilter={
+              // Activos e inactivos: se filtra por cualquier cliente que tenga recibos
+              <ThirdPartyCombobox
+                label="Filtrar por cliente"
+                placeholder="Todos"
+                tipo="cliente"
+                selected={clienteFilter}
+                onSelect={handleClienteFilterChange}
+                onClear={() => handleClienteFilterChange(null)}
+                clearLabel="Quitar el filtro por cliente"
+              />
+            }
             estadoOptions={STATUS_OPTIONS}
             desdeLabel="Emitido desde"
             hastaLabel="Emitido hasta"
-            terceroId={clienteFilter}
+            terceroId={clienteFilter ? String(clienteFilter.id) : ""}
             desde={desdeFilter}
             hasta={hastaFilter}
             condicion={condicionFilter}
             estado={estadoFilter}
-            onTerceroChange={handleClienteFilterChange}
             onDesdeChange={handleDesdeFilterChange}
             onHastaChange={handleHastaFilterChange}
             onCondicionChange={handleCondicionFilterChange}

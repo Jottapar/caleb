@@ -1358,17 +1358,28 @@ it("ordena por fecha de emisión, el más reciente primero, aunque se haya cread
   expect(numeros).toEqual(["R-0001", "R-0003", "R-0002"]);
 });
 
-it("filtra los recibos por cliente", async () => {
+it("Filtrar por cliente busca en el backend activos e inactivos y filtra la lista", async () => {
   mockLista([recibo(1, 1), recibo(2, 2), recibo(3, 1)]);
+  const peticiones: URLSearchParams[] = [];
+  server.use(
+    http.get(THIRD_PARTIES_URL, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      peticiones.push(params);
+      return HttpResponse.json({ items: [CLIENTE_DOS], total: 1 });
+    }),
+  );
   const user = userEvent.setup();
 
   renderPage();
   await screen.findByText("R-0002");
-  await user.selectOptions(screen.getByLabelText("Filtrar por cliente"), "Cliente Dos");
+  await chooseThirdParty(user, document.body, "Filtrar por cliente", "Cliente Dos");
 
   expect(screen.getByText("R-0002")).toBeInTheDocument();
   expect(screen.queryByText("R-0001")).not.toBeInTheDocument();
   expect(screen.queryByText("R-0003")).not.toBeInTheDocument();
+  const ultima = peticiones.at(-1);
+  expect(ultima?.get("tipo")).toBe("cliente");
+  expect(ultima?.has("activo")).toBe(false);
 });
 
 it("filtra por fecha de emisión con desde y hasta inclusivos", async () => {
@@ -1402,7 +1413,7 @@ it("combina el filtro de cliente con el de fecha", async () => {
 
   renderPage();
   await screen.findByText("R-0001");
-  await user.selectOptions(screen.getByLabelText("Filtrar por cliente"), "Cliente Dos");
+  await chooseThirdParty(user, document.body, "Filtrar por cliente", "Cliente Dos");
   await user.type(screen.getByLabelText("Emitido desde"), "2026-11-10");
 
   expect(screen.getByText("R-0003")).toBeInTheDocument();
@@ -1418,7 +1429,7 @@ it("al filtrar vuelve a la primera página y pagina sobre el resultado filtrado"
   await screen.findByText("R-0023");
   await user.click(screen.getByRole("button", { name: /página siguiente/i }));
   await screen.findByText("Mostrando 11–20 de 23");
-  await user.selectOptions(screen.getByLabelText("Filtrar por cliente"), "Cliente Dos");
+  await chooseThirdParty(user, document.body, "Filtrar por cliente", "Cliente Dos");
 
   // Son 11 recibos del Cliente Dos: de nuevo la página 1, con 10 de esos 11
   expect(await screen.findByText("Mostrando 1–10 de 11")).toBeInTheDocument();
@@ -1506,7 +1517,7 @@ it("busca los recibos de un cliente y los filtra también por condición", async
 
   renderPage();
   await screen.findByText("R-0001");
-  await user.selectOptions(screen.getByLabelText("Filtrar por cliente"), "Cliente Uno");
+  await chooseThirdParty(user, document.body, "Filtrar por cliente", "Cliente Uno");
   // Todos los recibos del cliente, de cualquier condición
   expect(screen.getByText("R-0001")).toBeInTheDocument();
   expect(screen.getByText("R-0002")).toBeInTheDocument();
@@ -2354,10 +2365,6 @@ function clientesBackend(clientes: unknown[], total = clientes.length) {
   server.use(
     http.get(THIRD_PARTIES_URL, ({ request }) => {
       const params = new URL(request.url).searchParams;
-      // Sin pagina la pide el filtro por cliente de la lista, que hasta la 2s espera la lista
-      if (!params.has("page")) {
-        return HttpResponse.json(clientes);
-      }
       peticiones.push(params);
       return HttpResponse.json({ items: clientes, total });
     }),
@@ -2413,4 +2420,29 @@ it("buscar por documento elige un cliente que no estaba entre los primeros 10", 
   const porDocumento = peticiones.find((params) => params.has("documento"));
   expect(porDocumento?.get("documento")).toBe("900123456");
   expect(porDocumento?.get("tipo")).toBe("cliente");
+});
+
+// ---------- el filtro por cliente busca escribiendo (historia 2s) ----------
+
+it("la × de Filtrar por cliente quita solo ese filtro", async () => {
+  mockLista([
+    reciboCon(1, 1, "contado"),
+    reciboCon(2, 2, "credito"),
+    reciboCon(3, 1, "credito"),
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("R-0001");
+  await user.selectOptions(screen.getByLabelText("Filtrar por condición"), "Crédito");
+  await chooseThirdParty(user, document.body, "Filtrar por cliente", "Cliente Uno");
+  expect(screen.queryByText("R-0002")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Quitar el filtro por cliente" }));
+
+  // Vuelven los de todos los clientes, pero solo los de crédito: la condición sigue puesta
+  expect(screen.getByText("R-0002")).toBeInTheDocument();
+  expect(screen.getByText("R-0003")).toBeInTheDocument();
+  expect(screen.queryByText("R-0001")).not.toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Filtrar por cliente" })).toHaveValue("");
+  expect(screen.getByLabelText("Filtrar por condición")).toHaveValue("credito");
 });

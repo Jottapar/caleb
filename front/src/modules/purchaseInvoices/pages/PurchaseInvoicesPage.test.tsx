@@ -928,14 +928,12 @@ it("filtra las compras por proveedor, y el filtro ofrece proveedores activos e i
 
   renderPage();
   await screen.findByText("FAC-1");
-  const filtro = screen.getByLabelText("Filtrar por proveedor");
-  // Los clientes no salen: solo proveedores, también el inactivo
-  expect(
-    within(filtro)
-      .getAllByRole("option")
-      .map((option) => option.textContent),
-  ).toEqual(["Todos", "Distribuidora Uno", "Distribuidora Dos"]);
-  await user.selectOptions(filtro, "Distribuidora Dos");
+  // El filtro le pide al backend los proveedores sin «solo activos» (historia 2s): los clientes
+  // no salen, el inactivo sí
+  await user.click(screen.getByRole("combobox", { name: "Filtrar por proveedor" }));
+  await within(screen.getByRole("listbox")).findByRole("option", { name: "Distribuidora Dos" });
+  expect(listedItems()).toEqual(["Distribuidora Uno", "Distribuidora Dos"]);
+  await chooseThirdParty(user, document.body, "Filtrar por proveedor", "Distribuidora Dos");
 
   expect(screen.getByText("FAC-2")).toBeInTheDocument();
   expect(screen.queryByText("FAC-1")).not.toBeInTheDocument();
@@ -1000,10 +998,7 @@ it("combina proveedor, condición y estado", async () => {
 
   renderPage();
   await screen.findByText("FAC-1");
-  await user.selectOptions(
-    screen.getByLabelText("Filtrar por proveedor"),
-    "Distribuidora Uno",
-  );
+  await chooseThirdParty(user, document.body, "Filtrar por proveedor", "Distribuidora Uno");
   await user.selectOptions(
     screen.getByLabelText("Filtrar por condición"),
     "Crédito",
@@ -1078,10 +1073,7 @@ it("al cambiar un filtro vuelve a la primera página y pagina sobre el resultado
   await screen.findByText("FAC-1");
   await user.click(screen.getByRole("button", { name: /página siguiente/i }));
   await screen.findByText("Mostrando 11–20 de 23");
-  await user.selectOptions(
-    screen.getByLabelText("Filtrar por proveedor"),
-    "Distribuidora Dos",
-  );
+  await chooseThirdParty(user, document.body, "Filtrar por proveedor", "Distribuidora Dos");
 
   // Son 11 compras de Distribuidora Dos: de nuevo la página 1, con 10 de esas 11
   expect(await screen.findByText("Mostrando 1–10 de 11")).toBeInTheDocument();
@@ -1094,10 +1086,7 @@ it("avisa «Ninguna compra coincide con el filtro» y Limpiar filtros restablece
 
   renderPage();
   await screen.findByText("FAC-1");
-  await user.selectOptions(
-    screen.getByLabelText("Filtrar por proveedor"),
-    "Distribuidora Uno",
-  );
+  await chooseThirdParty(user, document.body, "Filtrar por proveedor", "Distribuidora Uno");
   await user.selectOptions(
     screen.getByLabelText("Filtrar por condición"),
     "Crédito",
@@ -1115,7 +1104,7 @@ it("avisa «Ninguna compra coincide con el filtro» y Limpiar filtros restablece
   await user.click(screen.getByRole("button", { name: "Limpiar filtros" }));
 
   expect(screen.getByText("FAC-1")).toBeInTheDocument();
-  expect(screen.getByLabelText("Filtrar por proveedor")).toHaveValue("");
+  expect(screen.getByRole("combobox", { name: "Filtrar por proveedor" })).toHaveValue("");
   expect(screen.getByLabelText("Filtrar por condición")).toHaveValue("todas");
   expect(screen.getByLabelText("Filtrar por estado")).toHaveValue("todas");
   expect(screen.getByLabelText("Fecha desde")).toHaveValue("");
@@ -1134,7 +1123,7 @@ it("sin compras no se muestran los filtros, solo «No tienes compras registradas
     await screen.findByText("No tienes compras registradas"),
   ).toBeInTheDocument();
   expect(
-    screen.queryByLabelText("Filtrar por proveedor"),
+    screen.queryByRole("combobox", { name: "Filtrar por proveedor" }),
   ).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Fecha desde")).not.toBeInTheDocument();
 });
@@ -2451,10 +2440,6 @@ it("el proveedor al registrar una compra busca en el backend solo activos", asyn
   server.use(
     http.get(THIRD_PARTIES_URL, ({ request }) => {
       const params = new URL(request.url).searchParams;
-      // Sin pagina la pide el filtro por proveedor de la lista, que hasta la 2s espera la lista
-      if (!params.has("page")) {
-        return HttpResponse.json([PROVEEDOR]);
-      }
       peticiones.push(params);
       return HttpResponse.json({ items: [PROVEEDOR], total: 1 });
     }),
