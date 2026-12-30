@@ -13,6 +13,7 @@ type Props = {
   placeholder: string; // → "Selecciona un cliente"
   tipo: ThirdPartyType;
   onlyActive?: boolean; // true: solo ofrece los activos (compra y gasto)
+  required?: boolean; // lo marca obligatorio, también para el lector de pantalla
   selected: ThirdPartyOption | null;
   onSelect: (tercero: ThirdParty) => void;
   // Solo en los filtros (historia 2s): con esto aparece una × que vacia el campo, y vacio
@@ -29,6 +30,7 @@ export function ThirdPartyCombobox({
   placeholder,
   tipo,
   onlyActive,
+  required,
   selected,
   onSelect,
   onClear,
@@ -43,7 +45,10 @@ export function ThirdPartyCombobox({
     setSearch(selected?.nombre ?? "");
   }
 
-  const found = useThirdPartiesPage(tipo, 1, search, onlyActive || undefined);
+  // Mientras el campo muestra el nombre del elegido, se busca sin texto: al reabrir la lista se
+  // ven los demas, no solo el elegido. En cuanto se escribe otra cosa, se busca eso.
+  const term = selected && search === selected.nombre ? "" : search;
+  const found = useThirdPartiesPage(tipo, 1, term, onlyActive || undefined);
   const items: ThirdPartyOption[] = found.data?.items ?? [];
   // El elegido siempre esta entre las opciones, aunque la busqueda no lo traiga (inactivo).
   const options =
@@ -76,10 +81,16 @@ export function ThirdPartyCombobox({
       }}
       loading={found.isFetching}
       openOnClick
+      required={required}
     >
       <Combobox.Label>{label}</Combobox.Label>
       <Combobox.Control>
-        <Combobox.Input placeholder={placeholder} />
+        <Combobox.Input
+          placeholder={placeholder}
+          // Si se sale sin elegir una opcion, el campo vuelve a mostrar al elegido (o queda vacio):
+          // lo que se ve siempre es lo que se guarda
+          onBlur={() => setSearch(selected?.nombre ?? "")}
+        />
         <Combobox.IndicatorGroup>
           {onClear && <Combobox.ClearTrigger aria-label={clearLabel} />}
           <Combobox.Trigger />
@@ -87,7 +98,13 @@ export function ThirdPartyCombobox({
       </Combobox.Control>
       <Combobox.Positioner>
         <Combobox.Content>
-          <Combobox.Empty>No hay coincidencias</Combobox.Empty>
+          {found.isError ? (
+            <Text px="2" py="1" textStyle="sm" color="fg.error">
+              No pudimos cargar la lista. Intenta de nuevo.
+            </Text>
+          ) : (
+            <Combobox.Empty>No hay coincidencias</Combobox.Empty>
+          )}
           {collection.items.map((item) => (
             <Combobox.Item key={item.id} item={item}>
               <Combobox.ItemText>{item.nombre}</Combobox.ItemText>

@@ -211,7 +211,9 @@ it("el acreedor al registrar un gasto busca en el backend solo activos", async (
   await chooseThirdParty(user, dialog, "Acreedor", "Arrendador");
 
   expect(within(dialog).getByRole("combobox", { name: "Acreedor" })).toHaveValue("Arrendador");
-  const ultima = peticiones.at(-1);
+  // La peticion de lo que se escribio. No es la ultima: al elegir, el selector vuelve a buscar
+  // sin texto, para que al reabrir la lista se vean los demas (code review de la 2r).
+  const ultima = peticiones.find((params) => params.get("search") === "Arrendador");
   expect(ultima?.get("tipo")).toBe("acreedor");
   expect(ultima?.get("activo")).toBe("true");
   expect(ultima?.get("search")).toBe("Arrendador");
@@ -948,4 +950,23 @@ it("si ningún gasto coincide, lo dice, y «Limpiar filtros» vuelve a la lista 
   await user.click(screen.getByRole("button", { name: "Limpiar filtros" }));
 
   expect(visibleNumbers()).toEqual(["FE-100", "FC-200", "AB-300"]);
+});
+
+// ---------- arreglos del code review de 2q, 2r y 2s ----------
+
+it("si falla la carga de acreedores, el selector lo dice", async () => {
+  serve();
+  server.use(
+    http.get("/api/v1/third-parties", () => new HttpResponse(null, { status: 500 })),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  await user.click(within(dialog).getByRole("combobox", { name: "Acreedor" }));
+
+  // No dice «No hay coincidencias»: el usuario sí tiene acreedores, lo que falló fue la carga
+  expect(
+    await screen.findByText("No pudimos cargar la lista. Intenta de nuevo."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("No hay coincidencias")).not.toBeInTheDocument();
 });

@@ -2383,7 +2383,9 @@ it("al escribir en Cliente muestra las coincidencias del backend y deja elegir u
   await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
 
   expect(within(dialog).getByText(/900123456/)).toBeInTheDocument();
-  const ultima = peticiones.at(-1);
+  // La peticion de lo que se escribio. No es la ultima: al elegir, el selector vuelve a buscar
+  // sin texto, para que al reabrir la lista se vean los demas (code review de la 2r).
+  const ultima = peticiones.find((params) => params.get("search") === "Cliente Uno");
   expect(ultima?.get("tipo")).toBe("cliente");
   expect(ultima?.get("search")).toBe("Cliente Uno");
   // El recibo ofrece clientes activos e inactivos: no filtra por activo
@@ -2445,4 +2447,92 @@ it("la × de Filtrar por cliente quita solo ese filtro", async () => {
   expect(screen.queryByText("R-0001")).not.toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Filtrar por cliente" })).toHaveValue("");
   expect(screen.getByLabelText("Filtrar por condición")).toHaveValue("credito");
+});
+
+// ---------- arreglos del code review de 2q, 2r y 2s ----------
+
+// El backend simulado de clientes, con una respuesta propia para la busqueda por documento.
+function clientesConDocumento(porDocumento: () => Response) {
+  const peticiones: URLSearchParams[] = [];
+  server.use(
+    http.get(THIRD_PARTIES_URL, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      peticiones.push(params);
+      if (params.has("documento")) {
+        return porDocumento();
+      }
+      return HttpResponse.json({ items: [CLIENTE], total: 1 });
+    }),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  return peticiones;
+}
+
+it("si falla la busqueda por documento, avisa que no se pudo buscar", async () => {
+  clientesConDocumento(() => new HttpResponse(null, { status: 500 }));
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await user.type(within(dialog).getByLabelText("Buscar por documento"), "123");
+  await user.click(within(dialog).getByRole("button", { name: "Buscar" }));
+
+  expect(
+    await within(dialog).findByText("No pudimos buscar el documento. Intenta de nuevo."),
+  ).toBeInTheDocument();
+});
+
+it("buscar otra vez un documento que no existia vuelve a preguntarle al backend", async () => {
+  const peticiones = clientesConDocumento(() => HttpResponse.json({ items: [], total: 0 }));
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await user.type(within(dialog).getByLabelText("Buscar por documento"), "123");
+  await user.click(within(dialog).getByRole("button", { name: "Buscar" }));
+  await within(dialog).findByText(/no hay un cliente con el documento 123/i);
+  await user.click(within(dialog).getByRole("button", { name: "Buscar" }));
+
+  // Otro usuario pudo crearlo entre una busqueda y otra: no se responde de memoria
+  await waitFor(() =>
+    expect(peticiones.filter((params) => params.has("documento"))).toHaveLength(2),
+  );
+});
+
+it("si salgo del campo Cliente sin elegir, vuelve a mostrar el cliente elegido", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
+  const campo = within(dialog).getByRole("combobox", { name: "Cliente" });
+  await user.clear(campo);
+  await user.type(campo, "P");
+  await user.click(within(dialog).getByLabelText("Buscar por documento"));
+
+  // Lo que se ve es lo que se va a guardar
+  expect(campo).toHaveValue("Cliente Uno");
+});
+
+it("al reabrir Cliente con uno elegido, la lista muestra a los demas", async () => {
+  mockBase();
+  server.use(thirdPartiesHandler([CLIENTE, { ...CLIENTE, id: 2, nombre: "Cliente Dos" }]));
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
+  await user.click(within(dialog).getByRole("combobox", { name: "Cliente" }));
+
+  expect(
+    await within(screen.getByRole("listbox")).findByRole("option", { name: "Cliente Dos" }),
+  ).toBeInTheDocument();
+});
+
+it("el campo Cliente es obligatorio", async () => {
+  mockBase();
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toBeRequired();
 });

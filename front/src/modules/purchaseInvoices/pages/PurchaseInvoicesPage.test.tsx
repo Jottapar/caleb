@@ -2452,7 +2452,9 @@ it("el proveedor al registrar una compra busca en el backend solo activos", asyn
   expect(within(dialog).getByRole("combobox", { name: "Proveedor" })).toHaveValue(
     "Distribuidora Uno",
   );
-  const ultima = peticiones.at(-1);
+  // La peticion de lo que se escribio. No es la ultima: al elegir, el selector vuelve a buscar
+  // sin texto, para que al reabrir la lista se vean los demas (code review de la 2r).
+  const ultima = peticiones.find((params) => params.get("search") === "Distribuidora Uno");
   expect(ultima?.get("tipo")).toBe("proveedor");
   expect(ultima?.get("activo")).toBe("true");
   expect(ultima?.get("search")).toBe("Distribuidora Uno");

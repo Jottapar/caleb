@@ -13,6 +13,9 @@ export function useFindThirdPartyByDocument(tipo: ThirdPartyType) {
   return (documento: string): Promise<ThirdParty | null> =>
     queryClient.fetchQuery({
       queryKey: ["third-parties", "document", { tipo, documento }],
+      // Siempre pregunta: un «no existe» de hace un momento puede ya no ser cierto (otro usuario
+      // lo creo). Sin esto valdria el staleTime global de 30 segundos.
+      staleTime: 0,
       queryFn: () =>
         api
           .get<ThirdPartyPage>("/third-parties", { params: { tipo, page: 1, documento } })

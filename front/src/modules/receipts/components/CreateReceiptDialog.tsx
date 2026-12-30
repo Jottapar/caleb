@@ -102,6 +102,8 @@ export function CreateReceiptDialog({
   const [documentoBuscado, setDocumentoBuscado] = useState("");
   // El documento de la última búsqueda sin resultado ("" = no hay aviso que mostrar).
   const [documentoNoEncontrado, setDocumentoNoEncontrado] = useState("");
+  // La búsqueda por documento va al backend y puede fallar (red, sesión, servidor)
+  const [errorBusqueda, setErrorBusqueda] = useState(false);
 
   const findByDocument = useFindThirdPartyByDocument("cliente");
 
@@ -114,7 +116,14 @@ export function CreateReceiptDialog({
     if (!documento) {
       return;
     }
-    const encontrado = await findByDocument(documento);
+    setErrorBusqueda(false);
+    let encontrado: ThirdParty | null;
+    try {
+      encontrado = await findByDocument(documento);
+    } catch {
+      setErrorBusqueda(true);
+      return;
+    }
     if (encontrado) {
       onClienteChange(encontrado);
       setDocumentoNoEncontrado("");
@@ -266,6 +275,7 @@ export function CreateReceiptDialog({
                     label="Cliente"
                     placeholder="Selecciona un cliente"
                     tipo="cliente"
+                    required
                     selected={cliente}
                     onSelect={onClienteChange}
                   />
@@ -287,6 +297,7 @@ export function CreateReceiptDialog({
                         setDocumentoBuscado(event.target.value);
                         // Un aviso de otra búsqueda ya no aplica a lo que se está escribiendo
                         setDocumentoNoEncontrado("");
+                        setErrorBusqueda(false);
                       }}
                       onKeyDown={(event) => {
                         if (event.key === "Enter") {
@@ -304,6 +315,12 @@ export function CreateReceiptDialog({
                     Buscar
                   </Button>
                 </HStack>
+
+                {errorBusqueda && (
+                  <Text color="fg.error">
+                    No pudimos buscar el documento. Intenta de nuevo.
+                  </Text>
+                )}
 
                 {documentoNoEncontrado && !cliente && (
                   <Text color="fg.muted">
