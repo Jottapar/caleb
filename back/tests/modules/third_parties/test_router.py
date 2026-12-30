@@ -1173,3 +1173,19 @@ def test_search_treats_percent_and_underscore_as_letters(logged_in_client, searc
     nombres = [t["nombre"] for t in _list(logged_in_client, search=search)]
 
     assert nombres == esperado
+
+
+# ---------- filtrar por documento exacto (historia 2r) ----------
+
+
+@pytest.mark.parametrize("documento", ["123", " 123 "])
+def test_list_filters_by_exact_document(logged_in_client, documento):
+    # Exacto como en la 4i: "1234" y "1.23" no son "123". Los espacios de los extremos no cuentan,
+    # porque el documento se guarda sin ellos.
+    _create(logged_in_client, nombre="Carlos", documento="123")
+    _create(logged_in_client, nombre="Diana", documento="1234")
+    _create(logged_in_client, nombre="Elena", documento="1.23")
+
+    nombres = [t["nombre"] for t in _list(logged_in_client, documento=documento)]
+
+    assert nombres == ["Carlos"]

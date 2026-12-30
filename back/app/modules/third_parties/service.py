@@ -161,11 +161,17 @@ def list_deleted_third_parties(session: Session, empresa_id: int) -> list[ThirdP
 
 
 def list_third_parties(
-    session: Session, empresa_id: int, page: int, tipo: str, search: str, activo: bool | None
+    session: Session,
+    empresa_id: int,
+    page: int,
+    tipo: str,
+    search: str,
+    activo: bool | None,
+    documento: str,
 ) -> tuple[list[ThirdParty], int]:
     """Una pagina de los terceros de un tipo, ordenados por nombre, y cuantos hay en total.
-    `search` filtra por parte del nombre y `activo`, si viene, por activos o inactivos; el total
-    cuenta solo los que coinciden."""
+    `search` filtra por parte del nombre, `activo`, si viene, por activos o inactivos, y
+    `documento`, si viene, por el documento exacto; el total cuenta solo los que coinciden."""
     if tipo not in VALID_TYPES:
         raise BusinessError(f"Tipo de tercero invalido: {tipo}")
     query = active_third_parties().where(
@@ -179,6 +185,10 @@ def list_third_parties(
                 func.unaccent(contains_pattern(search.strip())), escape="\\"
             )
         )
+    if documento.strip():
+        # Exacto y sin los espacios de los extremos, como se guarda (historia 2k): "123" no
+        # encuentra "1234" ni "1.23".
+        query = query.where(ThirdParty.documento == documento.strip())
     if activo is not None:
         query = query.where(ThirdParty.activo == activo)
     total = session.exec(select(func.count()).select_from(query.subquery())).one()

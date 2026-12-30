@@ -32,8 +32,12 @@ def list_third_parties(
     search: str = "",
     # Opcional: sin el salen activos e inactivos juntos.
     activo: bool | None = None,
+    # Opcional: el documento exacto, para el «Buscar por documento» del recibo (historia 2r).
+    documento: str = "",
 ):
-    items, total = service.list_third_parties(session, empresa_id, page, tipo, search, activo)
+    items, total = service.list_third_parties(
+        session, empresa_id, page, tipo, search, activo, documento
+    )
     return Page(items=items, total=total)
 
 
