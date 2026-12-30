@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
+import { chooseThirdParty, thirdPartiesHandler } from "../../../shared/test/thirdPartyHelpers";
 import { PurchaseInvoicesPage } from "./PurchaseInvoicesPage";
 
 const PURCHASE_INVOICES_URL = "/api/v1/purchase-invoices";
@@ -62,7 +63,7 @@ const COMPRA = {
 
 function mockBase() {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([PROVEEDOR])),
+    thirdPartiesHandler([PROVEEDOR]),
     http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
     // La página pide la lista de compras (historia 8b); por defecto no hay ninguna
@@ -122,10 +123,7 @@ it("registra una compra eligiendo proveedor, agregando una línea y escribiendo 
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
-  await user.selectOptions(
-    within(dialog).getByLabelText("Proveedor"),
-    "Distribuidora Uno",
-  );
+  await chooseThirdParty(user, dialog, "Proveedor", "Distribuidora Uno");
   await user.type(
     within(dialog).getByLabelText("Número de factura"),
     "FAC-100",
@@ -201,13 +199,11 @@ it("el campo de vencimiento aparece solo cuando elijo crédito", async () => {
 
 it("el desplegable de proveedores ofrece solo los activos, y el de ítems solo productos e insumos activos", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () =>
-      HttpResponse.json([
+    thirdPartiesHandler([
         PROVEEDOR,
         { ...PROVEEDOR, id: 2, nombre: "Proveedor Inactivo", activo: false },
         { ...PROVEEDOR, id: 3, tipo: "cliente", nombre: "Un Cliente" },
       ]),
-    ),
     http.get(ITEMS_URL, () =>
       HttpResponse.json([
         HARINA,
@@ -227,16 +223,15 @@ it("el desplegable de proveedores ofrece solo los activos, y el de ítems solo p
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
-  const proveedores = within(
-    within(dialog).getByLabelText("Proveedor"),
-  ).getAllByRole("option");
+  // El selector de proveedor le pide al backend solo los activos (historia 2r)
+  await user.click(within(dialog).getByRole("combobox", { name: "Proveedor" }));
+  await within(screen.getByRole("listbox")).findByRole("option", { name: "Distribuidora Uno" });
+  const proveedores = listedItems();
+  await user.keyboard("{Escape}");
   // La lista de «Producto o insumo» se abre al hacer clic en el campo (historia 8m)
   await user.click(within(dialog).getByRole("combobox", { name: "Producto o insumo" }));
 
-  expect(proveedores.map((option) => option.textContent)).toEqual([
-    "Elige un proveedor",
-    "Distribuidora Uno",
-  ]);
+  expect(proveedores).toEqual(["Distribuidora Uno"]);
   expect(listedItems()).toEqual(["Harina", "Pan"]);
 });
 
@@ -263,10 +258,7 @@ it("un producto por botella pide «Cantidad (botellas)» y «Costo por botella»
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
-  await user.selectOptions(
-    within(dialog).getByLabelText("Proveedor"),
-    "Distribuidora Uno",
-  );
+  await chooseThirdParty(user, dialog, "Proveedor", "Distribuidora Uno");
   await user.selectOptions(within(dialog).getByLabelText("Condición"), "contado");
   await chooseItem(dialog, user, "Jabón");
 
@@ -297,10 +289,7 @@ it("un producto por kilo pide «Cantidad (kg)» y «Costo por kg» y la línea v
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
-  await user.selectOptions(
-    within(dialog).getByLabelText("Proveedor"),
-    "Distribuidora Uno",
-  );
+  await chooseThirdParty(user, dialog, "Proveedor", "Distribuidora Uno");
   await user.selectOptions(within(dialog).getByLabelText("Condición"), "contado");
   await chooseItem(dialog, user, "Harina");
 
@@ -320,7 +309,7 @@ it("un producto por kilo pide «Cantidad (kg)» y «Costo por kg» y la línea v
 });
 
 it("crea un proveedor desde la compra con el mismo formulario y queda elegido", async () => {
-  let terceros: unknown[] = [PROVEEDOR];
+  let terceros: (typeof PROVEEDOR)[] = [PROVEEDOR];
   let enviado: Record<string, unknown> = {};
   const NUEVO = {
     ...PROVEEDOR,
@@ -331,7 +320,7 @@ it("crea un proveedor desde la compra con el mismo formulario y queda elegido", 
   };
   mockBase();
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json(terceros)),
+    thirdPartiesHandler(() => terceros),
     http.post(THIRD_PARTIES_URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       terceros = [PROVEEDOR, NUEVO];
@@ -385,7 +374,9 @@ it("crea un proveedor desde la compra con el mismo formulario y queda elegido", 
     nombre: "Proveedor Nuevo",
   });
   await waitFor(() =>
-    expect(within(dialog).getByLabelText("Proveedor")).toHaveValue("2"),
+    expect(within(dialog).getByRole("combobox", { name: "Proveedor" })).toHaveValue(
+      "Proveedor Nuevo",
+    ),
   );
 });
 
@@ -393,10 +384,7 @@ async function fillMinimalPurchase(
   dialog: HTMLElement,
   user: ReturnType<typeof userEvent.setup>,
 ) {
-  await user.selectOptions(
-    within(dialog).getByLabelText("Proveedor"),
-    "Distribuidora Uno",
-  );
+  await chooseThirdParty(user, dialog, "Proveedor", "Distribuidora Uno");
   await user.selectOptions(
     within(dialog).getByLabelText("Condición"),
     "contado",
@@ -929,9 +917,7 @@ function compra(id: number, opciones: CompraOpciones = {}) {
 function mockLista(compras: unknown[]) {
   mockBase();
   server.use(
-    http.get(THIRD_PARTIES_URL, () =>
-      HttpResponse.json([PROVEEDOR, PROVEEDOR_INACTIVO, CLIENTE]),
-    ),
+    thirdPartiesHandler([PROVEEDOR, PROVEEDOR_INACTIVO, CLIENTE]),
     http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json(compras)),
   );
 }
@@ -1548,10 +1534,7 @@ async function chooseSupplierAndCondition(
   dialog: HTMLElement,
   user: ReturnType<typeof userEvent.setup>,
 ) {
-  await user.selectOptions(
-    within(dialog).getByLabelText("Proveedor"),
-    "Distribuidora Uno",
-  );
+  await chooseThirdParty(user, dialog, "Proveedor", "Distribuidora Uno");
   await user.selectOptions(
     within(dialog).getByLabelText("Condición"),
     "contado",
@@ -2125,7 +2108,7 @@ it("«Editar» en la fila de una compra activa muestra el número sin dejar camb
   let enviado: Record<string, unknown> = {};
   mockBase();
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([PROVEEDOR, PROVEEDOR_TRES])),
+    thirdPartiesHandler([PROVEEDOR, PROVEEDOR_TRES]),
     http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([compra])),
     http.patch(`${PURCHASE_INVOICES_URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
@@ -2148,10 +2131,12 @@ it("«Editar» en la fila de una compra activa muestra el número sin dejar camb
   const numero = within(form).getByLabelText("Número de factura");
   expect(numero).toHaveValue("FAC-100");
   expect(numero).toHaveAttribute("readonly");
-  expect(within(form).getByLabelText("Proveedor")).toHaveDisplayValue("Distribuidora Uno");
+  expect(within(form).getByRole("combobox", { name: "Proveedor" })).toHaveDisplayValue(
+    "Distribuidora Uno",
+  );
   expect(within(form).getByLabelText("Notas")).toHaveValue("Llegó una caja golpeada");
 
-  await user.selectOptions(within(form).getByLabelText("Proveedor"), "Distribuidora Tres");
+  await chooseThirdParty(user, form, "Proveedor", "Distribuidora Tres");
   const notas = within(form).getByLabelText("Notas");
   await user.clear(notas);
   await user.type(notas, "Corregida");
@@ -2177,7 +2162,7 @@ it("«Editar» en la fila de una compra activa muestra el número sin dejar camb
 it("si el backend rechaza el proveedor nuevo porque ya tiene ese número, se ve su mensaje, el formulario sigue abierto y la compra no cambia", async () => {
   mockBase();
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([PROVEEDOR, PROVEEDOR_TRES])),
+    thirdPartiesHandler([PROVEEDOR, PROVEEDOR_TRES]),
     http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([COMPRA_DETALLE])),
     http.patch(`${PURCHASE_INVOICES_URL}/:id`, () =>
       HttpResponse.json(
@@ -2191,7 +2176,7 @@ it("si el backend rechaza el proveedor nuevo porque ya tiene ese número, se ve 
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Editar" }));
   const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
-  await user.selectOptions(within(form).getByLabelText("Proveedor"), "Distribuidora Tres");
+  await chooseThirdParty(user, form, "Proveedor", "Distribuidora Tres");
   await user.click(within(form).getByRole("button", { name: "Guardar" }));
 
   expect(
@@ -2200,25 +2185,29 @@ it("si el backend rechaza el proveedor nuevo porque ya tiene ese número, se ve 
   expect(screen.getByRole("dialog", { name: "Editar compra FAC-100" })).toBeInTheDocument();
 });
 
-it("al editar, el proveedor actual inactivo aparece en el desplegable con su nombre", async () => {
+it("al corregir una compra con proveedor inactivo sigue elegido y se guarda sin cambiarlo", async () => {
   const compra = { ...COMPRA_DETALLE, tercero_id: 2, proveedor_nombre: "Distribuidora Dos" };
+  let enviado: Record<string, unknown> = {};
   mockBase();
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([PROVEEDOR, PROVEEDOR_INACTIVO])),
+    thirdPartiesHandler([PROVEEDOR, PROVEEDOR_INACTIVO]),
     http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([compra])),
+    http.patch(`${PURCHASE_INVOICES_URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(compra);
+    }),
   );
   const user = userEvent.setup();
 
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Editar" }));
   const form = await screen.findByRole("dialog", { name: "Editar compra FAC-100" });
-  const proveedor = within(form).getByLabelText("Proveedor");
 
-  expect(proveedor).toHaveDisplayValue("Distribuidora Dos");
-  expect(within(proveedor).getAllByRole("option").map((option) => option.textContent)).toEqual([
-    "Distribuidora Uno",
+  expect(within(form).getByRole("combobox", { name: "Proveedor" })).toHaveDisplayValue(
     "Distribuidora Dos",
-  ]);
+  );
+  await user.click(within(form).getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(enviado).toMatchObject({ tercero_id: 2 }));
 });
 
 // Historia 8n: corregir las líneas y el impuesto de una compra
@@ -2452,4 +2441,34 @@ it("si el backend rechaza la eliminación, se ve su mensaje y la confirmación s
     await within(confirmacion).findByText("Compra con id 1 no encontrado"),
   ).toBeInTheDocument();
   expect(screen.getByRole("alertdialog", { name: "Eliminar compra FAC-100" })).toBeInTheDocument();
+});
+
+// ---------- el proveedor se busca escribiendo (historia 2r) ----------
+
+it("el proveedor al registrar una compra busca en el backend solo activos", async () => {
+  const peticiones: URLSearchParams[] = [];
+  mockBase();
+  server.use(
+    http.get(THIRD_PARTIES_URL, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      // Sin pagina la pide el filtro por proveedor de la lista, que hasta la 2s espera la lista
+      if (!params.has("page")) {
+        return HttpResponse.json([PROVEEDOR]);
+      }
+      peticiones.push(params);
+      return HttpResponse.json({ items: [PROVEEDOR], total: 1 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  await chooseThirdParty(user, dialog, "Proveedor", "Distribuidora Uno");
+
+  expect(within(dialog).getByRole("combobox", { name: "Proveedor" })).toHaveValue(
+    "Distribuidora Uno",
+  );
+  const ultima = peticiones.at(-1);
+  expect(ultima?.get("tipo")).toBe("proveedor");
+  expect(ultima?.get("activo")).toBe("true");
+  expect(ultima?.get("search")).toBe("Distribuidora Uno");
 });

@@ -9,7 +9,7 @@ import {
 import { useState, type FormEvent } from "react";
 
 import type { ExpenseType } from "../../expenseTypes";
-import type { ThirdParty } from "../../thirdParties";
+import { ThirdPartyCombobox, type ThirdPartyOption } from "../../thirdParties";
 import type { Expense, ExpenseCreate } from "../types";
 
 type Props = {
@@ -17,7 +17,6 @@ type Props = {
   // no se puede cambiar y no aparecen ni «Documento» ni «Condición»
   expense?: Expense;
   expenseTypes: ExpenseType[];
-  creditors: ThirdParty[];
   // `documento` es el archivo elegido en «Documento», o null si no se eligió ninguno
   onSubmit: (data: ExpenseCreate, documento: File | null) => void;
   isSubmitting: boolean;
@@ -26,7 +25,6 @@ type Props = {
 
 const EMPTY = {
   tipoGastoId: "",
-  terceroId: "",
   numeroDocumento: "",
   descripcion: "",
   monto: "",
@@ -42,7 +40,6 @@ function initialValues(expense?: Expense) {
   }
   return {
     tipoGastoId: String(expense.tipo_gasto_id),
-    terceroId: String(expense.tercero_id),
     numeroDocumento: expense.numero_documento,
     descripcion: expense.descripcion,
     // "200000.00" → "200000": el campo solo acepta dígitos
@@ -56,7 +53,6 @@ function initialValues(expense?: Expense) {
 export function ExpenseForm({
   expense,
   expenseTypes,
-  creditors,
   onSubmit,
   isSubmitting,
   errorMessage,
@@ -64,6 +60,11 @@ export function ExpenseForm({
   const [values, setValues] = useState(() => initialValues(expense));
   const editing = expense !== undefined;
   const [documento, setDocumento] = useState<File | null>(null);
+  // Al editar empieza con el acreedor que ya tiene el gasto, con el nombre que el gasto trae:
+  // aunque hoy esté inactivo se puede mantener (el backend solo valida el acreedor si cambia).
+  const [creditor, setCreditor] = useState<ThirdPartyOption | null>(
+    expense ? { id: expense.tercero_id, nombre: expense.tercero_nombre } : null,
+  );
 
   function change(field: keyof typeof EMPTY, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -75,7 +76,9 @@ export function ExpenseForm({
     onSubmit(
       {
         tipo_gasto_id: Number(values.tipoGastoId),
-        tercero_id: Number(values.terceroId),
+        // Sin acreedor elegido viaja 0, como antes viajaba el desplegable vacío: lo rechaza el
+        // backend, que es quien valida los obligatorios
+        tercero_id: creditor?.id ?? 0,
         numero_documento: values.numeroDocumento,
         descripcion: values.descripcion,
         monto: values.monto,
@@ -125,22 +128,15 @@ export function ExpenseForm({
           />
         </Field.Root>
 
-        <Field.Root>
-          <Field.Label>Acreedor</Field.Label>
-          <NativeSelect.Root>
-            <NativeSelect.Field
-              value={values.terceroId}
-              onChange={(event) => change("terceroId", event.target.value)}
-            >
-              <option value="">Elige un acreedor</option>
-              {creditors.map((creditor) => (
-                <option key={creditor.id} value={creditor.id}>
-                  {creditor.nombre}
-                </option>
-              ))}
-            </NativeSelect.Field>
-          </NativeSelect.Root>
-        </Field.Root>
+        {/* Solo activos, como el proveedor de la compra */}
+        <ThirdPartyCombobox
+          label="Acreedor"
+          placeholder="Elige un acreedor"
+          tipo="acreedor"
+          onlyActive
+          selected={creditor}
+          onSelect={setCreditor}
+        />
 
         <Field.Root>
           <Field.Label>Descripción</Field.Label>

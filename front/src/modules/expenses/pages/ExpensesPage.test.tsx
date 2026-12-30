@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
+import { chooseThirdParty, thirdPartiesHandler } from "../../../shared/test/thirdPartyHelpers";
 import { ExpensesPage } from "./ExpensesPage";
 
 const URL = "/api/v1/expenses";
@@ -41,7 +42,7 @@ const GASTO = {
 function serve(gastos: unknown[] = []) {
   server.use(
     http.get("/api/v1/expense-types", () => HttpResponse.json(TIPOS)),
-    http.get("/api/v1/third-parties", () => HttpResponse.json(TERCEROS)),
+    thirdPartiesHandler(TERCEROS),
     http.get(URL, () => HttpResponse.json(gastos)),
   );
 }
@@ -57,7 +58,8 @@ async function openDialog(user: ReturnType<typeof userEvent.setup>) {
     await screen.findByRole("button", { name: "Registrar gasto" }),
   );
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByRole("option", { name: "Arrendador" });
+  // El formulario aparece cuando llegan los tipos de gasto
+  await within(dialog).findByRole("option", { name: "Marketing" });
   return dialog;
 }
 
@@ -67,10 +69,7 @@ async function fillAndSubmit(
 ) {
   await user.type(within(dialog).getByLabelText("Fecha"), "2026-12-01");
   await user.type(within(dialog).getByLabelText("Número de factura"), "FE-100");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Acreedor"),
-    "Arrendador",
-  );
+  await chooseThirdParty(user, dialog, "Acreedor", "Arrendador");
   await user.type(
     within(dialog).getByLabelText("Descripción"),
     "Pauta en redes",
@@ -196,16 +195,26 @@ it("muestra un mensaje cuando la lista no carga", async () => {
 
 // ---------- Registrar (historia 10), ahora dentro del diálogo ----------
 
-it("solo ofrece acreedores activos en el desplegable", async () => {
+it("el acreedor al registrar un gasto busca en el backend solo activos", async () => {
   serve();
+  const peticiones: URLSearchParams[] = [];
+  server.use(
+    http.get("/api/v1/third-parties", ({ request }) => {
+      const params = new globalThis.URL(request.url).searchParams;
+      peticiones.push(params);
+      return HttpResponse.json({ items: [TERCEROS[0]], total: 1 });
+    }),
+  );
   const user = userEvent.setup();
 
   const dialog = await openDialog(user);
+  await chooseThirdParty(user, dialog, "Acreedor", "Arrendador");
 
-  const nombres = within(within(dialog).getByLabelText("Acreedor"))
-    .getAllByRole("option")
-    .map((option) => option.textContent);
-  expect(nombres).toEqual(["Elige un acreedor", "Arrendador"]);
+  expect(within(dialog).getByRole("combobox", { name: "Acreedor" })).toHaveValue("Arrendador");
+  const ultima = peticiones.at(-1);
+  expect(ultima?.get("tipo")).toBe("acreedor");
+  expect(ultima?.get("activo")).toBe("true");
+  expect(ultima?.get("search")).toBe("Arrendador");
 });
 
 it("muestra el mensaje de la API cuando rechaza el gasto", async () => {
@@ -285,10 +294,7 @@ it("registra un gasto a crédito con su vencimiento", async () => {
   const dialog = await openDialog(user);
   await user.type(within(dialog).getByLabelText("Fecha"), "2026-12-01");
   await user.type(within(dialog).getByLabelText("Número de factura"), "FE-100");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Acreedor"),
-    "Arrendador",
-  );
+  await chooseThirdParty(user, dialog, "Acreedor", "Arrendador");
   await user.type(
     within(dialog).getByLabelText("Descripción"),
     "Pauta en redes",
@@ -586,7 +592,8 @@ async function openEdit(user: ReturnType<typeof userEvent.setup>) {
     await screen.findByRole("button", { name: "Editar FE-100" }),
   );
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByRole("option", { name: "Arrendador" });
+  // El formulario aparece cuando llegan los tipos de gasto
+  await within(dialog).findByRole("option", { name: "Marketing" });
   return dialog;
 }
 
@@ -601,7 +608,7 @@ it("«Editar» abre el formulario con los datos del gasto y la factura sin poder
     "FE-100",
   );
   expect(within(dialog).getByLabelText("Número de factura")).toBeDisabled();
-  expect(within(dialog).getByLabelText("Acreedor")).toHaveValue("10");
+  expect(within(dialog).getByRole("combobox", { name: "Acreedor" })).toHaveValue("Arrendador");
   expect(within(dialog).getByLabelText("Descripción")).toHaveValue(
     "Pauta en redes",
   );
@@ -673,21 +680,25 @@ it("muestra el motivo del backend cuando rechaza la edición", async () => {
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 
-it("al editar, el acreedor actual aparece aunque esté inactivo", async () => {
-  serve([{ ...GASTO, tercero_id: 11, tercero_nombre: "Acreedor inactivo" }]);
+it("al corregir un gasto con acreedor inactivo sigue elegido y se guarda sin cambiarlo", async () => {
+  const gasto = { ...GASTO, tercero_id: 11, tercero_nombre: "Acreedor inactivo" };
+  serve([gasto]);
+  let enviado: Record<string, unknown> = {};
+  server.use(
+    http.patch(`${URL}/:id`, async ({ request }) => {
+      enviado = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(gasto);
+    }),
+  );
   const user = userEvent.setup();
 
   const dialog = await openEdit(user);
 
-  const nombres = within(within(dialog).getByLabelText("Acreedor"))
-    .getAllByRole("option")
-    .map((option) => option.textContent);
-  expect(nombres).toEqual([
-    "Elige un acreedor",
-    "Arrendador",
+  expect(within(dialog).getByRole("combobox", { name: "Acreedor" })).toHaveValue(
     "Acreedor inactivo",
-  ]);
-  expect(within(dialog).getByLabelText("Acreedor")).toHaveValue("11");
+  );
+  await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
+  await waitFor(() => expect(enviado).toMatchObject({ tercero_id: 11 }));
 });
 
 it("al editar un gasto a crédito, el vencimiento se corrige y se envía", async () => {

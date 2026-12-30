@@ -20,6 +20,7 @@ import { useCompany } from "../../company";
 import { useItems } from "../../items/hooks/useItems";
 import { useTaxes } from "../../taxes";
 import { useTechnicalSheets } from "../../technicalSheets";
+import type { ThirdParty } from "../../thirdParties";
 import { useThirdParties } from "../../thirdParties/hooks/useThirdParties";
 import { CreateReceiptDialog } from "../components/CreateReceiptDialog";
 import { PrintReceiptDialog } from "../components/PrintReceiptDialog";
@@ -89,7 +90,8 @@ export function ReceiptsPage() {
   const createReceipt = useCreateReceipt();
   const cancelReceipt = useCancelReceipt();
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
-  const [terceroId, setTerceroId] = useState("");
+  // El cliente elegido en «Crear Recibo», completo: la ventana muestra sus datos para confirmar
+  const [cliente, setCliente] = useState<ThirdParty | null>(null);
   const [condicion, setCondicion] = useState("");
   const [fechaVencimiento, setFechaVencimiento] = useState("");
   const [cartLines, setCartLines] = useState<ReceiptCartLine[]>([]);
@@ -180,7 +182,7 @@ export function ReceiptsPage() {
 
   function handleOpenCreateDialog() {
     // Cliente y condición empiezan vacíos para obligar al usuario a elegirlos
-    setTerceroId("");
+    setCliente(null);
     setCondicion("");
     setFechaVencimiento("");
     setIsCreateDialogOpen(true);
@@ -231,9 +233,13 @@ export function ReceiptsPage() {
   }
 
   function handleConfirmCreate() {
+    // El boton de crear solo se habilita con un cliente elegido
+    if (!cliente) {
+      return;
+    }
     createReceipt.mutate(
       {
-        terceroId: Number(terceroId),
+        terceroId: cliente.id,
         lineas: cartLines,
         condicion,
         fechaVencimiento,
@@ -319,12 +325,11 @@ export function ReceiptsPage() {
 
       {isCreateDialogOpen && (
         <CreateReceiptDialog
-          thirdParties={clientes}
           items={vendibles}
           sheets={fichasVendibles}
           taxes={taxes.data ?? []}
-          terceroId={terceroId}
-          onTerceroChange={setTerceroId}
+          cliente={cliente}
+          onClienteChange={setCliente}
           condicion={condicion}
           onCondicionChange={setCondicion}
           fechaVencimiento={fechaVencimiento}

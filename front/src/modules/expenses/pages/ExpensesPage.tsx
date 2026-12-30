@@ -5,7 +5,6 @@ import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { normalizeText } from "../../../shared/lib/normalizeText";
 import { useExpenseTypes } from "../../expenseTypes";
-import { useThirdParties } from "../../thirdParties";
 import { ExpenseFilters } from "../components/ExpenseFilters";
 import { ExpenseForm } from "../components/ExpenseForm";
 import { ExpenseTable } from "../components/ExpenseTable";
@@ -61,7 +60,6 @@ function filterExpenses(gastos: Expense[], filters: ExpenseFilterValues) {
 export function ExpensesPage() {
   const expenses = useExpenses();
   const expenseTypes = useExpenseTypes();
-  const thirdParties = useThirdParties();
   const createExpense = useCreateExpense();
   const uploadDocument = useUploadExpenseDocument();
   const removeDocument = useRemoveExpenseDocument();
@@ -79,19 +77,6 @@ export function ExpensesPage() {
   const [filters, setFilters] = useState(NO_FILTERS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-
-  // Un gasto solo se le registra a un acreedor activo, igual que la compra con los proveedores
-  const creditors = (thirdParties.data ?? []).filter(
-    (thirdParty) => thirdParty.tipo === "acreedor" && thirdParty.activo,
-  );
-
-  // Al editar se ofrece también el acreedor actual, aunque esté inactivo: así el gasto se corrige
-  // sin cambiarlo (el backend solo valida el acreedor si cambia), como en compras
-  const editCreditors = (thirdParties.data ?? []).filter(
-    (thirdParty) =>
-      (thirdParty.tipo === "acreedor" && thirdParty.activo) ||
-      thirdParty.id === editing?.tercero_id,
-  );
 
   // La lista ya llega ordenada del backend; aquí se filtra y se corta la página
   const todosLosGastos = expenses.data ?? [];
@@ -315,20 +300,18 @@ export function ExpensesPage() {
                 <Dialog.Title>Editar gasto</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
-                {(expenseTypes.isPending || thirdParties.isPending) && (
+                {expenseTypes.isPending && (
                   <Text color="fg.muted">Cargando el formulario…</Text>
                 )}
-                {(expenseTypes.isError || thirdParties.isError) && (
+                {expenseTypes.isError && (
                   <Text color="fg.error">
-                    No pudimos cargar los tipos de gasto o los acreedores.
-                    Intenta de nuevo.
+                    No pudimos cargar los tipos de gasto. Intenta de nuevo.
                   </Text>
                 )}
-                {expenseTypes.data && thirdParties.data && (
+                {expenseTypes.data && (
                   <ExpenseForm
                     expense={editing}
                     expenseTypes={expenseTypes.data}
-                    creditors={editCreditors}
                     // Solo viaja lo que se corrige: la factura y la condición no se editan.
                     // El formulario trae el vencimiento solo a crédito.
                     onSubmit={(data) =>
@@ -374,19 +357,17 @@ export function ExpensesPage() {
                 <Dialog.Title>Registrar gasto</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
-                {(expenseTypes.isPending || thirdParties.isPending) && (
+                {expenseTypes.isPending && (
                   <Text color="fg.muted">Cargando el formulario…</Text>
                 )}
-                {(expenseTypes.isError || thirdParties.isError) && (
+                {expenseTypes.isError && (
                   <Text color="fg.error">
-                    No pudimos cargar los tipos de gasto o los acreedores.
-                    Intenta de nuevo.
+                    No pudimos cargar los tipos de gasto. Intenta de nuevo.
                   </Text>
                 )}
-                {expenseTypes.data && thirdParties.data && (
+                {expenseTypes.data && (
                   <ExpenseForm
                     expenseTypes={expenseTypes.data}
-                    creditors={creditors}
                     onSubmit={(data, documento) => {
                       createExpense.reset();
                       setDocumentWarning(null);

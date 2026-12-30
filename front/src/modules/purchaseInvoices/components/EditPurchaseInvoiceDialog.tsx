@@ -19,12 +19,12 @@ import type {
   PurchaseInvoiceCartLine,
   PurchaseInvoiceUpdate,
 } from "../types";
+import { ThirdPartyCombobox, type ThirdPartyOption } from "../../thirdParties";
 import { ProductCombobox } from "./ProductCombobox";
 import { PurchaseLinesTable } from "./PurchaseLinesTable";
 
 type Props = {
   purchaseInvoice: PurchaseInvoice;
-  suppliers: { id: number; nombre: string }[];
   items: Item[]; // solo productos e insumos activos, para agregar una línea
   onSave: (data: PurchaseInvoiceUpdate) => void;
   onClose: () => void;
@@ -36,14 +36,18 @@ type Props = {
 // 8n). El número de factura se ve pero no se edita, porque identifica la compra.
 export function EditPurchaseInvoiceDialog({
   purchaseInvoice,
-  suppliers,
   items,
   onSave,
   onClose,
   isSubmitting,
   errorMessage,
 }: Props) {
-  const [terceroId, setTerceroId] = useState(purchaseInvoice.tercero_id.toString());
+  // Empieza con el proveedor que ya tiene la compra, con el nombre que ella trae: aunque hoy esté
+  // inactivo o eliminado se puede mantener (decisión del 2026-12-18), y la búsqueda no lo traería.
+  const [supplier, setSupplier] = useState<ThirdPartyOption>({
+    id: purchaseInvoice.tercero_id,
+    nombre: purchaseInvoice.proveedor_nombre,
+  });
   const [notas, setNotas] = useState(purchaseInvoice.notas);
   // A contado el vencimiento es la fecha de la compra y no se escribe: el campo empieza vacío
   const [condicion, setCondicion] = useState(purchaseInvoice.condicion);
@@ -105,7 +109,7 @@ export function EditPurchaseInvoiceDialog({
 
   function handleSave() {
     onSave({
-      tercero_id: Number(terceroId),
+      tercero_id: supplier.id,
       notas,
       impuestos_total: impuestosTotal || "0",
       lineas: lineas.map((linea) => ({
@@ -134,21 +138,15 @@ export function EditPurchaseInvoiceDialog({
                 <Field.Label>Número de factura</Field.Label>
                 <Input value={purchaseInvoice.numero_documento} readOnly />
               </Field.Root>
-              <Field.Root>
-                <Field.Label>Proveedor</Field.Label>
-                <NativeSelect.Root>
-                  <NativeSelect.Field
-                    value={terceroId}
-                    onChange={(event) => setTerceroId(event.target.value)}
-                  >
-                    {suppliers.map((supplier) => (
-                      <option key={supplier.id} value={supplier.id}>
-                        {supplier.nombre}
-                      </option>
-                    ))}
-                  </NativeSelect.Field>
-                </NativeSelect.Root>
-              </Field.Root>
+              {/* Para cambiarlo, solo se ofrecen activos */}
+              <ThirdPartyCombobox
+                label="Proveedor"
+                placeholder="Elige un proveedor"
+                tipo="proveedor"
+                onlyActive
+                selected={supplier}
+                onSelect={setSupplier}
+              />
               <Field.Root>
                 <Field.Label>Notas</Field.Label>
                 <Textarea value={notas} onChange={(event) => setNotas(event.target.value)} />

@@ -163,14 +163,6 @@ export function PurchaseInvoicesPage() {
   const proveedores = (thirdParties.data ?? []).filter(
     (tercero) => tercero.tipo === "proveedor",
   );
-  // Para registrar solo sirven los activos; para filtrar, también los inactivos
-  const suppliers = proveedores.filter((tercero) => tercero.activo);
-  // Al editar (historia 8d): los activos y el que ya tiene la compra, aunque hoy esté inactivo o
-  // eliminado; se puede mantener (decisión del 2026-12-18). Su nombre es el que trae la compra.
-  const editSuppliers =
-    editing && !suppliers.some((supplier) => supplier.id === editing.tercero_id)
-      ? [...suppliers, { id: editing.tercero_id, nombre: editing.proveedor_nombre }]
-      : suppliers;
   // Se compran productos e insumos por igual: solo cuenta que estén activos
   const activeItems = (items.data ?? []).filter((item) => item.activo);
 
@@ -324,7 +316,6 @@ export function PurchaseInvoicesPage() {
       {editing && (
         <EditPurchaseInvoiceDialog
           purchaseInvoice={editing}
-          suppliers={editSuppliers}
           items={activeItems}
           onSave={handleSaveEdit}
           onClose={() => setEditing(null)}
@@ -424,7 +415,6 @@ export function PurchaseInvoicesPage() {
       )}
       {creating && (
         <CreatePurchaseInvoiceDialog
-          suppliers={suppliers}
           items={activeItems}
           onConfirm={handleConfirm}
           onClose={() => setCreating(false)}

@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
+import { chooseThirdParty, thirdPartiesHandler } from "../../../shared/test/thirdPartyHelpers";
 import { ReceiptsPage } from "./ReceiptsPage";
 
 const RECEIPTS_URL = "/api/v1/receipts";
@@ -143,7 +144,7 @@ it("muestra un mensaje cuando no hay recibos registrados todavía", async () => 
 it("crea un recibo eligiendo un cliente y agregando un producto al carrito", async () => {
   let recibos: unknown[] = [];
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json(recibos)),
     http.post(RECEIPTS_URL, async ({ request }) => {
@@ -172,10 +173,7 @@ it("crea un recibo eligiendo un cliente y agregando un producto al carrito", asy
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(
-    within(dialog).getByLabelText(/cliente/i),
-    "Cliente Uno",
-  );
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.selectOptions(within(dialog).getByLabelText(/producto/i), "Pan");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -193,7 +191,7 @@ it("crea un recibo eligiendo un cliente y agregando un producto al carrito", asy
 
 it("muestra el campo de vencimiento solo cuando elijo crédito en el desplegable", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
   );
@@ -217,7 +215,7 @@ it("muestra el campo de vencimiento solo cuando elijo crédito en el desplegable
 it("crea un recibo a crédito con su fecha de vencimiento", async () => {
   let body: Record<string, unknown> = {};
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.post(RECEIPTS_URL, async ({ request }) => {
@@ -233,10 +231,7 @@ it("crea un recibo a crédito con su fecha de vencimiento", async () => {
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(
-    within(dialog).getByLabelText(/cliente/i),
-    "Cliente Uno",
-  );
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.selectOptions(within(dialog).getByLabelText(/producto/i), "Pan");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -256,7 +251,7 @@ it("crea un recibo a crédito con su fecha de vencimiento", async () => {
 
 it("quita una línea del carrito antes de confirmar", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
   );
@@ -277,7 +272,7 @@ it("quita una línea del carrito antes de confirmar", async () => {
 
 function mockBase(extra: ReturnType<typeof http.get>[] = []) {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
@@ -293,7 +288,7 @@ it("el cliente y la condición empiezan vacíos y sin ellos no se puede crear el
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
 
-  expect(within(dialog).getByLabelText(/cliente/i)).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("");
   expect(within(dialog).getByLabelText(/condición/i)).toHaveValue("");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -301,10 +296,7 @@ it("el cliente y la condición empiezan vacíos y sin ellos no se puede crear el
   expect(crear).toBeDisabled();
 
   // Con cliente pero sin condición, sigue deshabilitado
-  await user.selectOptions(
-    within(dialog).getByLabelText(/cliente/i),
-    "Cliente Uno",
-  );
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   expect(crear).toBeDisabled();
   await user.selectOptions(
     within(dialog).getByLabelText(/condición/i),
@@ -321,10 +313,7 @@ it("al elegir un cliente muestra su documento, correo, teléfono y dirección", 
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).queryByText(/900123456/)).not.toBeInTheDocument();
-  await user.selectOptions(
-    within(dialog).getByLabelText(/cliente/i),
-    "Cliente Uno",
-  );
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
 
   expect(within(dialog).getByText(/900123456/)).toBeInTheDocument();
   expect(within(dialog).getByText(/uno@correo\.com/)).toBeInTheDocument();
@@ -333,7 +322,7 @@ it("al elegir un cliente muestra su documento, correo, teléfono y dirección", 
 });
 
 it("crea un cliente desde el recibo con el mismo formulario y queda elegido", async () => {
-  let terceros: unknown[] = [CLIENTE];
+  let terceros: (typeof CLIENTE)[] = [CLIENTE];
   let enviado: Record<string, unknown> = {};
   const NUEVO = {
     id: 2,
@@ -347,7 +336,7 @@ it("crea un cliente desde el recibo con el mismo formulario y queda elegido", as
     cuenta_bancaria: null,
   };
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json(terceros)),
+    thirdPartiesHandler(() => terceros),
     http.post(THIRD_PARTIES_URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       terceros = [CLIENTE, NUEVO];
@@ -403,7 +392,7 @@ it("crea un cliente desde el recibo con el mismo formulario y queda elegido", as
     ).not.toBeInTheDocument(),
   );
   expect(enviado).toMatchObject({ tipo: "cliente", nombre: "Cliente Nuevo" });
-  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("2");
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("Cliente Nuevo");
   expect(within(dialog).getByText(/800111222/)).toBeInTheDocument();
 });
 
@@ -420,7 +409,7 @@ it("busca un cliente por su documento y queda elegido con sus datos a la vista",
   );
   await user.click(within(dialog).getByRole("button", { name: "Buscar" }));
 
-  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("1");
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("Cliente Uno");
   expect(within(dialog).getByText(/uno@correo\.com/)).toBeInTheDocument();
 });
 
@@ -436,7 +425,7 @@ it("Enter en el campo de documento también busca", async () => {
     "900123456{Enter}",
   );
 
-  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("1");
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("Cliente Uno");
 });
 
 it("el documento se busca exacto, sin los espacios de los extremos", async () => {
@@ -444,9 +433,7 @@ it("el documento se busca exacto, sin los espacios de los extremos", async () =>
   const PUNTOS = { ...CLIENTE, id: 2, nombre: "Cliente Dos", documento: "1.23" };
   const EXACTO = { ...CLIENTE, id: 3, nombre: "Cliente Tres", documento: "123" };
   server.use(
-    http.get(THIRD_PARTIES_URL, () =>
-      HttpResponse.json([CLIENTE, PUNTOS, EXACTO]),
-    ),
+    thirdPartiesHandler([CLIENTE, PUNTOS, EXACTO]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
@@ -461,7 +448,7 @@ it("el documento se busca exacto, sin los espacios de los extremos", async () =>
     "  123  {Enter}",
   );
 
-  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("3");
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("Cliente Tres");
 });
 
 it("si ningún cliente tiene el documento, avisa y ofrece Crear cliente con ese documento ya escrito", async () => {
@@ -479,7 +466,7 @@ it("si ningún cliente tiene el documento, avisa y ofrece Crear cliente con ese 
   expect(
     within(dialog).getByText("No hay un cliente con el documento 999."),
   ).toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("");
 
   await user.click(
     within(dialog).getByRole("button", { name: "Crear cliente" }),
@@ -514,9 +501,7 @@ it("Buscar no hace nada mientras el campo de documento esté vacío", async () =
   // Un cliente con el documento vacío no debe salir al buscar sin escribir nada
   const SIN_DOCUMENTO = { ...CLIENTE, id: 2, nombre: "Sin Documento", documento: "" };
   server.use(
-    http.get(THIRD_PARTIES_URL, () =>
-      HttpResponse.json([CLIENTE, SIN_DOCUMENTO]),
-    ),
+    thirdPartiesHandler([CLIENTE, SIN_DOCUMENTO]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
@@ -533,7 +518,7 @@ it("Buscar no hace nada mientras el campo de documento esté vacío", async () =
   expect(buscar).toBeDisabled();
   await user.type(campo, "   {Enter}");
   expect(buscar).toBeDisabled();
-  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("");
 
   // Con un documento escrito, se habilita
   await user.type(campo, "9");
@@ -555,7 +540,7 @@ it("el cliente creado desde la búsqueda queda elegido, con el documento que se 
     cuenta_bancaria: null,
   };
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json(terceros)),
+    thirdPartiesHandler(() => terceros),
     http.post(THIRD_PARTIES_URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       terceros = [CLIENTE, NUEVO];
@@ -607,7 +592,7 @@ it("el cliente creado desde la búsqueda queda elegido, con el documento que se 
     ).not.toBeInTheDocument(),
   );
   expect(enviado).toMatchObject({ tipo: "cliente", documento: "999" });
-  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("2");
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("Cliente Nuevo");
   // Ya hay cliente elegido: el aviso de "no encontrado" deja de tener sentido
   expect(
     within(dialog).queryByText(/No hay un cliente con el documento/),
@@ -623,7 +608,7 @@ it("un proveedor con ese documento no se encuentra como cliente", async () => {
     documento: "555",
   };
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE, PROVEEDOR])),
+    thirdPartiesHandler([CLIENTE, PROVEEDOR]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
@@ -641,7 +626,7 @@ it("un proveedor con ese documento no se encuentra como cliente", async () => {
   expect(
     within(dialog).getByText("No hay un cliente con el documento 555."),
   ).toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Cliente")).toHaveValue("");
+  expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("");
 });
 
 it("producto y cantidad están en la misma fila, junto al botón Agregar", async () => {
@@ -661,7 +646,7 @@ it("producto y cantidad están en la misma fila, junto al botón Agregar", async
 
 it("el desplegable ofrece los productos activos que se venden y las fichas activas", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () =>
       HttpResponse.json([
         PRODUCTO,
@@ -693,7 +678,7 @@ it("el desplegable ofrece los productos activos que se venden y las fichas activ
 
 it("el desplegable no ofrece las fichas que no se venden", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(SHEETS_URL, () =>
       HttpResponse.json([
@@ -720,7 +705,7 @@ it("el desplegable no ofrece las fichas que no se venden", async () => {
 it("vende una ficha: la agrega al carrito y envía lineas_fichas", async () => {
   let body: Record<string, unknown> = {};
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
@@ -735,10 +720,7 @@ it("vende una ficha: la agrega al carrito y envía lineas_fichas", async () => {
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(
-    within(dialog).getByLabelText("Cliente"),
-    "Cliente Uno",
-  );
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.selectOptions(
     await within(dialog).findByLabelText("Producto"),
     "Corte completo (ficha F-0001)",
@@ -767,7 +749,7 @@ it("vende una ficha: la agrega al carrito y envía lineas_fichas", async () => {
 
 it("un producto y una ficha con el mismo id no se confunden en el carrito", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])), // id 1
     http.get(SHEETS_URL, () => HttpResponse.json([FICHA])), // id 1
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
@@ -878,7 +860,7 @@ it("escanear dos veces el mismo producto deja una sola línea con cantidad 2, y 
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByLabelText("Producto");
-  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
 
@@ -900,7 +882,7 @@ it("el código se busca exacto, sin los espacios de los extremos", async () => {
   // P-00011 empieza igual que P-0001: son productos distintos y no se confunden.
   const PARECIDO = { ...PRODUCTO, id: 2, codigo: "P-00011", nombre: "Pan grande" };
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PARECIDO, PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
@@ -935,7 +917,7 @@ it("un código que no existe avisa con el código escrito y no agrega nada", asy
 
 it("el código de un producto inactivo, de uno que no se vende o de una ficha que no se vende avisa y no agrega nada", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () =>
       HttpResponse.json([
         PRODUCTO,
@@ -1000,10 +982,7 @@ it("debajo del botón dice qué falta para crear el recibo", async () => {
     ),
   ).toBeInTheDocument();
 
-  await user.selectOptions(
-    within(dialog).getByLabelText(/cliente/i),
-    "Cliente Uno",
-  );
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.selectOptions(
     within(dialog).getByLabelText(/condición/i),
     "credito",
@@ -1023,7 +1002,7 @@ it("debajo del botón dice qué falta para crear el recibo", async () => {
 
 it("el detalle del recibo muestra también las fichas vendidas", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(RECEIPTS_URL, () =>
       HttpResponse.json([
         {
@@ -1058,7 +1037,7 @@ it("el detalle del recibo muestra también las fichas vendidas", async () => {
 
 it("muestra el error del backend si el servidor rechaza el recibo", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.post(RECEIPTS_URL, () =>
@@ -1077,10 +1056,7 @@ it("muestra el error del backend si el servidor rechaza el recibo", async () => 
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
   await user.selectOptions(within(dialog).getByLabelText(/producto/i), "Pan");
-  await user.selectOptions(
-    within(dialog).getByLabelText(/cliente/i),
-    "Cliente Uno",
-  );
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "20");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.selectOptions(
@@ -1099,7 +1075,7 @@ it("muestra el error del backend si el servidor rechaza el recibo", async () => 
 
 it("muestra la lista de recibos con su número", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
@@ -1111,7 +1087,7 @@ it("muestra la lista de recibos con su número", async () => {
 
 it("muestra el detalle completo de un recibo al hacer clic en Ver", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
@@ -1136,7 +1112,7 @@ it("muestra el detalle completo de un recibo al hacer clic en Ver", async () => 
 
 it("la lista muestra la condición (Contado o Crédito) y si el recibo está Activo o Cancelado", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () =>
       HttpResponse.json([
@@ -1175,7 +1151,7 @@ it("la lista muestra la condición (Contado o Crédito) y si el recibo está Act
 it("cancela un recibo a crédito desde el detalle tras confirmar", async () => {
   let recibo = { ...RECIBO, condicion: "credito", saldo: "10000.00" };
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([recibo])),
     http.post(`${RECEIPTS_URL}/:id/cancel`, () => {
@@ -1207,7 +1183,7 @@ it("cancela un recibo a crédito desde el detalle tras confirmar", async () => {
 
 it("un recibo anulado no ofrece cancelar de nuevo", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () =>
       HttpResponse.json([{ ...RECIBO, estado: "anulado", condicion: "credito" }]),
@@ -1227,7 +1203,7 @@ it("un recibo anulado no ofrece cancelar de nuevo", async () => {
 it("cancela un recibo desde el detalle tras confirmar", async () => {
   let recibo = { ...RECIBO };
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([recibo])),
     http.post(`${RECEIPTS_URL}/:id/cancel`, () => {
@@ -1260,7 +1236,7 @@ it("cancela un recibo desde el detalle tras confirmar", async () => {
 
 it("no cancela el recibo si cierro el diálogo de confirmación sin confirmar", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
@@ -1287,7 +1263,7 @@ it("no cancela el recibo si cierro el diálogo de confirmación sin confirmar", 
 
 it("cierra el detalle del recibo y vuelve al listado", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
@@ -1318,7 +1294,7 @@ function recibo(id: number, terceroId = 1, fecha = "2026-11-11") {
 
 function mockLista(recibos: unknown[]) {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE, CLIENTE_DOS])),
+    thirdPartiesHandler([CLIENTE, CLIENTE_DOS]),
     http.get(RECEIPTS_URL, () => HttpResponse.json(recibos)),
   );
 }
@@ -1588,7 +1564,7 @@ it("Limpiar filtros también restablece la condición y el estado", async () => 
 it("muestra el nombre del cliente de un recibo aunque ya no esté en la lista de clientes", async () => {
   // Un cliente eliminado no sale de GET /third-parties, pero su recibo conserva el nombre.
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([])),
+    thirdPartiesHandler([]),
     http.get(RECEIPTS_URL, () =>
       HttpResponse.json([{ ...RECIBO, cliente_nombre: "Cliente Eliminado" }]),
     ),
@@ -1643,7 +1619,7 @@ it("al crear el recibo se envía el precio cambiado de cada línea", async () =>
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.selectOptions(await within(dialog).findByLabelText("Producto"), "Pan");
   await user.type(within(dialog).getByLabelText("Cantidad"), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -1692,7 +1668,7 @@ it("con un precio vacío o negativo no se puede crear el recibo y dice qué lín
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
   const crear = within(dialog).getByRole("button", { name: "Crear Recibo" });
@@ -1802,7 +1778,7 @@ it("cada línea del carrito muestra su costo unitario, su costo total y su marge
 
 it("debajo del carrito se ven el subtotal, los impuestos, el total, el costo total y el margen total", async () => {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO, CAMISA])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
@@ -1870,7 +1846,7 @@ it("una línea con el precio por debajo del costo dice «Vendes a pérdida» y e
   ]);
   const user = userEvent.setup();
   const dialog = await openCreateDialog(user);
-  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
   await addLine(user, dialog, "Pan", "1");
   const fila = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr") as HTMLElement;
@@ -1909,7 +1885,7 @@ it("el detalle del recibo muestra el costo y el margen de cada línea y del tota
     ],
   };
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([conFicha])),
   );
@@ -1940,7 +1916,7 @@ it("el detalle del recibo muestra la cantidad sin ceros de sobra", async () => {
     ],
   };
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([conDecimales])),
   );
@@ -1976,7 +1952,7 @@ async function createReceipt(
     }),
   );
   const dialog = await openCreateDialog(user);
-  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await addLine(user, dialog, "Pan", "2");
   await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
   await user.click(within(dialog).getByRole("button", { name: "Crear Recibo" }));
@@ -2197,10 +2173,10 @@ it("si el logo no carga, la hoja sale sin logo y no con una imagen rota", async 
 async function openDetail(
   user: ReturnType<typeof userEvent.setup>,
   recibo: Record<string, unknown> = RECIBO,
-  clientes: unknown[] = [CLIENTE],
+  clientes: (typeof CLIENTE)[] = [CLIENTE],
 ) {
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json(clientes)),
+    thirdPartiesHandler(clientes),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([recibo])),
   );
@@ -2270,7 +2246,7 @@ it("la hoja de un recibo activo no dice «Cancelado»", async () => {
 it("la tabla de Recibos no ofrece Resumen de pago", async () => {
   // El resumen de pago es solo de Cuentas por cobrar
   server.use(
-    http.get(THIRD_PARTIES_URL, () => HttpResponse.json([CLIENTE])),
+    thirdPartiesHandler([CLIENTE]),
     http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
@@ -2329,7 +2305,7 @@ it("la línea de producto se envía con su unidad de venta", async () => {
   const user = userEvent.setup();
   const dialog = await openCreateDialog(user);
 
-  await user.selectOptions(within(dialog).getByLabelText("Cliente"), "Cliente Uno");
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.type(within(dialog).getByLabelText("Código"), "P0040{Enter}");
   await user.type(within(dialog).getByLabelText("Código"), "P0040{Enter}");
   await user.selectOptions(within(dialog).getByLabelText(/condición/i), "contado");
@@ -2367,4 +2343,74 @@ it("al lado de Cantidad dice en qué se vende el producto elegido, para saber qu
 
   await user.selectOptions(within(dialog).getByLabelText("Producto"), "Jabón líquido");
   expect(within(cantidad.parentElement as HTMLElement).getByText("botellas")).toBeInTheDocument();
+});
+
+// ---------- el cliente se busca escribiendo (historia 2r) ----------
+
+// El backend simulado: guarda lo que pide el selector y responde los clientes que se le pasan,
+// con el total que se le diga (por defecto, cuantos son).
+function clientesBackend(clientes: unknown[], total = clientes.length) {
+  const peticiones: URLSearchParams[] = [];
+  server.use(
+    http.get(THIRD_PARTIES_URL, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      // Sin pagina la pide el filtro por cliente de la lista, que hasta la 2s espera la lista
+      if (!params.has("page")) {
+        return HttpResponse.json(clientes);
+      }
+      peticiones.push(params);
+      return HttpResponse.json({ items: clientes, total });
+    }),
+    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  return peticiones;
+}
+
+it("al escribir en Cliente muestra las coincidencias del backend y deja elegir una", async () => {
+  const peticiones = clientesBackend([CLIENTE]);
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
+
+  expect(within(dialog).getByText(/900123456/)).toBeInTheDocument();
+  const ultima = peticiones.at(-1);
+  expect(ultima?.get("tipo")).toBe("cliente");
+  expect(ultima?.get("search")).toBe("Cliente Uno");
+  // El recibo ofrece clientes activos e inactivos: no filtra por activo
+  expect(ultima?.has("activo")).toBe(false);
+});
+
+it("con mas de 10 coincidencias avisa que escriba mas", async () => {
+  const diez = Array.from({ length: 10 }, (_, index) => ({
+    ...CLIENTE,
+    id: index + 1,
+    nombre: `Cliente ${index + 1}`,
+  }));
+  clientesBackend(diez, 12);
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await user.click(within(dialog).getByRole("combobox", { name: "Cliente" }));
+
+  expect(
+    await screen.findByText("Hay más coincidencias: escribe más para ver otras"),
+  ).toBeInTheDocument();
+});
+
+it("buscar por documento elige un cliente que no estaba entre los primeros 10", async () => {
+  const peticiones = clientesBackend([CLIENTE]);
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await user.type(within(dialog).getByLabelText("Buscar por documento"), "900123456");
+  await user.click(within(dialog).getByRole("button", { name: "Buscar" }));
+
+  expect(await within(dialog).findByText(/uno@correo\.com/)).toBeInTheDocument();
+  // Al elegirlo, el selector tambien pide su nombre: se busca la peticion del documento.
+  const porDocumento = peticiones.find((params) => params.has("documento"));
+  expect(porDocumento?.get("documento")).toBe("900123456");
+  expect(porDocumento?.get("tipo")).toBe("cliente");
 });

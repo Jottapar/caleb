@@ -1,0 +1,93 @@
+import { Combobox, createListCollection, Text } from "@chakra-ui/react";
+import { useState } from "react";
+
+import { useThirdPartiesPage } from "../hooks/useThirdPartiesPage";
+import type { ThirdParty, ThirdPartyType } from "../types";
+
+// Lo minimo para mostrar al tercero ya elegido: al corregir una compra o un gasto se conoce su
+// id y el nombre que trae el documento, aunque hoy este inactivo y la busqueda no lo traiga.
+export type ThirdPartyOption = { id: number; nombre: string };
+
+type Props = {
+  label: string; // → "Cliente", "Proveedor", "Acreedor"
+  placeholder: string; // → "Selecciona un cliente"
+  tipo: ThirdPartyType;
+  onlyActive?: boolean; // true: solo ofrece los activos (compra y gasto)
+  selected: ThirdPartyOption | null;
+  onSelect: (tercero: ThirdParty) => void;
+};
+
+// El selector de tercero que busca mientras se escribe (historia 2r). La lista de terceros
+// llega de a 10 (historia 2q): se le pide al backend la primera pagina con lo escrito. Si hay
+// mas coincidencias que las que caben, avisa que se escriba mas.
+export function ThirdPartyCombobox({
+  label,
+  placeholder,
+  tipo,
+  onlyActive,
+  selected,
+  onSelect,
+}: Props) {
+  const [search, setSearch] = useState(selected?.nombre ?? "");
+  // Si el elegido cambia desde afuera (la busqueda por documento, «Crear cliente»), el campo
+  // muestra su nombre. Se ajusta durante el render, sin efecto.
+  const [shownId, setShownId] = useState(selected?.id ?? null);
+  if ((selected?.id ?? null) !== shownId) {
+    setShownId(selected?.id ?? null);
+    setSearch(selected?.nombre ?? "");
+  }
+
+  const found = useThirdPartiesPage(tipo, 1, search, onlyActive || undefined);
+  const items: ThirdPartyOption[] = found.data?.items ?? [];
+  // El elegido siempre esta entre las opciones, aunque la busqueda no lo traiga (inactivo).
+  const options =
+    selected && !items.some((item) => item.id === selected.id) ? [selected, ...items] : items;
+  const collection = createListCollection({
+    items: options,
+    itemToString: (item) => item.nombre,
+    itemToValue: (item) => item.id.toString(),
+  });
+  const hayMas = (found.data?.total ?? 0) > (found.data?.items.length ?? 0);
+
+  return (
+    <Combobox.Root
+      collection={collection}
+      value={selected ? [selected.id.toString()] : []}
+      inputValue={search}
+      onInputValueChange={(details) => setSearch(details.inputValue)}
+      onValueChange={(details) => {
+        const elegido = found.data?.items.find(
+          (item) => item.id.toString() === details.value[0],
+        );
+        if (elegido) {
+          onSelect(elegido);
+        }
+      }}
+      loading={found.isFetching}
+      openOnClick
+    >
+      <Combobox.Label>{label}</Combobox.Label>
+      <Combobox.Control>
+        <Combobox.Input placeholder={placeholder} />
+        <Combobox.IndicatorGroup>
+          <Combobox.Trigger />
+        </Combobox.IndicatorGroup>
+      </Combobox.Control>
+      <Combobox.Positioner>
+        <Combobox.Content>
+          <Combobox.Empty>No hay coincidencias</Combobox.Empty>
+          {collection.items.map((item) => (
+            <Combobox.Item key={item.id} item={item}>
+              <Combobox.ItemText>{item.nombre}</Combobox.ItemText>
+            </Combobox.Item>
+          ))}
+          {hayMas && (
+            <Text px="2" py="1" textStyle="sm" color="fg.muted">
+              Hay más coincidencias: escribe más para ver otras
+            </Text>
+          )}
+        </Combobox.Content>
+      </Combobox.Positioner>
+    </Combobox.Root>
+  );
+}

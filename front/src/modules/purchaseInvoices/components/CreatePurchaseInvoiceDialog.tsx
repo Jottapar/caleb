@@ -13,7 +13,11 @@ import { useRef, useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
 import { purchaseUnitLabel, type Item } from "../../items";
-import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
+import {
+  CreateThirdPartyDialog,
+  ThirdPartyCombobox,
+  type ThirdPartyOption,
+} from "../../thirdParties";
 import { lineTotal, purchaseUnit, quantityLabel } from "../purchaseInvoiceLabels";
 import type {
   PurchaseInvoiceCartLine,
@@ -38,7 +42,6 @@ type LineProduct = Pick<
 >;
 
 type Props = {
-  suppliers: ThirdParty[]; // solo proveedores activos
   items: Item[]; // solo productos e insumos activos
   onConfirm: (data: PurchaseInvoiceCreate) => void;
   onClose: () => void;
@@ -47,14 +50,14 @@ type Props = {
 };
 
 export function CreatePurchaseInvoiceDialog({
-  suppliers,
   items,
   onConfirm,
   onClose,
   isSubmitting,
   errorMessage,
 }: Props) {
-  const [terceroId, setTerceroId] = useState("");
+  // El proveedor elegido; null mientras no se elija
+  const [supplier, setSupplier] = useState<ThirdPartyOption | null>(null);
   const [numeroDocumento, setNumeroDocumento] = useState("");
   const [condicion, setCondicion] = useState("");
   const [fechaVencimiento, setFechaVencimiento] = useState("");
@@ -224,8 +227,12 @@ export function CreatePurchaseInvoiceDialog({
   }
 
   function handleConfirm() {
+    // El boton de registrar solo se habilita con un proveedor elegido
+    if (!supplier) {
+      return;
+    }
     onConfirm({
-      terceroId: Number(terceroId),
+      terceroId: supplier.id,
       numeroDocumento,
       condicion,
       fechaVencimiento,
@@ -251,22 +258,15 @@ export function CreatePurchaseInvoiceDialog({
             </Dialog.Header>
             <Dialog.Body>
               <Stack gap="4">
-                <Field.Root>
-                  <Field.Label>Proveedor</Field.Label>
-                  <NativeSelect.Root>
-                    <NativeSelect.Field
-                      value={terceroId}
-                      onChange={(event) => setTerceroId(event.target.value)}
-                    >
-                      <option value="">Elige un proveedor</option>
-                      {suppliers.map((supplier) => (
-                        <option key={supplier.id} value={supplier.id}>
-                          {supplier.nombre}
-                        </option>
-                      ))}
-                    </NativeSelect.Field>
-                  </NativeSelect.Root>
-                </Field.Root>
+                {/* Solo activos: a un proveedor inactivo no se le registra una compra nueva */}
+                <ThirdPartyCombobox
+                  label="Proveedor"
+                  placeholder="Elige un proveedor"
+                  tipo="proveedor"
+                  onlyActive
+                  selected={supplier}
+                  onSelect={setSupplier}
+                />
                 <Button
                   variant="outline"
                   alignSelf="start"
@@ -528,7 +528,7 @@ export function CreatePurchaseInvoiceDialog({
                 <Button
                   onClick={handleConfirm}
                   loading={isSubmitting}
-                  disabled={!terceroId || !condicion || lineas.length === 0}
+                  disabled={!supplier || !condicion || lineas.length === 0}
                 >
                   Registrar compra
                 </Button>
@@ -564,7 +564,7 @@ export function CreatePurchaseInvoiceDialog({
         <CreateThirdPartyDialog
           title="Crear proveedor"
           tipo="proveedor"
-          onCreated={(tercero) => setTerceroId(tercero.id.toString())}
+          onCreated={setSupplier}
           onClose={() => setCreatingSupplier(false)}
         />
       )}

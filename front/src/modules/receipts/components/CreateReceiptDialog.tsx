@@ -17,18 +17,22 @@ import { formatQuantity } from "../../../shared/lib/formatters";
 import type { Item } from "../../items/types";
 import type { Tax } from "../../taxes";
 import type { TechnicalSheet } from "../../technicalSheets";
-import { CreateThirdPartyDialog, type ThirdParty } from "../../thirdParties";
+import {
+  CreateThirdPartyDialog,
+  ThirdPartyCombobox,
+  useFindThirdPartyByDocument,
+  type ThirdParty,
+} from "../../thirdParties";
 import { formatMargin, margin, round2 } from "../margin";
 import type { ReceiptCartLine } from "../types";
 import { saleUnitLabel } from "../../items";
 
 type Props = {
-  thirdParties: ThirdParty[];
   items: Item[]; // solo productos activos que se venden
   sheets: TechnicalSheet[]; // solo fichas técnicas activas
   taxes: Tax[]; // para los impuestos del carrito
-  terceroId: string;
-  onTerceroChange: (terceroId: string) => void;
+  cliente: ThirdParty | null; // el cliente elegido; null mientras no se elija
+  onClienteChange: (cliente: ThirdParty) => void;
   condicion: string;
   onCondicionChange: (condicion: string) => void;
   fechaVencimiento: string;
@@ -44,12 +48,11 @@ type Props = {
 };
 
 export function CreateReceiptDialog({
-  thirdParties,
   items,
   sheets,
   taxes,
-  terceroId,
-  onTerceroChange,
+  cliente,
+  onClienteChange,
   condicion,
   onCondicionChange,
   fechaVencimiento,
@@ -100,25 +103,23 @@ export function CreateReceiptDialog({
   // El documento de la última búsqueda sin resultado ("" = no hay aviso que mostrar).
   const [documentoNoEncontrado, setDocumentoNoEncontrado] = useState("");
 
-  const cliente = thirdParties.find(
-    (tercero) => tercero.id.toString() === terceroId,
-  );
+  const findByDocument = useFindThirdPartyByDocument("cliente");
 
-  // Busca entre los clientes ya cargados el que tenga ese documento exacto (sin los espacios de
-  // los extremos, como se guarda). Si lo encuentra, lo elige igual que el desplegable.
-  function handleSearchByDocument() {
+  // Le pide al backend el cliente con ese documento exacto (sin los espacios de los extremos,
+  // como se guarda): asi lo encuentra aunque no este entre los primeros 10 (historia 2r). Si lo
+  // encuentra, lo elige igual que el selector.
+  async function handleSearchByDocument() {
     // Sin nada escrito no se busca: un documento vacío no identifica a nadie.
-    if (!documentoBuscado.trim()) {
+    const documento = documentoBuscado.trim();
+    if (!documento) {
       return;
     }
-    const encontrado = thirdParties.find(
-      (tercero) => tercero.documento === documentoBuscado.trim(),
-    );
+    const encontrado = await findByDocument(documento);
     if (encontrado) {
-      onTerceroChange(encontrado.id.toString());
+      onClienteChange(encontrado);
       setDocumentoNoEncontrado("");
     } else {
-      setDocumentoNoEncontrado(documentoBuscado.trim());
+      setDocumentoNoEncontrado(documento);
     }
   }
 
@@ -230,7 +231,7 @@ export function CreateReceiptDialog({
 
   // Lo que todavía falta para poder crear el recibo, en palabras, para explicar el botón.
   const faltan = [
-    !terceroId && "elegir un cliente",
+    !cliente && "elegir un cliente",
     !condicion && "elegir la condición",
     condicion === "credito" &&
       !fechaVencimiento &&
@@ -261,24 +262,13 @@ export function CreateReceiptDialog({
             <Dialog.Body>
               <Stack gap="4">
                 <HStack align="end">
-                  <Field.Root required>
-                    <Field.Label>Cliente</Field.Label>
-                    <NativeSelect.Root>
-                      <NativeSelect.Field
-                        value={terceroId}
-                        onChange={(event) =>
-                          onTerceroChange(event.target.value)
-                        }
-                      >
-                        <option value="">Selecciona un cliente</option>
-                        {thirdParties.map((tercero) => (
-                          <option key={tercero.id} value={tercero.id}>
-                            {tercero.nombre}
-                          </option>
-                        ))}
-                      </NativeSelect.Field>
-                    </NativeSelect.Root>
-                  </Field.Root>
+                  <ThirdPartyCombobox
+                    label="Cliente"
+                    placeholder="Selecciona un cliente"
+                    tipo="cliente"
+                    selected={cliente}
+                    onSelect={onClienteChange}
+                  />
                   <Button
                     type="button"
                     variant="outline"
@@ -315,7 +305,7 @@ export function CreateReceiptDialog({
                   </Button>
                 </HStack>
 
-                {documentoNoEncontrado && !terceroId && (
+                {documentoNoEncontrado && !cliente && (
                   <Text color="fg.muted">
                     No hay un cliente con el documento {documentoNoEncontrado}.
                   </Text>
@@ -548,7 +538,7 @@ export function CreateReceiptDialog({
           title="Crear cliente"
           tipo="cliente"
           documento={documentoNoEncontrado}
-          onCreated={(tercero) => onTerceroChange(tercero.id.toString())}
+          onCreated={onClienteChange}
           onClose={() => setCreatingClient(false)}
         />
       )}
