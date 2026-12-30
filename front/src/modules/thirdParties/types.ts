@@ -48,3 +48,10 @@ export type ThirdPartyCreate = {
   // null: sin cuenta. Al editar, null borra la cuenta que hubiera.
   cuenta_bancaria: BankAccountData | null;
 };
+
+// Una pagina de la lista de terceros (historia 2q): los de esta pagina y cuantos hay en total
+// con los filtros puestos. → { items: [...10 terceros], total: 23 }
+export type ThirdPartyPage = {
+  items: ThirdParty[];
+  total: number;
+};

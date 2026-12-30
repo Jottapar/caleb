@@ -10,6 +10,12 @@ import { ThirdPartiesPage } from "./ThirdPartiesPage";
 const URL = "/api/v1/third-parties";
 const BANKS_URL = "/api/v1/banks";
 
+// La lista de terceros llega paginada (historia 2q): { items, total }. Aqui el total es el largo
+// de la lista simulada, como si todo cupiera en una pagina.
+function listResponse(items: unknown[]) {
+  return HttpResponse.json({ items, total: items.length });
+}
+
 const BANKS = [
   { id: 1, nombre: "Bancolombia" },
   { id: 2, nombre: "Davivienda" },
@@ -32,7 +38,7 @@ async function openCreateDialog(user: ReturnType<typeof userEvent.setup>) {
 it("muestra la lista de terceros que devuelve la API", async () => {
   server.use(
     http.get(URL, () =>
-      HttpResponse.json([
+      listResponse([
         {
           id: 1,
           tipo: "cliente",
@@ -54,7 +60,7 @@ it("muestra la lista de terceros que devuelve la API", async () => {
 });
 
 it("muestra un mensaje cuando no hay terceros", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([])));
+  server.use(http.get(URL, () => listResponse([])));
 
   renderPage();
 
@@ -64,7 +70,7 @@ it("muestra un mensaje cuando no hay terceros", async () => {
 it("registra un tercero y lo agrega a la lista", async () => {
   let terceros: unknown[] = [];
   server.use(
-    http.get(URL, () => HttpResponse.json(terceros)),
+    http.get(URL, () => listResponse(terceros)),
     http.post(URL, async ({ request }) => {
       const data = (await request.json()) as Record<string, unknown>;
       const creado = { id: 1, activo: true, ...data };
@@ -87,7 +93,7 @@ it("registra un tercero y lo agrega a la lista", async () => {
 });
 
 it("la ventana de crear se cierra con Cerrar sin guardar nada", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([])), failIfPosted());
+  server.use(http.get(URL, () => listResponse([])), failIfPosted());
   const user = userEvent.setup();
 
   renderPage();
@@ -101,7 +107,7 @@ it("la ventana de crear se cierra con Cerrar sin guardar nada", async () => {
 
 it("muestra el error del backend cuando el nombre esta vacio", async () => {
   server.use(
-    http.get(URL, () => HttpResponse.json([])),
+    http.get(URL, () => listResponse([])),
     http.post(URL, () =>
       HttpResponse.json(
         { error: "business_error", message: "El nombre del tercero es obligatorio" },
@@ -133,7 +139,7 @@ const ANA = {
 };
 
 it("abre el drawer con los datos del tercero al hacer click en Editar", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([ANA])));
+  server.use(http.get(URL, () => listResponse([ANA])));
   const user = userEvent.setup();
 
   renderPage();
@@ -146,7 +152,7 @@ it("abre el drawer con los datos del tercero al hacer click en Editar", async ()
 it("guarda la edicion y la fila de la tabla queda actualizada", async () => {
   let terceros = [ANA];
   server.use(
-    http.get(URL, () => HttpResponse.json(terceros)),
+    http.get(URL, () => listResponse(terceros)),
     http.patch(`${URL}/:id`, async ({ request }) => {
       const data = (await request.json()) as Record<string, unknown>;
       terceros = [{ ...ANA, ...data }];
@@ -168,7 +174,7 @@ it("guarda la edicion y la fila de la tabla queda actualizada", async () => {
 it("desactiva un tercero con el switch y se ve apagado en la lista", async () => {
   let tercero = { ...ANA };
   server.use(
-    http.get(URL, () => HttpResponse.json([tercero])),
+    http.get(URL, () => listResponse([tercero])),
     http.patch(`${URL}/:id`, async ({ request }) => {
       const data = (await request.json()) as Record<string, unknown>;
       tercero = { ...tercero, ...data };
@@ -188,7 +194,7 @@ it("desactiva un tercero con el switch y se ve apagado en la lista", async () =>
 it("reactiva un tercero con el switch y se ve prendido en la lista", async () => {
   let tercero = { ...ANA, activo: false };
   server.use(
-    http.get(URL, () => HttpResponse.json([tercero])),
+    http.get(URL, () => listResponse([tercero])),
     http.patch(`${URL}/:id`, async ({ request }) => {
       const data = (await request.json()) as Record<string, unknown>;
       tercero = { ...tercero, ...data };
@@ -206,7 +212,7 @@ it("reactiva un tercero con el switch y se ve prendido en la lista", async () =>
 });
 
 it("cierra el drawer sin guardar al hacer click en Cerrar", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([ANA])));
+  server.use(http.get(URL, () => listResponse([ANA])));
   const user = userEvent.setup();
 
   renderPage();
@@ -221,7 +227,7 @@ const BETO = { ...ANA, id: 2, nombre: "Beto Gómez", documento: "456", email: "b
 
 it("al cerrar el drawer con un error y editar otro tercero, no se ve el error anterior", async () => {
   server.use(
-    http.get(URL, () => HttpResponse.json([ANA, BETO])),
+    http.get(URL, () => listResponse([ANA, BETO])),
     http.patch(`${URL}/:id`, () =>
       HttpResponse.json(
         { error: "business_error", message: "Ya existe un cliente con el documento 456" },
@@ -245,7 +251,7 @@ it("al cerrar el drawer con un error y editar otro tercero, no se ve el error an
 
 it("al cancelar una eliminacion con error y eliminar otro tercero, no se ve el error anterior", async () => {
   server.use(
-    http.get(URL, () => HttpResponse.json([ANA, BETO])),
+    http.get(URL, () => listResponse([ANA, BETO])),
     http.delete(`${URL}/:id`, () =>
       HttpResponse.json(
         { error: "not_found", message: "Tercero no encontrado" },
@@ -271,7 +277,7 @@ it("al cancelar una eliminacion con error y eliminar otro tercero, no se ve el e
 it("elimina un tercero al confirmar en el dialogo", async () => {
   let terceros = [ANA];
   server.use(
-    http.get(URL, () => HttpResponse.json(terceros)),
+    http.get(URL, () => listResponse(terceros)),
     http.delete(`${URL}/:id`, () => {
       terceros = [];
       return new HttpResponse(null, { status: 204 });
@@ -289,7 +295,7 @@ it("elimina un tercero al confirmar en el dialogo", async () => {
 
 it("muestra el error del backend cuando la eliminacion falla", async () => {
   server.use(
-    http.get(URL, () => HttpResponse.json([ANA])),
+    http.get(URL, () => listResponse([ANA])),
     http.delete(`${URL}/:id`, () =>
       HttpResponse.json(
         { error: "not_found", message: "Tercero no encontrado" },
@@ -308,7 +314,7 @@ it("muestra el error del backend cuando la eliminacion falla", async () => {
 });
 
 it("no elimina el tercero si cancelo el dialogo", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([ANA])));
+  server.use(http.get(URL, () => listResponse([ANA])));
   const user = userEvent.setup();
 
   renderPage();
@@ -324,7 +330,7 @@ it("envia la cuenta bancaria elegida", async () => {
   let terceros: unknown[] = [];
   let recibido: Record<string, unknown> = {};
   server.use(
-    http.get(URL, () => HttpResponse.json(terceros)),
+    http.get(URL, () => listResponse(terceros)),
     http.post(URL, async ({ request }) => {
       recibido = (await request.json()) as Record<string, unknown>;
       const creado = {
@@ -363,7 +369,7 @@ it("envia la cuenta bancaria elegida", async () => {
 it("envia la cuenta bancaria en null si no se elige banco", async () => {
   let recibido: Record<string, unknown> = {};
   server.use(
-    http.get(URL, () => HttpResponse.json([])),
+    http.get(URL, () => listResponse([])),
     http.post(URL, async ({ request }) => {
       recibido = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ id: 1, activo: true, ...recibido }, { status: 201 });
@@ -390,7 +396,7 @@ it("al editar muestra la cuenta bancaria que ya tenia el tercero", async () => {
       numero_cuenta: "555",
     },
   };
-  server.use(http.get(URL, () => HttpResponse.json([conCuenta])));
+  server.use(http.get(URL, () => listResponse([conCuenta])));
   const user = userEvent.setup();
 
   renderPage();
@@ -411,7 +417,7 @@ it("la lista no muestra direccion ni cuenta bancaria", async () => {
       numero_cuenta: "555",
     },
   };
-  server.use(http.get(URL, () => HttpResponse.json([conCuenta])));
+  server.use(http.get(URL, () => listResponse([conCuenta])));
 
   renderPage();
 
@@ -422,7 +428,7 @@ it("la lista no muestra direccion ni cuenta bancaria", async () => {
 });
 
 it("al editar muestra todos los datos, incluida la direccion", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([ANA])));
+  server.use(http.get(URL, () => listResponse([ANA])));
   const user = userEvent.setup();
 
   renderPage();
@@ -442,7 +448,7 @@ function failIfPosted() {
 }
 
 it("al crear no envia y avisa si el correo no tiene formato de correo", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([])), failIfPosted());
+  server.use(http.get(URL, () => listResponse([])), failIfPosted());
   const user = userEvent.setup();
 
   renderPage();
@@ -454,7 +460,7 @@ it("al crear no envia y avisa si el correo no tiene formato de correo", async ()
 });
 
 it("al crear no envia y avisa si el telefono tiene algo distinto de numeros", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([])), failIfPosted());
+  server.use(http.get(URL, () => listResponse([])), failIfPosted());
   const user = userEvent.setup();
 
   renderPage();
@@ -466,7 +472,7 @@ it("al crear no envia y avisa si el telefono tiene algo distinto de numeros", as
 });
 
 it("al crear no envia y avisa si el numero de cuenta tiene algo distinto de numeros", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([])), failIfPosted());
+  server.use(http.get(URL, () => listResponse([])), failIfPosted());
   const user = userEvent.setup();
 
   renderPage();
@@ -484,7 +490,7 @@ it("al crear no envia y avisa si el numero de cuenta tiene algo distinto de nume
 });
 
 it("el numero de cuenta no deja escribir mas de 20 digitos", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([])));
+  server.use(http.get(URL, () => listResponse([])));
   const user = userEvent.setup();
 
   renderPage();
@@ -501,7 +507,7 @@ it("el numero de cuenta no deja escribir mas de 20 digitos", async () => {
 
 it("al editar en el drawer tambien valida el formato antes de guardar", async () => {
   server.use(
-    http.get(URL, () => HttpResponse.json([ANA])),
+    http.get(URL, () => listResponse([ANA])),
     http.patch(`${URL}/:id`, () => {
       throw new Error("El formulario no debia enviarse");
     }),
@@ -519,157 +525,10 @@ it("al editar en el drawer tambien valida el formato antes de guardar", async ()
   expect(screen.getByRole("heading", { name: /editar cliente/i })).toBeInTheDocument();
 });
 
-// 23 terceros: "Tercero 01" ... "Tercero 23". Con 10 por pagina son 3 paginas.
-const VEINTITRES = Array.from({ length: 23 }, (_, index) => ({
-  ...ANA,
-  id: index + 1,
-  nombre: `Tercero ${String(index + 1).padStart(2, "0")}`,
-}));
-
-it("muestra solo los primeros 10 terceros al cargar", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(VEINTITRES)));
-
-  renderPage();
-
-  expect(await screen.findByText("Tercero 01")).toBeInTheDocument();
-  expect(screen.getByText("Tercero 10")).toBeInTheDocument();
-  expect(screen.queryByText("Tercero 11")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–10 de 23")).toBeInTheDocument();
-});
-
-it("pasa a la siguiente pagina con el boton de pagina siguiente", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(VEINTITRES)));
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Tercero 01");
-  await user.click(screen.getByRole("button", { name: /página siguiente/i }));
-
-  expect(await screen.findByText("Tercero 11")).toBeInTheDocument();
-  expect(screen.queryByText("Tercero 01")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 11–20 de 23")).toBeInTheDocument();
-});
-
-it("la ultima pagina muestra solo los terceros que quedan", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(VEINTITRES)));
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Tercero 01");
-  await user.click(screen.getByRole("button", { name: "Página 3" }));
-
-  expect(await screen.findByText("Tercero 21")).toBeInTheDocument();
-  expect(screen.getByText("Tercero 23")).toBeInTheDocument();
-  expect(screen.getByText("Mostrando 21–23 de 23")).toBeInTheDocument();
-});
-
-it("permite ver 50 por pagina y solo ofrece 10 y 50", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(VEINTITRES)));
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Tercero 01");
-  const selector = screen.getByRole("combobox", { name: /clientes por página/i });
-  const opciones = within(selector)
-    .getAllByRole("option")
-    .map((option) => option.textContent);
-  await user.selectOptions(selector, "50");
-
-  expect(opciones).toEqual(["10", "50"]);
-  expect(screen.getByText("Tercero 23")).toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–23 de 23")).toBeInTheDocument();
-});
-
-it("al cambiar a 50 por pagina vuelve a la primera pagina", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(VEINTITRES)));
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Tercero 01");
-  await user.click(screen.getByRole("button", { name: "Página 3" }));
-  await user.selectOptions(
-    screen.getByRole("combobox", { name: /clientes por página/i }),
-    "50",
-  );
-
-  expect(screen.getByText("Tercero 01")).toBeInTheDocument();
-});
-
-it("al eliminar el unico tercero de la ultima pagina muestra la pagina anterior", async () => {
-  let terceros = VEINTITRES.slice(0, 21); // la pagina 3 solo tiene "Tercero 21"
-  server.use(
-    http.get(URL, () => HttpResponse.json(terceros)),
-    http.delete(`${URL}/:id`, () => {
-      terceros = terceros.slice(0, 20);
-      return new HttpResponse(null, { status: 204 });
-    }),
-  );
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Tercero 01");
-  await user.click(screen.getByRole("button", { name: "Página 3" }));
-  await user.click(await screen.findByRole("button", { name: /^eliminar$/i }));
-  const dialog = await screen.findByRole("alertdialog");
-  await user.click(within(dialog).getByRole("button", { name: /eliminar/i }));
-
-  expect(await screen.findByText("Tercero 11")).toBeInTheDocument();
-  expect(screen.getByText("Mostrando 11–20 de 20")).toBeInTheDocument();
-});
-
-// 60 terceros intercalados: cliente, proveedor, cliente, proveedor...
-// Si la pagina cortara antes de quedarse con su tipo, la primera pagina de 10 traeria solo 5.
-const INTERCALADOS = Array.from({ length: 60 }, (_, index) => {
-  const numero = String(Math.floor(index / 2) + 1).padStart(2, "0");
-  const esCliente = index % 2 === 0;
-  return {
-    ...ANA,
-    id: index + 1,
-    tipo: esCliente ? ("cliente" as const) : ("proveedor" as const),
-    nombre: esCliente ? `Cliente ${numero}` : `Proveedor ${numero}`,
-  };
-});
-
-it("la pantalla de Clientes muestra solo clientes y pagina sobre ellos", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(INTERCALADOS)));
-
-  renderPage("cliente");
-
-  expect(await screen.findByText("Cliente 01")).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Clientes" })).toBeInTheDocument();
-  expect(screen.getByText("Cliente 10")).toBeInTheDocument();
-  expect(screen.queryByText("Proveedor 01")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–10 de 30")).toBeInTheDocument();
-});
-
-it("la pantalla de Proveedores muestra solo proveedores, aunque en la lista completa esten mas atras", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(INTERCALADOS)));
-  const user = userEvent.setup();
-
-  renderPage("proveedor");
-  await screen.findByText("Proveedor 01");
-  expect(screen.getByRole("heading", { name: "Proveedores" })).toBeInTheDocument();
-  await user.selectOptions(screen.getByRole("combobox", { name: /proveedores por página/i }), "50");
-
-  // "Proveedor 30" es el tercero 60 de la lista completa.
-  expect(screen.getByText("Proveedor 30")).toBeInTheDocument();
-  expect(screen.queryByText("Cliente 01")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–30 de 30")).toBeInTheDocument();
-});
-
-it("la pantalla de Clientes dice que no hay clientes aunque haya proveedores", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([{ ...ANA, tipo: "proveedor" }])));
-
-  renderPage("cliente");
-
-  expect(await screen.findByText(/no tienes clientes registrados/i)).toBeInTheDocument();
-  expect(screen.queryByText("Ana Pérez")).not.toBeInTheDocument();
-});
-
 it("crear desde Proveedores no pregunta el tipo y envia proveedor", async () => {
   let enviado: Record<string, unknown> = {};
   server.use(
-    http.get(URL, () => HttpResponse.json([])),
+    http.get(URL, () => listResponse([])),
     http.post(URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ id: 1, activo: true, ...enviado }, { status: 201 });
@@ -687,77 +546,10 @@ it("crear desde Proveedores no pregunta el tipo y envia proveedor", async () => 
   await vi.waitFor(() => expect(enviado).toMatchObject({ tipo: "proveedor", nombre: "Distribuidora" }));
 });
 
-it("al buscar vuelve a la primera pagina", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(INTERCALADOS)));
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Cliente 01");
-  await user.click(screen.getByRole("button", { name: "Página 3" }));
-  // "Cliente" coincide con los 30: cambia el filtro pero no el resultado.
-  await user.type(screen.getByLabelText(/buscar cliente/i), "Cliente");
-
-  expect(screen.getByText("Cliente 01")).toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–10 de 30")).toBeInTheDocument();
-});
-
-it("busca por nombre sin importar mayusculas ni tildes", async () => {
-  const terceros = [
-    { ...ANA, id: 1, nombre: "Ana Pérez" },
-    { ...ANA, id: 2, nombre: "Carlos Gómez" },
-  ];
-  server.use(http.get(URL, () => HttpResponse.json(terceros)));
-  const user = userEvent.setup();
-
-  renderPage();
-  await screen.findByText("Ana Pérez");
-  await user.type(screen.getByLabelText(/buscar cliente/i), "PEREZ");
-
-  expect(screen.getByText("Ana Pérez")).toBeInTheDocument();
-  expect(screen.queryByText("Carlos Gómez")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–1 de 1")).toBeInTheDocument();
-});
-
-it("en Proveedores la busqueda solo encuentra proveedores", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(INTERCALADOS)));
-  const user = userEvent.setup();
-
-  renderPage("proveedor");
-  await screen.findByText("Proveedor 01");
-  await user.type(screen.getByLabelText(/buscar proveedor/i), "2");
-
-  // Proveedores con "2" en el nombre: 02, 12, 20 a 29 → 12 en total.
-  expect(screen.getByText("Proveedor 02")).toBeInTheDocument();
-  expect(screen.queryByText("Cliente 02")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–10 de 12")).toBeInTheDocument();
-});
-
-// Historia 2m: un cliente, un proveedor y dos acreedores, para ver que cada pantalla se queda
-// solo con los suyos.
-const TRES_TIPOS = [
-  { ...ANA, id: 1, tipo: "cliente" as const, nombre: "Ana Pérez" },
-  { ...ANA, id: 2, tipo: "proveedor" as const, nombre: "Distribuidora del Valle" },
-  { ...ANA, id: 3, tipo: "acreedor" as const, nombre: "Arrendamientos del Valle" },
-  { ...ANA, id: 4, tipo: "acreedor" as const, nombre: "Energía de Occidente" },
-];
-
-it("la pantalla de Acreedores muestra solo acreedores", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(TRES_TIPOS)));
-
-  renderPage("acreedor");
-
-  expect(await screen.findByText("Arrendamientos del Valle")).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Acreedores" })).toBeInTheDocument();
-  expect(screen.getByText("Energía de Occidente")).toBeInTheDocument();
-  expect(screen.queryByText("Ana Pérez")).not.toBeInTheDocument();
-  expect(screen.queryByText("Distribuidora del Valle")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–2 de 2")).toBeInTheDocument();
-});
-
 it("crear desde Acreedores no pregunta el tipo y envia acreedor", async () => {
   let enviado: Record<string, unknown> = {};
   server.use(
-    http.get(URL, () => HttpResponse.json([])),
+    http.get(URL, () => listResponse([])),
     http.post(URL, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ id: 1, activo: true, ...enviado }, { status: 201 });
@@ -777,21 +569,6 @@ it("crear desde Acreedores no pregunta el tipo y envia acreedor", async () => {
   );
 });
 
-it("en Acreedores la busqueda solo encuentra acreedores", async () => {
-  server.use(http.get(URL, () => HttpResponse.json(TRES_TIPOS)));
-  const user = userEvent.setup();
-
-  renderPage("acreedor");
-  await screen.findByText("Arrendamientos del Valle");
-  // "valle" está en un proveedor y en un acreedor: solo debe salir el acreedor.
-  await user.type(screen.getByLabelText(/buscar acreedor/i), "valle");
-
-  expect(screen.getByText("Arrendamientos del Valle")).toBeInTheDocument();
-  expect(screen.queryByText("Energía de Occidente")).not.toBeInTheDocument();
-  expect(screen.queryByText("Distribuidora del Valle")).not.toBeInTheDocument();
-  expect(screen.getByText("Mostrando 1–1 de 1")).toBeInTheDocument();
-});
-
 // Historia 2n: editar y desactivar un acreedor usan el mismo drawer y el mismo switch.
 const ACREEDOR = { ...ANA, id: 3, tipo: "acreedor" as const, nombre: "Arrendamientos del Valle" };
 
@@ -799,7 +576,7 @@ it("editar un acreedor abre Editar acreedor, guarda y la fila queda actualizada"
   let enviado: Record<string, unknown> = {};
   let terceros = [ACREEDOR];
   server.use(
-    http.get(URL, () => HttpResponse.json(terceros)),
+    http.get(URL, () => listResponse(terceros)),
     http.patch(`${URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       terceros = [{ ...ACREEDOR, ...enviado }];
@@ -823,7 +600,7 @@ it("editar un acreedor abre Editar acreedor, guarda y la fila queda actualizada"
 it("desactivar un acreedor con el switch lo deja apagado, y se puede volver a activar", async () => {
   let tercero = { ...ACREEDOR };
   server.use(
-    http.get(URL, () => HttpResponse.json([tercero])),
+    http.get(URL, () => listResponse([tercero])),
     http.patch(`${URL}/:id`, async ({ request }) => {
       const data = (await request.json()) as Record<string, unknown>;
       tercero = { ...tercero, ...data };
@@ -850,7 +627,7 @@ it("eliminar un acreedor al confirmar lo saca de la lista, y el aviso dice que s
   const otro = { ...ACREEDOR, id: 4, nombre: "Energía de Occidente" };
   let terceros = [ACREEDOR, otro];
   server.use(
-    http.get(URL, () => HttpResponse.json(terceros)),
+    http.get(URL, () => listResponse(terceros)),
     http.delete(`${URL}/:id`, ({ params }) => {
       terceros = terceros.filter((tercero) => tercero.id !== Number(params.id));
       return new HttpResponse(null, { status: 204 });
@@ -871,7 +648,7 @@ it("eliminar un acreedor al confirmar lo saca de la lista, y el aviso dice que s
 });
 
 it("cancelar la eliminación de un acreedor lo deja en la lista", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([ACREEDOR])));
+  server.use(http.get(URL, () => listResponse([ACREEDOR])));
   const user = userEvent.setup();
 
   renderPage("acreedor");
@@ -885,7 +662,12 @@ it("cancelar la eliminación de un acreedor lo deja en la lista", async () => {
 });
 
 it("avisa cuando ningun tercero coincide con el filtro", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([ANA])));
+  // El backend busca: con texto en el buscador no devuelve a nadie.
+  server.use(
+    http.get(URL, ({ request }) =>
+      listResponse(new globalThis.URL(request.url).searchParams.get("search") ? [] : [ANA]),
+    ),
+  );
   const user = userEvent.setup();
 
   renderPage();
@@ -922,7 +704,7 @@ const PROVEEDOR_SOFT_ELIMINADO = {
 
 it("muestra en «Restaurar clientes» solo los clientes soft eliminados", async () => {
   server.use(
-    http.get(URL, () => HttpResponse.json([])),
+    http.get(URL, () => listResponse([])),
     http.get(DELETED_URL, () =>
       HttpResponse.json([CLIENTE_SOFT_ELIMINADO, PROVEEDOR_SOFT_ELIMINADO]),
     ),
@@ -944,7 +726,7 @@ it("al restaurar un cliente sale del diálogo y vuelve a aparecer en la lista de
   let restaurado = false;
   server.use(
     http.get(URL, () =>
-      HttpResponse.json(restaurado ? [{ ...CLIENTE_SOFT_ELIMINADO }] : []),
+      listResponse(restaurado ? [{ ...CLIENTE_SOFT_ELIMINADO }] : []),
     ),
     http.get(DELETED_URL, () =>
       HttpResponse.json(restaurado ? [] : [CLIENTE_SOFT_ELIMINADO]),
@@ -977,7 +759,7 @@ const ACREEDOR_SOFT_ELIMINADO = {
 it("«Restaurar acreedores» muestra solo los acreedores soft eliminados, y al restaurar vuelve a la lista", async () => {
   let restaurado = false;
   server.use(
-    http.get(URL, () => HttpResponse.json(restaurado ? [ACREEDOR_SOFT_ELIMINADO] : [])),
+    http.get(URL, () => listResponse(restaurado ? [ACREEDOR_SOFT_ELIMINADO] : [])),
     http.get(DELETED_URL, () =>
       HttpResponse.json(
         restaurado
@@ -1011,7 +793,7 @@ const MENSAJE_DOCUMENTO_REPETIDO =
 
 function mockRestoreRejectedByDocument() {
   server.use(
-    http.get(URL, () => HttpResponse.json([])),
+    http.get(URL, () => listResponse([])),
     http.get(DELETED_URL, () => HttpResponse.json([CLIENTE_SOFT_ELIMINADO])),
     http.post(`${URL}/7/restore`, () =>
       HttpResponse.json(
@@ -1038,7 +820,7 @@ it("muestra en el diálogo de restaurar el mensaje cuando el backend rechaza por
 
 it("muestra un mensaje genérico en el diálogo de restaurar cuando el error no trae mensaje del backend", async () => {
   server.use(
-    http.get(URL, () => HttpResponse.json([])),
+    http.get(URL, () => listResponse([])),
     http.get(DELETED_URL, () => HttpResponse.json([CLIENTE_SOFT_ELIMINADO])),
     http.post(`${URL}/7/restore`, () => new HttpResponse(null, { status: 500 })),
   );
@@ -1073,7 +855,7 @@ it("el mensaje de restaurar desaparece al cerrar el diálogo y volver a abrirlo"
 
 it("muestra un mensaje cuando no hay clientes soft eliminados", async () => {
   server.use(
-    http.get(URL, () => HttpResponse.json([])),
+    http.get(URL, () => listResponse([])),
     // Hay un proveedor soft eliminado, pero ningún cliente: para esta pantalla no hay nada.
     http.get(DELETED_URL, () => HttpResponse.json([PROVEEDOR_SOFT_ELIMINADO])),
   );
@@ -1090,7 +872,7 @@ it("muestra un mensaje cuando no hay clientes soft eliminados", async () => {
 
 it("muestra un error cuando no se puede cargar la lista de clientes soft eliminados", async () => {
   server.use(
-    http.get(URL, () => HttpResponse.json([])),
+    http.get(URL, () => listResponse([])),
     http.get(DELETED_URL, () => HttpResponse.json({ message: "Error" }, { status: 500 })),
   );
   const user = userEvent.setup();
@@ -1105,7 +887,7 @@ it("muestra un error cuando no se puede cargar la lista de clientes soft elimina
 });
 
 it("el diálogo de eliminar un cliente dice que se puede restaurar desde «Restaurar clientes»", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([ANA])));
+  server.use(http.get(URL, () => listResponse([ANA])));
   const user = userEvent.setup();
 
   renderPage();
@@ -1117,7 +899,7 @@ it("el diálogo de eliminar un cliente dice que se puede restaurar desde «Resta
 });
 
 it("el diálogo de eliminar un proveedor dice que se puede restaurar desde «Restaurar proveedores»", async () => {
-  server.use(http.get(URL, () => HttpResponse.json([{ ...ANA, tipo: "proveedor" }])));
+  server.use(http.get(URL, () => listResponse([{ ...ANA, tipo: "proveedor" }])));
   const user = userEvent.setup();
 
   renderPage("proveedor");
@@ -1125,4 +907,123 @@ it("el diálogo de eliminar un proveedor dice que se puede restaurar desde «Res
 
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog).toHaveTextContent(/podrás restaurarlo desde «Restaurar proveedores»/i);
+});
+
+// ---------- paginacion y busqueda en el backend (historia 2q) ----------
+
+function tercero(id: number, nombre: string, tipo: ThirdPartyType = "cliente") {
+  return { ...ANA, id, tipo, nombre };
+}
+
+const PAGINA_1 = Array.from({ length: 10 }, (_, index) =>
+  tercero(index + 1, `Tercero ${String(index + 1).padStart(2, "0")}`),
+);
+const PAGINA_2 = [tercero(11, "Tercero 11"), tercero(12, "Tercero 12")];
+
+// El backend simulado: responde la pagina que se le pide de 12 terceros y guarda las peticiones,
+// para revisar que parametros mando la pantalla.
+function paginatedBackend() {
+  const peticiones: URLSearchParams[] = [];
+  server.use(
+    http.get(URL, ({ request }) => {
+      const params = new globalThis.URL(request.url).searchParams;
+      peticiones.push(params);
+      const items = params.get("page") === "2" ? PAGINA_2 : PAGINA_1;
+      return HttpResponse.json({ items, total: 12 });
+    }),
+  );
+  return peticiones;
+}
+
+it("muestra la pagina que manda el backend y el total", async () => {
+  const peticiones = paginatedBackend();
+
+  renderPage();
+
+  expect(await screen.findByText("Tercero 01")).toBeInTheDocument();
+  expect(screen.getByText("Tercero 10")).toBeInTheDocument();
+  expect(screen.getByText("Mostrando 1–10 de 12")).toBeInTheDocument();
+  expect(peticiones[0].get("page")).toBe("1");
+  expect(peticiones[0].get("tipo")).toBe("cliente");
+});
+
+it("al cambiar de pagina pide esa pagina y muestra sus terceros", async () => {
+  const peticiones = paginatedBackend();
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Tercero 01");
+  await user.click(screen.getByRole("button", { name: "Página 2" }));
+
+  expect(await screen.findByText("Tercero 11")).toBeInTheDocument();
+  expect(screen.queryByText("Tercero 01")).not.toBeInTheDocument();
+  expect(screen.getByText("Mostrando 11–12 de 12")).toBeInTheDocument();
+  expect(peticiones.at(-1)?.get("page")).toBe("2");
+});
+
+it("al buscar le pide la busqueda al backend desde la pagina 1", async () => {
+  const peticiones = paginatedBackend();
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Tercero 01");
+  await user.click(screen.getByRole("button", { name: "Página 2" }));
+  await screen.findByText("Tercero 11");
+  await user.type(screen.getByLabelText(/buscar cliente/i), "jose");
+
+  await waitFor(() => expect(peticiones.at(-1)?.get("search")).toBe("jose"));
+  expect(peticiones.at(-1)?.get("page")).toBe("1");
+});
+
+it("si la pagina llega vacia, muestra la ultima que existe", async () => {
+  // Pasa al eliminar el unico tercero de la ultima pagina: la pagina 2 ya no existe.
+  let eliminado = false;
+  server.use(
+    http.get(URL, ({ request }) => {
+      const page = new globalThis.URL(request.url).searchParams.get("page");
+      if (eliminado) {
+        return HttpResponse.json({ items: page === "1" ? PAGINA_1 : [], total: 10 });
+      }
+      return HttpResponse.json({ items: page === "2" ? [PAGINA_2[0]] : PAGINA_1, total: 11 });
+    }),
+    http.delete(`${URL}/:id`, () => {
+      eliminado = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await screen.findByText("Tercero 01");
+  await user.click(screen.getByRole("button", { name: "Página 2" }));
+  await screen.findByText("Tercero 11");
+  await user.click(screen.getByRole("button", { name: /^eliminar$/i }));
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: /eliminar/i }));
+
+  expect(await screen.findByText("Tercero 01")).toBeInTheDocument();
+  expect(screen.getByText("Mostrando 1–10 de 10")).toBeInTheDocument();
+});
+
+it.each([
+  ["proveedor" as const, "Proveedores"],
+  ["acreedor" as const, "Acreedores"],
+])("la pantalla de %s le pide al backend solo los de su tipo", async (tipo, titulo) => {
+  const peticiones = paginatedBackend();
+
+  renderPage(tipo);
+
+  expect(await screen.findByRole("heading", { name: titulo })).toBeInTheDocument();
+  await screen.findByText("Tercero 01");
+  expect(peticiones[0].get("tipo")).toBe(tipo);
+  expect(peticiones[0].get("page")).toBe("1");
+});
+
+it("no ofrece elegir cuantos terceros ver por pagina", async () => {
+  paginatedBackend();
+
+  renderPage();
+  await screen.findByText("Tercero 01");
+
+  expect(screen.queryByRole("combobox", { name: /por página/i })).not.toBeInTheDocument();
 });

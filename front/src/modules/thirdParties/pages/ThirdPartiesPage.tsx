@@ -3,7 +3,6 @@ import { useState } from "react";
 
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
-import { normalizeText } from "../../../shared/lib/normalizeText";
 import { CreateThirdPartyDialog } from "../components/CreateThirdPartyDialog";
 import { RestoreThirdPartiesDialog } from "../components/RestoreThirdPartiesDialog";
 import { ThirdPartyFilters } from "../components/ThirdPartyFilters";
@@ -11,7 +10,7 @@ import { ThirdPartyForm } from "../components/ThirdPartyForm";
 import { ThirdPartyTable } from "../components/ThirdPartyTable";
 import { useBanks } from "../hooks/useBanks";
 import { useDeleteThirdParty } from "../hooks/useDeleteThirdParty";
-import { useThirdParties } from "../hooks/useThirdParties";
+import { useThirdPartiesPage } from "../hooks/useThirdPartiesPage";
 import { useUpdateThirdParty } from "../hooks/useUpdateThirdParty";
 import type { ThirdParty, ThirdPartyCreate, ThirdPartyType } from "../types";
 
@@ -26,7 +25,6 @@ type Textos = {
   errorSoftEliminados: string;
   editar: string;
   buscar: string;
-  porPagina: string;
   errorCarga: string;
   vacio: string;
   sinCoincidencias: string;
@@ -42,7 +40,6 @@ const TEXTOS: Record<ThirdPartyType, Textos> = {
     errorSoftEliminados: "No pudimos cargar tus clientes soft eliminados. Intenta de nuevo.",
     editar: "Editar cliente",
     buscar: "Buscar cliente",
-    porPagina: "Clientes por página",
     errorCarga: "No pudimos cargar tus clientes. Intenta de nuevo.",
     vacio: "No tienes clientes registrados todavía.",
     sinCoincidencias: "Ningún cliente coincide con la búsqueda.",
@@ -56,7 +53,6 @@ const TEXTOS: Record<ThirdPartyType, Textos> = {
     errorSoftEliminados: "No pudimos cargar tus proveedores soft eliminados. Intenta de nuevo.",
     editar: "Editar proveedor",
     buscar: "Buscar proveedor",
-    porPagina: "Proveedores por página",
     errorCarga: "No pudimos cargar tus proveedores. Intenta de nuevo.",
     vacio: "No tienes proveedores registrados todavía.",
     sinCoincidencias: "Ningún proveedor coincide con la búsqueda.",
@@ -70,7 +66,6 @@ const TEXTOS: Record<ThirdPartyType, Textos> = {
     errorSoftEliminados: "No pudimos cargar tus acreedores soft eliminados. Intenta de nuevo.",
     editar: "Editar acreedor",
     buscar: "Buscar acreedor",
-    porPagina: "Acreedores por página",
     errorCarga: "No pudimos cargar tus acreedores. Intenta de nuevo.",
     vacio: "No tienes acreedores registrados todavía.",
     sinCoincidencias: "Ningún acreedor coincide con la búsqueda.",
@@ -87,10 +82,8 @@ function getErrorMessage(isError: boolean, error: unknown, errorGenerico = GENER
   return backendMessage(error) ?? errorGenerico;
 }
 
-function filterByName(thirdParties: ThirdParty[], name: string) {
-  const search = normalizeText(name);
-  return thirdParties.filter((thirdParty) => normalizeText(thirdParty.nombre).includes(search));
-}
+// Fijo en el backend (historia 2q): aqui solo sirve para saber cuantas paginas hay.
+const PAGE_SIZE = 10;
 
 type Props = {
   // La pantalla de Clientes, Proveedores o Acreedores: muestra, crea y edita solo este tipo.
@@ -99,7 +92,6 @@ type Props = {
 
 export function ThirdPartiesPage({ tipo }: Props) {
   const textos = TEXTOS[tipo];
-  const thirdParties = useThirdParties();
   const banks = useBanks();
   const updateThirdParty = useUpdateThirdParty();
   const deleteThirdParty = useDeleteThirdParty();
@@ -108,24 +100,16 @@ export function ThirdPartiesPage({ tipo }: Props) {
   const [editingThirdParty, setEditingThirdParty] = useState<ThirdParty | null>(null);
   const [deletingThirdParty, setDeletingThirdParty] = useState<ThirdParty | null>(null);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
   const [nameFilter, setNameFilter] = useState("");
+  // El backend ya trae solo esta pagina, del tipo de esta pantalla y con la busqueda puesta.
+  const thirdParties = useThirdPartiesPage(tipo, page, nameFilter);
+  const total = thirdParties.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  // La API devuelve todos los terceros de la empresa, de todos los tipos juntos. Aqui se
-  // quedan solo los del tipo de esta pantalla; despues se busca por nombre y al final se
-  // pagina: la pagina se corta del resultado filtrado, no de la lista completa.
-  const ofType = (thirdParties.data ?? []).filter((thirdParty) => thirdParty.tipo === tipo);
-  const filtered = filterByName(ofType, nameFilter);
-  const total = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  // Si al eliminar se vacia la ultima pagina, se muestra la anterior en vez de una vacia.
-  const currentPage = Math.min(page, totalPages);
-  const pageItems = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-
-  function handlePageSizeChange(newPageSize: number) {
-    setPageSize(newPageSize);
-    // Con otro tamano, la pagina en la que estaba ya no tiene sentido: vuelve a la primera.
-    setPage(1);
+  // Si al eliminar se vacia la ultima pagina, el backend la devuelve vacia: se pasa a la ultima
+  // que existe. Se ajusta durante el render, sin efecto: React vuelve a pintar con la pagina nueva.
+  if (thirdParties.data && thirdParties.data.items.length === 0 && page > totalPages) {
+    setPage(totalPages);
   }
 
   // Con otro filtro los resultados son otros: se empieza desde la primera pagina.
@@ -196,12 +180,13 @@ export function ThirdPartiesPage({ tipo }: Props) {
 
       {thirdParties.isError && <Text color="fg.error">{textos.errorCarga}</Text>}
 
-      {/* "Vacío" es vacío de este tipo: puede haber proveedores y ningún cliente todavía. */}
-      {thirdParties.data && ofType.length === 0 && (
+      {/* "Vacío" es vacío de este tipo: puede haber proveedores y ningún cliente todavía. Si
+          hay búsqueda, no es vacío sino "sin coincidencias", y el buscador sigue a la vista. */}
+      {thirdParties.data && total === 0 && nameFilter === "" && (
         <Text color="fg.muted">{textos.vacio}</Text>
       )}
 
-      {thirdParties.data && ofType.length > 0 && (
+      {thirdParties.data && (total > 0 || nameFilter !== "") && (
         <>
           <ThirdPartyFilters
             label={textos.buscar}
@@ -213,18 +198,16 @@ export function ThirdPartiesPage({ tipo }: Props) {
           ) : (
             <>
               <ThirdPartyTable
-                thirdParties={pageItems}
+                thirdParties={thirdParties.data.items}
                 onEdit={setEditingThirdParty}
                 onToggleActive={handleToggleActive}
                 onDelete={setDeletingThirdParty}
               />
               <TablePagination
-                itemsPerPageLabel={textos.porPagina}
                 count={total}
-                page={currentPage}
-                pageSize={pageSize}
+                page={page}
+                pageSize={PAGE_SIZE}
                 onPageChange={setPage}
-                onPageSizeChange={handlePageSizeChange}
               />
             </>
           )}

@@ -9,8 +9,10 @@ type Props = {
   page: number; // empieza en 1
   pageSize: number;
   onPageChange: (page: number) => void;
-  onPageSizeChange: (pageSize: number) => void;
-  itemsPerPageLabel: string; // → "Terceros por página" (lo lee el lector de pantalla)
+  // Sin esto no se ofrece elegir cuantos ver: es el caso de los listados que pagina el backend,
+  // siempre de a 10 (historia 2q).
+  onPageSizeChange?: (pageSize: number) => void;
+  itemsPerPageLabel?: string; // → "Terceros por página" (lo lee el lector de pantalla)
 };
 
 export function TablePagination({
@@ -28,22 +30,26 @@ export function TablePagination({
   return (
     <HStack justify="space-between" wrap="wrap" gap="4">
       <HStack gap="2">
-        <Text textStyle="sm" color="fg.muted">
-          Mostrar
-        </Text>
-        <NativeSelect.Root size="sm" width="auto">
-          <NativeSelect.Field
-            aria-label={itemsPerPageLabel}
-            value={pageSize}
-            onChange={(event) => onPageSizeChange(Number(event.target.value))}
-          >
-            {PAGE_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </NativeSelect.Field>
-        </NativeSelect.Root>
+        {onPageSizeChange && (
+          <>
+            <Text textStyle="sm" color="fg.muted">
+              Mostrar
+            </Text>
+            <NativeSelect.Root size="sm" width="auto">
+              <NativeSelect.Field
+                aria-label={itemsPerPageLabel}
+                value={pageSize}
+                onChange={(event) => onPageSizeChange(Number(event.target.value))}
+              >
+                {PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </NativeSelect.Field>
+            </NativeSelect.Root>
+          </>
+        )}
         <Text textStyle="sm" color="fg.muted">
           Mostrando {desde}–{hasta} de {count}
         </Text>
