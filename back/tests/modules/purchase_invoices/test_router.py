@@ -15,6 +15,7 @@ from app.modules.purchase_invoices.schemas import PurchaseInvoiceCreate, Purchas
 from app.modules.taxes.models import Tax
 from app.modules.third_parties import service as third_parties_service
 from app.modules.third_parties.schemas import ThirdPartyCreate
+from tests.items_list import all_items
 
 URL = "/api/v1/purchase-invoices"
 ITEMS_URL = "/api/v1/items"
@@ -123,7 +124,7 @@ def test_create_purchase_invoice_returns_201_with_today_date_and_totals(logged_i
 def _stock(logged_in_client, nombre) -> Decimal:
     existencias = {
         producto["nombre"]: producto["existencias"]
-        for producto in logged_in_client.get(ITEMS_URL).json()
+        for producto in all_items(logged_in_client)
     }
     return Decimal(existencias[nombre])
 
@@ -199,7 +200,7 @@ def test_create_purchase_invoice_records_inventory_cost_per_product_unit(logged_
 
 def _cost(logged_in_client, nombre) -> Decimal:
     costos = {
-        producto["nombre"]: producto["costo"] for producto in logged_in_client.get(ITEMS_URL).json()
+        producto["nombre"]: producto["costo"] for producto in all_items(logged_in_client)
     }
     return Decimal(costos[nombre])
 

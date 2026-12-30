@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Depends, Response, UploadFile, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Response, UploadFile, status
 
 from app.core.database import SessionDep
 from app.core.images import MAX_FILE_SIZE
+from app.core.pagination import MAX_PAGE, Page
 from app.core.security import auth
 from app.core.storage import StorageDep
 from app.modules.auth.dependencies import CurrentCompanyId
@@ -26,9 +29,21 @@ def create_item(data: ItemCreate, session: SessionDep, empresa_id: CurrentCompan
     return service.create_item(session, empresa_id=empresa_id, **data.model_dump())
 
 
-@router.get("", response_model=list[ItemRead])
-def list_items(session: SessionDep, empresa_id: CurrentCompanyId):
-    return service.list_items(session, empresa_id)
+@router.get("", response_model=Page[ItemRead])
+def list_items(
+    session: SessionDep,
+    empresa_id: CurrentCompanyId,
+    # Las paginas van de 1 a MAX_PAGE: fuera de eso se rechazan con 422.
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)],
+    # "productos" (los que se venden) o "insumos" (los que son insumo)
+    pantalla: str,
+    # Opcional: sin texto no se filtra por nombre.
+    search: str = "",
+    # Opcional: sin el salen activos e inactivos juntos.
+    activo: bool | None = None,
+):
+    items, total = service.list_items(session, empresa_id, page, pantalla, search, activo)
+    return Page(items=items, total=total)
 
 
 @router.get("/deleted", response_model=list[ItemRead])

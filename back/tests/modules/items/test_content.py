@@ -5,6 +5,7 @@ hoy. Si cambio el contenido, es otro producto."""
 from decimal import Decimal
 
 from tests.modules.items.test_presentation import _patch, _post
+from tests.items_list import all_items
 
 
 def test_update_item_rejects_content_change_when_it_has_movements(logged_in_client, session):
@@ -18,7 +19,7 @@ def test_update_item_rejects_content_change_when_it_has_movements(logged_in_clie
         "No se puede cambiar el contenido de Jabon liquido porque ya tiene movimientos de "
         "inventario. Si cambio el contenido, es otro producto: crealo aparte"
     )
-    [guardado] = logged_in_client.get("/api/v1/items").json()
+    [guardado] = all_items(logged_in_client)
     assert Decimal(guardado["contenido"]) == Decimal("120")
 
 

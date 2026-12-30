@@ -11,6 +11,7 @@ from app.modules.items.models import Item
 from app.modules.taxes.models import Tax
 from app.modules.users.models import User
 from tests.modules.items.conftest import EMAIL
+from tests.items_list import all_items
 
 URL = "/api/v1/items"
 
@@ -117,7 +118,7 @@ def test_restore_item_clears_deleted_at_and_deleted_by_and_brings_it_back(
     assert fila.deleted_at is None
     assert fila.deleted_by_id is None
     # Vuelve a la lista normal y sale de la de soft eliminados
-    assert item["id"] in [i["id"] for i in logged_in_client.get(URL).json()]
+    assert item["id"] in [i["id"] for i in all_items(logged_in_client)]
     assert logged_in_client.get(f"{URL}/deleted").json() == []
 
 
@@ -132,7 +133,7 @@ def test_restore_item_keeps_its_state_code_image_and_stock(logged_in_client, ses
     logged_in_client.put(
         f"{URL}/{item['id']}/image", files={"file": ("h.png", png.getvalue(), "image/png")}, headers=headers
     )
-    imagen_antes = next(i for i in logged_in_client.get(URL).json() if i["id"] == item["id"])["imagen_ruta"]
+    imagen_antes = next(i for i in all_items(logged_in_client) if i["id"] == item["id"])["imagen_ruta"]
     _delete(logged_in_client, item["id"])
 
     restaurado = _restore(logged_in_client, item["id"]).json()

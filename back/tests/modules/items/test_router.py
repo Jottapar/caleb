@@ -8,6 +8,7 @@ from app.modules.items.models import InventoryMovement, Item
 from app.modules.taxes.models import Tax
 from app.modules.users.models import User
 from tests.modules.items.conftest import EMAIL
+from tests.items_list import all_items
 
 URL = "/api/v1/items"
 
@@ -141,10 +142,10 @@ def test_create_item_appears_in_list_with_company_data(logged_in_client, session
         headers=_csrf_headers(logged_in_client),
     )
 
-    response = logged_in_client.get(URL)
+    response = logged_in_client.get(URL, params={"page": 1, "pantalla": "productos"})
 
     assert response.status_code == 200
-    items = response.json()
+    items = response.json()["items"]
     assert len(items) == 1
     item = items[0]
     assert item["codigo"] == "P0001"
@@ -177,9 +178,7 @@ def test_list_items_only_returns_current_company(logged_in_client, session):
         headers=_csrf_headers(logged_in_client),
     )
 
-    response = logged_in_client.get(URL)
-
-    nombres = [item["nombre"] for item in response.json()]
+    nombres = [item["nombre"] for item in all_items(logged_in_client)]
     assert "Item Propio" in nombres
     assert "Item Ajeno" not in nombres
 
@@ -397,7 +396,7 @@ def test_bulk_add_stock_increases_existencias_for_each_line(logged_in_client, se
     )
 
     assert response.status_code == 200
-    existencias = {item["nombre"]: item["existencias"] for item in logged_in_client.get(URL).json()}
+    existencias = {item["nombre"]: item["existencias"] for item in all_items(logged_in_client)}
     assert existencias["Harina"] == "8.0000"
     assert existencias["Azúcar"] == "2.0000"
 
@@ -428,7 +427,7 @@ def test_bulk_add_stock_rejects_if_any_line_invalid_and_applies_nothing(logged_i
 
     assert response.status_code == 422
     assert response.json()["error"] == "business_error"
-    existencias = {item["nombre"]: item["existencias"] for item in logged_in_client.get(URL).json()}
+    existencias = {item["nombre"]: item["existencias"] for item in all_items(logged_in_client)}
     assert existencias["Harina"] == "0"
     assert existencias["Azúcar"] == "0"
 
@@ -469,7 +468,7 @@ def test_bulk_add_stock_item_from_other_company_rejects_all(logged_in_client, se
     )
 
     assert response.status_code == 404
-    existencias = {item["nombre"]: item["existencias"] for item in logged_in_client.get(URL).json()}
+    existencias = {item["nombre"]: item["existencias"] for item in all_items(logged_in_client)}
     assert existencias["Harina"] == "0"
 
 
@@ -513,7 +512,7 @@ def test_add_stock_rejects_zero_or_negative_quantity(logged_in_client, session):
 
     assert response.status_code == 422
     assert response.json()["error"] == "business_error"
-    assert logged_in_client.get(URL).json()[0]["existencias"] == "0"
+    assert all_items(logged_in_client)[0]["existencias"] == "0"
 
 
 def test_add_stock_from_other_company_returns_404(logged_in_client, session):
@@ -555,7 +554,7 @@ def test_delete_item_returns_204_and_removes_it(logged_in_client, session):
     )
 
     assert response.status_code == 204
-    nombres = [item["nombre"] for item in logged_in_client.get(URL).json()]
+    nombres = [item["nombre"] for item in all_items(logged_in_client)]
     assert "Harina" not in nombres
 
 

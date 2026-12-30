@@ -8,6 +8,7 @@ from app.modules.items.models import Item
 from app.modules.taxes.models import Tax
 from app.modules.users.models import User
 from tests.modules.items.conftest import EMAIL
+from tests.items_list import all_items
 
 URL = "/api/v1/items"
 
@@ -52,7 +53,7 @@ def test_delete_item_with_movements_marks_it_deleted_and_keeps_the_row(logged_in
     assert fila.deleted_at is not None
     assert fila.deleted_by_id == usuario.id
     # Y desaparece de la lista
-    ids = [i["id"] for i in logged_in_client.get(URL).json()]
+    ids = [i["id"] for i in all_items(logged_in_client)]
     assert item["id"] not in ids
 
 
@@ -91,7 +92,7 @@ def test_item_read_no_longer_reports_tiene_movimientos(logged_in_client, session
     # Solo servia para decidir si la pantalla mostraba «Eliminar»; ahora se elimina todo producto
     creado = _create_item(logged_in_client, session, cantidad_inicial="5")
 
-    listado = logged_in_client.get(URL).json()
+    listado = all_items(logged_in_client)
 
     assert "tiene_movimientos" not in creado
     assert all("tiene_movimientos" not in item for item in listado)

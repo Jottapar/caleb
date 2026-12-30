@@ -11,6 +11,7 @@ from sqlmodel import select
 from app.modules.items import service as items_service
 from app.modules.items.models import Item
 from tests.modules.items.test_manufacturer_code import URL, _create, _update
+from tests.items_list import all_items
 
 REPETIDO = "Ya hay otro producto con el codigo de barras del fabricante 7702004003508"
 
@@ -91,5 +92,5 @@ def test_update_item_when_two_requests_race_for_the_same_manufacturer_code_is_re
 
     assert response.status_code == 422
     assert response.json()["message"] == REPETIDO
-    guardada = next(i for i in logged_in_client.get(URL).json() if i["id"] == otra["id"])
+    guardada = next(i for i in all_items(logged_in_client) if i["id"] == otra["id"])
     assert guardada["codigo_fabricante"] == ""

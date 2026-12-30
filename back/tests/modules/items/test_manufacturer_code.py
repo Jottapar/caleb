@@ -5,6 +5,7 @@ from sqlmodel import select
 from app.modules.companies.models import Company
 from app.modules.items import service as items_service
 from app.modules.taxes.models import Tax
+from tests.items_list import all_items
 
 URL = "/api/v1/items"
 
@@ -31,7 +32,7 @@ def test_create_item_saves_the_manufacturer_code_without_edge_spaces_and_keeps_i
     response = _create(logged_in_client, session, codigo_fabricante="  7702004003508 ")
 
     assert response.status_code == 201
-    gaseosa = next(i for i in logged_in_client.get(URL).json() if i["id"] == response.json()["id"])
+    gaseosa = next(i for i in all_items(logged_in_client) if i["id"] == response.json()["id"])
     assert gaseosa["codigo_fabricante"] == "7702004003508"
     assert gaseosa["codigo"] == "P0001"
 
@@ -88,8 +89,8 @@ def test_manufacturer_code_with_letters_or_symbols_is_rejected_on_create_and_upd
             assert response.json()["message"] == (
                 "El codigo de barras del fabricante solo puede tener numeros"
             )
-    assert logged_in_client.get(URL).json()[0]["codigo_fabricante"] == ""
-    assert len(logged_in_client.get(URL).json()) == 1
+    assert all_items(logged_in_client)[0]["codigo_fabricante"] == ""
+    assert len(all_items(logged_in_client)) == 1
 
 
 REPETIDO = "Ya hay otro producto con el codigo de barras del fabricante 7702004003508"
@@ -107,7 +108,7 @@ def test_manufacturer_code_of_another_product_is_rejected_on_create_and_update(
     for response in (creado, editado):
         assert response.status_code == 422
         assert response.json()["message"] == REPETIDO
-    assert len(logged_in_client.get(URL).json()) == 2
+    assert len(all_items(logged_in_client)) == 2
 
 
 def test_update_item_keeping_its_own_manufacturer_code_is_accepted(logged_in_client, session):
@@ -214,7 +215,7 @@ def test_create_item_with_the_box_checked_saves_it_and_returns_the_box(logged_in
     response = _create(logged_in_client, session, sin_codigo_fabricante=True)
 
     assert response.status_code == 201
-    gaseosa = next(i for i in logged_in_client.get(URL).json() if i["id"] == response.json()["id"])
+    gaseosa = next(i for i in all_items(logged_in_client) if i["id"] == response.json()["id"])
     assert gaseosa["sin_codigo_fabricante"] is True
     assert gaseosa["codigo_fabricante"] == ""
 

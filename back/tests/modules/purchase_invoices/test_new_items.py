@@ -8,6 +8,7 @@ from sqlmodel import select
 
 from app.modules.items.models import Item
 from app.modules.purchase_invoices.models import PurchaseInvoice
+from tests.items_list import all_items
 from tests.modules.purchase_invoices.test_router import (
     ITEMS_URL,
     URL,
@@ -56,7 +57,7 @@ def _post(logged_in_client, payload):
 
 
 def _items(logged_in_client) -> list[dict]:
-    return logged_in_client.get(ITEMS_URL).json()
+    return all_items(logged_in_client)
 
 
 def test_create_purchase_invoice_creates_new_item_with_code_and_stock(logged_in_client, session):

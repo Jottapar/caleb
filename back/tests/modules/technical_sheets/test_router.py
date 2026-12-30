@@ -16,6 +16,7 @@ from app.modules.technical_sheets.models import (
 )
 from app.modules.users.models import User
 from tests.modules.technical_sheets.conftest import EMAIL
+from tests.items_list import all_items
 
 URL = "/api/v1/technical-sheets"
 
@@ -266,7 +267,7 @@ def test_create_sheet_does_not_touch_supply_stock(logged_in_client, session):
     gel = _insumo(session, "Gel", 1000)
 
     _post(logged_in_client, session, insumos=[{"item_id": gel.id, "cantidad": "2", "unidad": "und"}])
-    items = logged_in_client.get("/api/v1/items").json()
+    items = all_items(logged_in_client)
 
     assert Decimal(items[0]["existencias"]) == 0
 
@@ -512,7 +513,7 @@ def test_cannot_deactivate_supply_used_by_an_active_sheet(logged_in_client, sess
         "No se puede desactivar Gel porque la ficha tecnica "
         "Corte de pelo para hombre lo esta utilizando"
     )
-    items = logged_in_client.get("/api/v1/items").json()
+    items = all_items(logged_in_client)
     assert items[0]["activo"] is True
 
 
@@ -866,7 +867,7 @@ def test_delete_supply_used_by_a_sheet_is_rejected_naming_the_sheet(logged_in_cl
         "Corte de pelo para hombre lo esta utilizando"
     )
     # El producto sigue en la lista
-    ids = [i["id"] for i in logged_in_client.get("/api/v1/items").json()]
+    ids = [i["id"] for i in all_items(logged_in_client)]
     assert gel.id in ids
 
 

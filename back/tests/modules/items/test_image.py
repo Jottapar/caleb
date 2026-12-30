@@ -6,6 +6,7 @@ from sqlmodel import select
 from app.modules.companies.models import Company
 from app.modules.taxes.models import Tax
 from app.modules.users import service as users_service
+from tests.items_list import all_items
 
 URL = "/api/v1/items"
 
@@ -42,7 +43,7 @@ def _upload(logged_in_client, item_id, contenido: bytes, nombre="harina.png", ti
 
 
 def _producto(logged_in_client, item_id) -> dict:
-    return next(i for i in logged_in_client.get(URL).json() if i["id"] == item_id)
+    return next(i for i in all_items(logged_in_client) if i["id"] == item_id)
 
 
 def test_uploaded_product_image_can_be_downloaded(logged_in_client, session, storage):

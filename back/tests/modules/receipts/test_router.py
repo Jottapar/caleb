@@ -22,6 +22,7 @@ from app.modules.third_parties import service as third_parties_service
 from app.modules.third_parties.schemas import ThirdPartyCreate
 from app.modules.users.models import User
 from tests.modules.receipts.conftest import EMAIL, PASSWORD
+from tests.items_list import all_items
 
 URL = "/api/v1/receipts"
 ITEMS_URL = "/api/v1/items"
@@ -114,7 +115,7 @@ def test_create_receipt_decreases_item_stock(logged_in_client, session):
 
     existencias = {
         producto["nombre"]: producto["existencias"]
-        for producto in logged_in_client.get(ITEMS_URL).json()
+        for producto in all_items(logged_in_client)
     }
     assert existencias["Pan"] == "7.0000"
 
@@ -450,7 +451,7 @@ def test_cancel_receipt_reverts_stock_and_cancels_payment(logged_in_client, sess
     assert response.json()["estado"] == "anulado"
     existencias = {
         producto["nombre"]: producto["existencias"]
-        for producto in logged_in_client.get(ITEMS_URL).json()
+        for producto in all_items(logged_in_client)
     }
     assert existencias["Pan"] == "10.0000"
     pago = session.exec(
@@ -558,7 +559,7 @@ def test_create_credit_receipt_does_not_register_payment(logged_in_client, sessi
     assert pago is None
     existencias = {
         producto["nombre"]: producto["existencias"]
-        for producto in logged_in_client.get(ITEMS_URL).json()
+        for producto in all_items(logged_in_client)
     }
     assert existencias["Pan"] == "7.0000"
 
@@ -854,7 +855,7 @@ def _post_receipt(logged_in_client, cliente_id, **body):
 
 
 def _existencias(logged_in_client, item_id) -> Decimal:
-    items = logged_in_client.get(ITEMS_URL).json()
+    items = all_items(logged_in_client)
     return Decimal(next(i for i in items if i["id"] == item_id)["existencias"])
 
 
@@ -1120,7 +1121,7 @@ def test_cancel_credit_receipt_reverts_stock_and_leaves_accounts_receivable(
 
     assert response.status_code == 200
     assert response.json()["estado"] == "anulado"
-    existencias = {p["nombre"]: p["existencias"] for p in logged_in_client.get(ITEMS_URL).json()}
+    existencias = {p["nombre"]: p["existencias"] for p in all_items(logged_in_client)}
     assert existencias["Pan"] == "10.0000"
     # Un recibo anulado deja de ser una cuenta por cobrar
     assert logged_in_client.get(f"{URL}/accounts-receivable").json() == []
@@ -1820,7 +1821,7 @@ def test_selling_at_another_price_keeps_the_price_of_the_product_and_the_sheet(
     )
 
     assert response.status_code == 201
-    items = logged_in_client.get(ITEMS_URL).json()
+    items = all_items(logged_in_client)
     assert next(i for i in items if i["id"] == item["id"])["precio_venta"] == "5000.00"
     fichas = logged_in_client.get(SHEETS_URL).json()
     assert next(f for f in fichas if f["id"] == ficha["id"])["precio_venta"] == "25000.00"

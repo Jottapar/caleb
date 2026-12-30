@@ -13,6 +13,7 @@ from app.core.images import (
     save_record_image,
 )
 from app.core.mixins import utc_now
+from app.core.pagination import PAGE_SIZE, contains_pattern, offset
 from app.core.storage import Storage
 from app.core.units import PRESENTATION, UNITS, fits_item_unit, from_item_unit, to_item_unit
 from app.modules.companies.models import Company
@@ -332,9 +333,40 @@ def list_deleted_items(session: Session, empresa_id: int) -> list[ItemRead]:
     return [_with_stock(session, item) for item in items]
 
 
-def list_items(session: Session, empresa_id: int) -> list[ItemRead]:
-    items = session.exec(active_items().where(Item.empresa_id == empresa_id)).all()
-    return [_with_stock(session, item) for item in items]
+# La pantalla decide que items se listan: Productos los que se venden, Insumos los que son insumo.
+# Un item con las dos marcas sale en las dos (historia 3z).
+SCREENS = {"productos": Item.se_vende, "insumos": Item.es_insumo}
+
+
+def list_items(
+    session: Session,
+    empresa_id: int,
+    page: int,
+    pantalla: str,
+    search: str,
+    activo: bool | None,
+) -> tuple[list[ItemRead], int]:
+    """Una pagina de los items de una pantalla, ordenados por nombre, y cuantos hay en total.
+    `search` filtra por parte del nombre y `activo`, si viene, por activos o inactivos; el total
+    cuenta solo los que coinciden."""
+    if pantalla not in SCREENS:
+        raise BusinessError(f"Pantalla invalida: {pantalla}")
+    query = active_items().where(Item.empresa_id == empresa_id, SCREENS[pantalla].is_(True))
+    if search.strip():
+        # Sin mayusculas ni tildes, como en terceros (historia 2q)
+        query = query.where(
+            func.unaccent(Item.nombre).ilike(
+                func.unaccent(contains_pattern(search.strip())), escape="\\"
+            )
+        )
+    if activo is not None:
+        query = query.where(Item.activo == activo)
+    total = session.exec(select(func.count()).select_from(query.subquery())).one()
+    items = session.exec(
+        # El id desempata los nombres repetidos, para que un item no salte de una pagina a otra
+        query.order_by(Item.nombre, Item.id).offset(offset(page)).limit(PAGE_SIZE)
+    ).all()
+    return [_with_stock(session, item) for item in items], total
 
 
 def get_by_id(session: Session, item_id: int, empresa_id: int) -> Item:

@@ -5,6 +5,7 @@ from decimal import Decimal
 from sqlmodel import select
 
 from app.modules.receipts.models import Receipt
+from tests.items_list import all_items
 from tests.modules.receipts.test_router import (
     ITEMS_URL,
     URL,
@@ -65,7 +66,7 @@ def test_receipt_line_by_bottle_totals_the_bottle_price(logged_in_client, sessio
 
 
 def _stock(logged_in_client, item) -> Decimal:
-    items = logged_in_client.get(ITEMS_URL).json()
+    items = all_items(logged_in_client)
     return Decimal(next(i for i in items if i["id"] == item["id"])["existencias"])
 
 
