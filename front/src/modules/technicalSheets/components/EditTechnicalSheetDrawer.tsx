@@ -2,12 +2,13 @@ import { Drawer } from "@chakra-ui/react";
 import type { ReactNode } from "react";
 
 import type { PendingImage } from "../../../shared/components/ui/ImageField";
-import type { Supply, TechnicalSheet, TechnicalSheetCreate } from "../types";
+import type { SupplyPicker, TechnicalSheet, TechnicalSheetCreate } from "../types";
 import { TechnicalSheetForm } from "./TechnicalSheetForm";
 
 type Props = {
   sheet: TechnicalSheet; // la ficha que se edita; sus datos precargan el formulario
-  supplies: Supply[]; // solo productos activos marcados como insumo
+  // El selector de insumo, que busca escribiendo: lo arma quien abre la ficha (historia 3aa)
+  renderSupplyPicker: SupplyPicker;
   onSubmit: (data: TechnicalSheetCreate, imagen: PendingImage) => void;
   currentImage: ReactNode; // la miniatura de su imagen actual, o null si no tiene
   onClose: () => void;
@@ -17,7 +18,7 @@ type Props = {
 
 export function EditTechnicalSheetDrawer({
   sheet,
-  supplies,
+  renderSupplyPicker,
   onSubmit,
   currentImage,
   onClose,
@@ -41,7 +42,7 @@ export function EditTechnicalSheetDrawer({
             {/* key: si se abre otra ficha, el formulario arranca de cero con sus datos */}
             <TechnicalSheetForm
               key={sheet.id}
-              supplies={supplies}
+              renderSupplyPicker={renderSupplyPicker}
               initialValues={sheet}
               onSubmit={onSubmit}
               currentImage={currentImage}

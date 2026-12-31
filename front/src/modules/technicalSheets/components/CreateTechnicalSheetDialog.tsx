@@ -1,11 +1,12 @@
 import { Dialog } from "@chakra-ui/react";
 
 import type { PendingImage } from "../../../shared/components/ui/ImageField";
-import type { Supply, TechnicalSheetCreate } from "../types";
+import type { SupplyPicker, TechnicalSheetCreate } from "../types";
 import { TechnicalSheetForm } from "./TechnicalSheetForm";
 
 type Props = {
-  supplies: Supply[]; // solo productos activos marcados como insumo
+  // El selector de insumo, que busca escribiendo: lo arma quien abre la ficha (historia 3aa)
+  renderSupplyPicker: SupplyPicker;
   onSubmit: (data: TechnicalSheetCreate, imagen: PendingImage) => void;
   onClose: () => void;
   isSubmitting: boolean;
@@ -13,7 +14,7 @@ type Props = {
 };
 
 export function CreateTechnicalSheetDialog({
-  supplies,
+  renderSupplyPicker,
   onSubmit,
   onClose,
   isSubmitting,
@@ -33,7 +34,7 @@ export function CreateTechnicalSheetDialog({
           </Dialog.Header>
           <Dialog.Body>
             <TechnicalSheetForm
-              supplies={supplies}
+              renderSupplyPicker={renderSupplyPicker}
               onSubmit={onSubmit}
               onCancel={onClose}
               isSubmitting={isSubmitting}

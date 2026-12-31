@@ -5,12 +5,17 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
+import {
+  chooseItem,
+  clickItemOption,
+  itemsHandler,
+  typeInItem,
+} from "../../../shared/test/itemHelpers";
 import { chooseThirdParty, clickThirdPartyOption, thirdPartiesHandler, typeInThirdParty } from "../../../shared/test/thirdPartyHelpers";
 import { ReceiptsPage } from "./ReceiptsPage";
 
 const RECEIPTS_URL = "/api/v1/receipts";
 const THIRD_PARTIES_URL = "/api/v1/third-parties";
-const ITEMS_URL = "/api/v1/items";
 const BANKS_URL = "/api/v1/banks";
 const SHEETS_URL = "/api/v1/technical-sheets";
 const TAXES_URL = "/api/v1/taxes";
@@ -131,6 +136,20 @@ function renderPage() {
   renderWithProviders([{ path: "/", element: <ReceiptsPage /> }]);
 }
 
+
+// Antes de escanear, espera a que el catálogo esté cargado: abre la lista de «Producto», espera
+// la opción y la cierra. Hasta la historia 3ab el código se busca en la lista completa, que la
+// pantalla pide al cargar; cuando el selector ya muestra opciones, esa lista también llegó.
+async function waitForCatalog(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+  nombre: string | RegExp,
+) {
+  await user.click(within(dialog).getByRole("combobox", { name: "Producto" }));
+  await within(screen.getByRole("listbox")).findByRole("option", { name: nombre });
+  await user.keyboard("{Escape}");
+}
+
 it("muestra un mensaje cuando no hay recibos registrados todavía", async () => {
   server.use(http.get(RECEIPTS_URL, () => HttpResponse.json([])));
 
@@ -145,7 +164,7 @@ it("crea un recibo eligiendo un cliente y agregando un producto al carrito", asy
   let recibos: unknown[] = [];
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json(recibos)),
     http.post(RECEIPTS_URL, async ({ request }) => {
       const data = (await request.json()) as Record<string, unknown>;
@@ -174,7 +193,7 @@ it("crea un recibo eligiendo un cliente y agregando un producto al carrito", asy
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
   await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
-  await user.selectOptions(within(dialog).getByLabelText(/producto/i), "Pan");
+  await chooseItem(user, dialog, "Producto", "Pan");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.selectOptions(
@@ -192,7 +211,7 @@ it("crea un recibo eligiendo un cliente y agregando un producto al carrito", asy
 it("muestra el campo de vencimiento solo cuando elijo crédito en el desplegable", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
   );
   const user = userEvent.setup();
@@ -216,7 +235,7 @@ it("crea un recibo a crédito con su fecha de vencimiento", async () => {
   let body: Record<string, unknown> = {};
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.post(RECEIPTS_URL, async ({ request }) => {
       body = (await request.json()) as Record<string, unknown>;
@@ -232,7 +251,7 @@ it("crea un recibo a crédito con su fecha de vencimiento", async () => {
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
   await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
-  await user.selectOptions(within(dialog).getByLabelText(/producto/i), "Pan");
+  await chooseItem(user, dialog, "Producto", "Pan");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.selectOptions(
@@ -252,7 +271,7 @@ it("crea un recibo a crédito con su fecha de vencimiento", async () => {
 it("quita una línea del carrito antes de confirmar", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
   );
   const user = userEvent.setup();
@@ -260,7 +279,7 @@ it("quita una línea del carrito antes de confirmar", async () => {
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(within(dialog).getByLabelText(/producto/i), "Pan");
+  await chooseItem(user, dialog, "Producto", "Pan");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.click(within(dialog).getByRole("button", { name: /quitar/i }));
@@ -273,7 +292,7 @@ it("quita una línea del carrito antes de confirmar", async () => {
 function mockBase(extra: ReturnType<typeof http.get>[] = []) {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
     ...extra,
@@ -290,6 +309,7 @@ it("el cliente y la condición empiezan vacíos y sin ellos no se puede crear el
 
   expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toHaveValue("");
   expect(within(dialog).getByLabelText(/condición/i)).toHaveValue("");
+  await chooseItem(user, dialog, "Producto", "Pan");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   const crear = within(dialog).getByRole("button", { name: "Crear Recibo" });
@@ -342,7 +362,7 @@ it("crea un cliente desde el recibo con el mismo formulario y queda elegido", as
       terceros = [CLIENTE, NUEVO];
       return HttpResponse.json(NUEVO, { status: 201 });
     }),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -434,7 +454,7 @@ it("el documento se busca exacto, sin los espacios de los extremos", async () =>
   const EXACTO = { ...CLIENTE, id: 3, nombre: "Cliente Tres", documento: "123" };
   server.use(
     thirdPartiesHandler([CLIENTE, PUNTOS, EXACTO]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -502,7 +522,7 @@ it("Buscar no hace nada mientras el campo de documento esté vacío", async () =
   const SIN_DOCUMENTO = { ...CLIENTE, id: 2, nombre: "Sin Documento", documento: "" };
   server.use(
     thirdPartiesHandler([CLIENTE, SIN_DOCUMENTO]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -546,7 +566,7 @@ it("el cliente creado desde la búsqueda queda elegido, con el documento que se 
       terceros = [CLIENTE, NUEVO];
       return HttpResponse.json(NUEVO, { status: 201 });
     }),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -609,7 +629,7 @@ it("un proveedor con ese documento no se encuentra como cliente", async () => {
   };
   server.use(
     thirdPartiesHandler([CLIENTE, PROVEEDOR]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -640,20 +660,18 @@ it("producto y cantidad están en la misma fila, junto al botón Agregar", async
   // La fila que contiene el botón Agregar contiene también Producto y Cantidad
   const fila = within(dialog).getByRole("button", { name: "Agregar" })
     .parentElement as HTMLElement;
-  expect(within(fila).getByLabelText("Producto")).toBeInTheDocument();
+  expect(within(fila).getByRole("combobox", { name: "Producto" })).toBeInTheDocument();
   expect(within(fila).getByLabelText("Cantidad")).toBeInTheDocument();
 });
 
 it("el desplegable ofrece los productos activos que se venden y las fichas activas", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([
+    itemsHandler([
         PRODUCTO,
         { ...PRODUCTO, id: 2, nombre: "Gel", se_vende: false, es_insumo: true },
         { ...PRODUCTO, id: 3, nombre: "Pan viejo", activo: false },
       ]),
-    ),
     http.get(SHEETS_URL, () =>
       HttpResponse.json([
         FICHA,
@@ -668,7 +686,10 @@ it("el desplegable ofrece los productos activos que se venden y las fichas activ
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  const opciones = within(await within(dialog).findByLabelText("Producto"))
+  // La lista del selector se abre al hacer clic en el campo (historia 3aa)
+  await user.click(await within(dialog).findByRole("combobox", { name: "Producto" }));
+  await within(screen.getByRole("listbox")).findByRole("option", { name: "Pan" });
+  const opciones = within(screen.getByRole("listbox"))
     .getAllByRole("option")
     .map((option) => option.textContent);
 
@@ -679,7 +700,7 @@ it("el desplegable ofrece los productos activos que se venden y las fichas activ
 it("el desplegable no ofrece las fichas que no se venden", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(SHEETS_URL, () =>
       HttpResponse.json([
         FICHA,
@@ -694,7 +715,10 @@ it("el desplegable no ofrece las fichas que no se venden", async () => {
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  const opciones = within(await within(dialog).findByLabelText("Producto"))
+  // La lista del selector se abre al hacer clic en el campo (historia 3aa)
+  await user.click(await within(dialog).findByRole("combobox", { name: "Producto" }));
+  await within(screen.getByRole("listbox")).findByRole("option", { name: "Pan" });
+  const opciones = within(screen.getByRole("listbox"))
     .getAllByRole("option")
     .map((option) => option.textContent);
 
@@ -706,7 +730,7 @@ it("vende una ficha: la agrega al carrito y envía lineas_fichas", async () => {
   let body: Record<string, unknown> = {};
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
@@ -721,10 +745,7 @@ it("vende una ficha: la agrega al carrito y envía lineas_fichas", async () => {
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
   await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
-  await user.selectOptions(
-    await within(dialog).findByLabelText("Producto"),
-    "Corte completo (ficha F-0001)",
-  );
+  await chooseItem(user, dialog, "Producto", "Corte completo (ficha F-0001)");
   await user.type(within(dialog).getByLabelText("Cantidad"), "3");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   expect(
@@ -750,7 +771,7 @@ it("vende una ficha: la agrega al carrito y envía lineas_fichas", async () => {
 it("un producto y una ficha con el mismo id no se confunden en el carrito", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])), // id 1
+    itemsHandler([PRODUCTO]), // id 1
     http.get(SHEETS_URL, () => HttpResponse.json([FICHA])), // id 1
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
@@ -760,13 +781,11 @@ it("un producto y una ficha con el mismo id no se confunden en el carrito", asyn
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByLabelText("Producto");
+  // Desde la historia 3aa no hay producto elegido de entrada: se elige el Pan primero
+  await chooseItem(user, dialog, "Producto", "Pan");
   await user.type(within(dialog).getByLabelText("Cantidad"), "1");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto"),
-    "Corte completo (ficha F-0001)",
-  );
+  await chooseItem(user, dialog, "Producto", "Corte completo (ficha F-0001)");
   await user.type(within(dialog).getByLabelText("Cantidad"), "1");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
 
@@ -784,7 +803,7 @@ it("escribir el código de un producto y dar Enter lo agrega al carrito con cant
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByLabelText("Producto");
+  await within(dialog).findByRole("combobox", { name: "Producto" });
   // El lector de código de barras escribe el código y da Enter, como un teclado
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
 
@@ -798,16 +817,14 @@ it("escanear el código del fabricante de un producto lo agrega al carrito con c
   mockBase();
   // Un server.use posterior tiene prioridad sobre el producto de mockBase
   server.use(
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([{ ...PRODUCTO, nombre: "Gaseosa", codigo_fabricante: "7702004003508" }]),
-    ),
+    itemsHandler([{ ...PRODUCTO, nombre: "Gaseosa", codigo_fabricante: "7702004003508" }]),
   );
   const user = userEvent.setup();
 
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByRole("option", { name: /Gaseosa/ });
+  await waitForCatalog(user, dialog, /Gaseosa/);
   await user.type(within(dialog).getByLabelText("Código"), "7702004003508{Enter}");
 
   const fila = within(dialog).getByRole("cell", { name: "Gaseosa" }).closest("tr");
@@ -823,7 +840,7 @@ it("dar Enter con el campo Código vacío no agrega nada", async () => {
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByRole("option", { name: /Pan/ });
+  await waitForCatalog(user, dialog, /Pan/);
   await user.type(within(dialog).getByLabelText("Código"), "{Enter}");
 
   expect(within(dialog).queryByRole("cell", { name: "Pan" })).not.toBeInTheDocument();
@@ -836,7 +853,7 @@ it("el código de una ficha también la agrega al carrito con cantidad 1", async
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByRole("option", { name: "Corte completo (ficha F-0001)" });
+  await waitForCatalog(user, dialog, "Corte completo (ficha F-0001)");
   await user.type(within(dialog).getByLabelText("Código"), "F-0001{Enter}");
 
   const fila = within(dialog)
@@ -859,7 +876,7 @@ it("escanear dos veces el mismo producto deja una sola línea con cantidad 2, y 
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByLabelText("Producto");
+  await within(dialog).findByRole("combobox", { name: "Producto" });
   await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
@@ -883,7 +900,7 @@ it("el código se busca exacto, sin los espacios de los extremos", async () => {
   const PARECIDO = { ...PRODUCTO, id: 2, codigo: "P-00011", nombre: "Pan grande" };
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PARECIDO, PRODUCTO])),
+    itemsHandler([PARECIDO, PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -892,7 +909,7 @@ it("el código se busca exacto, sin los espacios de los extremos", async () => {
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByRole("option", { name: "Pan grande" });
+  await waitForCatalog(user, dialog, "Pan grande");
   await user.type(within(dialog).getByLabelText("Código"), "  P-0001  {Enter}");
 
   expect(within(dialog).getByRole("cell", { name: "Pan" })).toBeInTheDocument();
@@ -906,7 +923,7 @@ it("un código que no existe avisa con el código escrito y no agrega nada", asy
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByLabelText("Producto");
+  await within(dialog).findByRole("combobox", { name: "Producto" });
   await user.type(within(dialog).getByLabelText("Código"), "X-999{Enter}");
 
   expect(
@@ -918,13 +935,11 @@ it("un código que no existe avisa con el código escrito y no agrega nada", asy
 it("el código de un producto inactivo, de uno que no se vende o de una ficha que no se vende avisa y no agrega nada", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([
+    itemsHandler([
         PRODUCTO,
         { ...PRODUCTO, id: 2, codigo: "P-0002", nombre: "Pan viejo", activo: false },
         { ...PRODUCTO, id: 3, codigo: "P-0003", nombre: "Gel", se_vende: false, es_insumo: true },
       ]),
-    ),
     http.get(SHEETS_URL, () =>
       HttpResponse.json([
         { ...FICHA, id: 2, codigo: "F-0002", nombre: "Salsa de la casa", se_vende: false },
@@ -938,7 +953,7 @@ it("el código de un producto inactivo, de uno que no se vende o de una ficha qu
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByRole("option", { name: "Pan" });
+  await waitForCatalog(user, dialog, "Pan");
 
   for (const codigo of ["P-0002", "P-0003", "F-0002"]) {
     await user.type(within(dialog).getByLabelText("Código"), `${codigo}{Enter}`);
@@ -958,7 +973,7 @@ it("el aviso de código no encontrado se borra en el siguiente intento", async (
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByLabelText("Producto");
+  await within(dialog).findByRole("combobox", { name: "Producto" });
   await user.type(within(dialog).getByLabelText("Código"), "X-999{Enter}");
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
 
@@ -994,6 +1009,7 @@ it("debajo del botón dice qué falta para crear el recibo", async () => {
   ).toBeInTheDocument();
 
   await user.type(within(dialog).getByLabelText(/vencimiento/i), "2026-12-01");
+  await chooseItem(user, dialog, "Producto", "Pan");
   await user.type(within(dialog).getByLabelText("Cantidad"), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   // Ya no falta nada: el texto desaparece
@@ -1038,7 +1054,7 @@ it("el detalle del recibo muestra también las fichas vendidas", async () => {
 it("muestra el error del backend si el servidor rechaza el recibo", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.post(RECEIPTS_URL, () =>
       HttpResponse.json(
@@ -1055,7 +1071,7 @@ it("muestra el error del backend si el servidor rechaza el recibo", async () => 
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(within(dialog).getByLabelText(/producto/i), "Pan");
+  await chooseItem(user, dialog, "Producto", "Pan");
   await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "20");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
@@ -1076,7 +1092,7 @@ it("muestra el error del backend si el servidor rechaza el recibo", async () => 
 it("muestra la lista de recibos con su número", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
 
@@ -1088,7 +1104,7 @@ it("muestra la lista de recibos con su número", async () => {
 it("muestra el detalle completo de un recibo al hacer clic en Ver", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
   const user = userEvent.setup();
@@ -1113,7 +1129,7 @@ it("muestra el detalle completo de un recibo al hacer clic en Ver", async () => 
 it("la lista muestra la condición (Contado o Crédito) y si el recibo está Activo o Cancelado", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () =>
       HttpResponse.json([
         RECIBO, // contado, emitido
@@ -1152,7 +1168,7 @@ it("cancela un recibo a crédito desde el detalle tras confirmar", async () => {
   let recibo = { ...RECIBO, condicion: "credito", saldo: "10000.00" };
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([recibo])),
     http.post(`${RECEIPTS_URL}/:id/cancel`, () => {
       recibo = { ...recibo, estado: "anulado" };
@@ -1184,7 +1200,7 @@ it("cancela un recibo a crédito desde el detalle tras confirmar", async () => {
 it("un recibo anulado no ofrece cancelar de nuevo", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () =>
       HttpResponse.json([{ ...RECIBO, estado: "anulado", condicion: "credito" }]),
     ),
@@ -1204,7 +1220,7 @@ it("cancela un recibo desde el detalle tras confirmar", async () => {
   let recibo = { ...RECIBO };
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([recibo])),
     http.post(`${RECEIPTS_URL}/:id/cancel`, () => {
       recibo = { ...recibo, estado: "anulado" };
@@ -1237,7 +1253,7 @@ it("cancela un recibo desde el detalle tras confirmar", async () => {
 it("no cancela el recibo si cierro el diálogo de confirmación sin confirmar", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
   const user = userEvent.setup();
@@ -1264,7 +1280,7 @@ it("no cancela el recibo si cierro el diálogo de confirmación sin confirmar", 
 it("cierra el detalle del recibo y vuelve al listado", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
   const user = userEvent.setup();
@@ -1596,13 +1612,10 @@ it("al agregar un producto o una ficha, su línea muestra el precio de venta en 
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(await within(dialog).findByLabelText("Producto"), "Pan");
+  await chooseItem(user, dialog, "Producto", "Pan");
   await user.type(within(dialog).getByLabelText("Cantidad"), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto"),
-    "Corte completo (ficha F-0001)",
-  );
+  await chooseItem(user, dialog, "Producto", "Corte completo (ficha F-0001)");
   await user.type(within(dialog).getByLabelText("Cantidad"), "1");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
 
@@ -1631,13 +1644,10 @@ it("al crear el recibo se envía el precio cambiado de cada línea", async () =>
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
   await chooseThirdParty(user, dialog, "Cliente", "Cliente Uno");
-  await user.selectOptions(await within(dialog).findByLabelText("Producto"), "Pan");
+  await chooseItem(user, dialog, "Producto", "Pan");
   await user.type(within(dialog).getByLabelText("Cantidad"), "2");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
-  await user.selectOptions(
-    within(dialog).getByLabelText("Producto"),
-    "Corte completo (ficha F-0001)",
-  );
+  await chooseItem(user, dialog, "Producto", "Corte completo (ficha F-0001)");
   await user.type(within(dialog).getByLabelText("Cantidad"), "1");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.clear(within(dialog).getByLabelText("Precio de Pan"));
@@ -1661,7 +1671,7 @@ it("al escanear un producto que ya está en el carrito, suma 1 y conserva el pre
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByLabelText("Producto");
+  await within(dialog).findByRole("combobox", { name: "Producto" });
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
   await user.clear(within(dialog).getByLabelText("Precio de Pan"));
   await user.type(within(dialog).getByLabelText("Precio de Pan"), "4500");
@@ -1707,7 +1717,7 @@ it("el campo de precio de la línea indica que está en pesos colombianos (COP)"
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByLabelText("Producto");
+  await within(dialog).findByRole("combobox", { name: "Producto" });
   await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
 
   const celda = within(dialog).getByLabelText("Precio de Pan").closest("td");
@@ -1721,7 +1731,7 @@ async function openCreateDialog(user: ReturnType<typeof userEvent.setup>) {
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByLabelText("Producto");
+  await within(dialog).findByRole("combobox", { name: "Producto" });
   return dialog;
 }
 
@@ -1731,7 +1741,7 @@ async function addLine(
   producto: string,
   cantidad: string,
 ) {
-  await user.selectOptions(within(dialog).getByLabelText("Producto"), producto);
+  await chooseItem(user, dialog, "Producto", producto);
   await user.type(within(dialog).getByLabelText("Cantidad"), cantidad);
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
 }
@@ -1790,7 +1800,7 @@ it("cada línea del carrito muestra su costo unitario, su costo total y su marge
 it("debajo del carrito se ven el subtotal, los impuestos, el total, el costo total y el margen total", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO, CAMISA])),
+    itemsHandler([PRODUCTO, CAMISA]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -1839,7 +1849,7 @@ it("el carrito usa el costo de la ficha con 4 decimales, como lo copia el recibo
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByRole("option", { name: "Corte completo (ficha F-0001)" });
+  await waitForCatalog(user, dialog, "Corte completo (ficha F-0001)");
   await user.type(within(dialog).getByLabelText("Código"), "F-0001{Enter}");
   await changePrice(user, dialog, "Corte completo", "10");
 
@@ -1897,7 +1907,7 @@ it("el detalle del recibo muestra el costo y el margen de cada línea y del tota
   };
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([conFicha])),
   );
   const user = userEvent.setup();
@@ -1928,7 +1938,7 @@ it("el detalle del recibo muestra la cantidad sin ceros de sobra", async () => {
   };
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([conDecimales])),
   );
   const user = userEvent.setup();
@@ -2188,7 +2198,7 @@ async function openDetail(
 ) {
   server.use(
     thirdPartiesHandler(clientes),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([recibo])),
   );
   renderPage();
@@ -2258,7 +2268,7 @@ it("la tabla de Recibos no ofrece Resumen de pago", async () => {
   // El resumen de pago es solo de Cuentas por cobrar
   server.use(
     thirdPartiesHandler([CLIENTE]),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([RECIBO])),
   );
 
@@ -2291,7 +2301,7 @@ const JABON = {
 it("escanear el jabón agrega 1 botella a su precio, con el costo de una botella y su margen", async () => {
   mockBase();
   // Un server.use posterior tiene prioridad sobre el producto de mockBase
-  server.use(http.get(ITEMS_URL, () => HttpResponse.json([JABON])));
+  server.use(itemsHandler([JABON]));
   const user = userEvent.setup();
   const dialog = await openCreateDialog(user);
 
@@ -2312,7 +2322,7 @@ it("la línea de producto se envía con su unidad de venta", async () => {
       return HttpResponse.json(RECIBO, { status: 201 });
     }),
   ]);
-  server.use(http.get(ITEMS_URL, () => HttpResponse.json([JABON])));
+  server.use(itemsHandler([JABON]));
   const user = userEvent.setup();
   const dialog = await openCreateDialog(user);
 
@@ -2344,15 +2354,15 @@ const TELA = {
 
 it("al lado de Cantidad dice en qué se vende el producto elegido, para saber qué número escribir", async () => {
   mockBase();
-  server.use(http.get(ITEMS_URL, () => HttpResponse.json([JABON, TELA])));
+  server.use(itemsHandler([JABON, TELA]));
   const user = userEvent.setup();
   const dialog = await openCreateDialog(user);
   const cantidad = within(dialog).getByLabelText("Cantidad");
 
-  await user.selectOptions(within(dialog).getByLabelText("Producto"), "Tela Polo Chambray");
+  await chooseItem(user, dialog, "Producto", "Tela Polo Chambray");
   expect(within(cantidad.parentElement as HTMLElement).getByText("m")).toBeInTheDocument();
 
-  await user.selectOptions(within(dialog).getByLabelText("Producto"), "Jabón líquido");
+  await chooseItem(user, dialog, "Producto", "Jabón líquido");
   expect(within(cantidad.parentElement as HTMLElement).getByText("botellas")).toBeInTheDocument();
 });
 
@@ -2368,7 +2378,7 @@ function clientesBackend(clientes: unknown[], total = clientes.length) {
       peticiones.push(params);
       return HttpResponse.json({ items: clientes, total });
     }),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -2468,7 +2478,7 @@ function clientesConDocumento(porDocumento: () => Response) {
       }
       return HttpResponse.json({ items: [CLIENTE], total: 1 });
     }),
-    http.get(ITEMS_URL, () => HttpResponse.json([PRODUCTO])),
+    itemsHandler([PRODUCTO]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -2540,4 +2550,67 @@ it("el campo Cliente es obligatorio", async () => {
   const dialog = await openCreateDialog(user);
 
   expect(within(dialog).getByRole("combobox", { name: "Cliente" })).toBeRequired();
+});
+
+// ---------- el producto se busca escribiendo (historia 3aa) ----------
+
+// Los catálogos de la ventana, con /items como el backend (busca y pagina) y guardando qué pidió.
+function productosBackend(productos: unknown[], fichas: unknown[] = []) {
+  const peticiones: URLSearchParams[] = [];
+  server.use(
+    thirdPartiesHandler([CLIENTE]),
+    itemsHandler(productos, (params) => peticiones.push(params)),
+    http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  return peticiones;
+}
+
+it("al escribir en Producto pide al backend los productos activos que se venden, y al elegir se agrega la línea", async () => {
+  const peticiones = productosBackend([PRODUCTO]);
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await typeInItem(user, dialog, "Producto", "Pan");
+  await waitFor(() =>
+    expect(peticiones.some((params) => params.get("search") === "Pan")).toBe(true),
+  );
+  await clickItemOption(user, "Pan");
+  await user.type(within(dialog).getByLabelText(/cantidad/i), "2");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+
+  expect(within(dialog).getByRole("cell", { name: "Pan" })).toBeInTheDocument();
+  const delSelector = peticiones.find((params) => params.get("search") === "Pan");
+  expect(delSelector?.get("pantalla")).toBe("productos");
+  expect(delSelector?.get("activo")).toBe("true");
+});
+
+it("las fichas que se venden y coinciden salen junto a los productos", async () => {
+  productosBackend([PRODUCTO], [FICHA]);
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await chooseItem(user, dialog, "Producto", "Corte completo (ficha F-0001)");
+  await user.type(within(dialog).getByLabelText(/cantidad/i), "1");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+
+  expect(within(dialog).getByRole("cell", { name: "Corte completo" })).toBeInTheDocument();
+});
+
+it("con más de 10 productos que coinciden avisa que escriba más", async () => {
+  const once = Array.from({ length: 11 }, (_, index) => ({
+    ...PRODUCTO,
+    id: index + 1,
+    nombre: `Pan ${index + 1}`,
+  }));
+  productosBackend(once);
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await user.click(within(dialog).getByRole("combobox", { name: "Producto" }));
+
+  expect(
+    await screen.findByText("Hay más coincidencias: escribe más para ver otras"),
+  ).toBeInTheDocument();
 });

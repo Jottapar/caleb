@@ -12,7 +12,7 @@ import {
 import { useRef, useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
-import { purchaseUnitLabel, type Item } from "../../items";
+import { ItemCombobox, itemKey, purchaseUnitLabel, type Item } from "../../items";
 import {
   CreateThirdPartyDialog,
   ThirdPartyCombobox,
@@ -26,7 +26,6 @@ import type {
 } from "../types";
 import { AssignManufacturerCodeDialog } from "./AssignManufacturerCodeDialog";
 import { NewItemDialog, type NewItemLine } from "./NewItemDialog";
-import { ProductCombobox } from "./ProductCombobox";
 import { PurchaseLinesTable } from "./PurchaseLinesTable";
 
 // Une una lista como en español, con el formateador del navegador:
@@ -40,6 +39,11 @@ type LineProduct = Pick<
   Item,
   "id" | "nombre" | "unidad" | "codigo_fabricante" | "contenido" | "presentacion"
 >;
+
+// La clave de un ítem nuevo en el selector: su id provisional negativo ("new--1")
+function newKey(id: number) {
+  return `new-${id}`;
+}
 
 type Props = {
   items: Item[]; // solo productos e insumos activos
@@ -76,10 +80,10 @@ export function CreatePurchaseInvoiceDialog({
   } | null>(null);
 
   // Lo que se está escribiendo para agregar una línea al carrito
-  const [itemId, setItemId] = useState("");
+  // El producto elegido en la línea, completo: ya no hay una lista completa donde buscarlo
+  const [item, setItem] = useState<LineProduct | null>(null);
   // Lo que se ve escrito en «Producto o insumo» (historia 8m): lo que el usuario va buscando o el
   // nombre del producto elegido
-  const [busqueda, setBusqueda] = useState("");
   const [cantidad, setCantidad] = useState("");
   const [costoUnitario, setCostoUnitario] = useState("");
   // Lo que escribe el lector (historia 8f) y el aviso del último código que no encontró nada
@@ -103,16 +107,16 @@ export function CreatePurchaseInvoiceDialog({
       presentacion: nuevo.presentacion ?? "",
     })),
   ];
-  const item = productos.find(
-    (candidate) => candidate.id.toString() === itemId,
-  );
+  // Los ítems nuevos como opciones del selector: no están en el backend hasta registrar la compra
+  const newOptions = productos
+    .filter((producto) => producto.id < 0)
+    .map((producto) => ({ key: newKey(producto.id), nombre: producto.nombre }));
   const subtotal = lineas.reduce((suma, linea) => suma + lineTotal(linea), 0);
   const total = subtotal + Number(impuestosTotal || 0);
 
   // Elige el producto de la línea y deja su nombre en el campo; con null, la línea queda sin producto
   function handleItemChange(elegido: LineProduct | null) {
-    setItemId(elegido ? elegido.id.toString() : "");
-    setBusqueda(elegido?.nombre ?? "");
+    setItem(elegido);
     // Ya se eligió un producto: el aviso de un código que no existía no aplica
     setCodigoNoEncontrado("");
   }
@@ -135,8 +139,7 @@ export function CreatePurchaseInvoiceDialog({
     // Cada escaneo empieza de cero: la línea queda vacía (sin la cantidad ni el costo de otro
     // producto, que no se llenan solos) y se cierra la pregunta de un repetido anterior.
     setCodigo("");
-    setItemId("");
-    setBusqueda("");
+    setItem(null);
     setCantidad("");
     setCostoUnitario("");
     setRepetido(null);
@@ -168,8 +171,7 @@ export function CreatePurchaseInvoiceDialog({
       },
     ]);
     setCodigoNoEncontrado("");
-    setItemId("");
-    setBusqueda("");
+    setItem(null);
     setCantidad("");
     setCostoUnitario("");
     setCreatingItem(null);
@@ -220,8 +222,7 @@ export function CreatePurchaseInvoiceDialog({
     ]);
     // La línea queda vacía para la siguiente, sin avisos de un escaneo anterior
     setCodigoNoEncontrado("");
-    setItemId("");
-    setBusqueda("");
+    setItem(null);
     setCantidad("");
     setCostoUnitario("");
   }
@@ -338,15 +339,26 @@ export function CreatePurchaseInvoiceDialog({
                       }}
                     />
                   </Field.Root>
-                  <ProductCombobox
-                    products={productos}
-                    itemId={itemId}
-                    busqueda={busqueda}
-                    onBusquedaChange={setBusqueda}
-                    onSelect={(elegido) => {
+                  <ItemCombobox
+                    label="Producto o insumo"
+                    placeholder="Elige un ítem"
+                    pantalla="todos"
+                    onlyActive
+                    selected={
+                      item
+                        ? { key: item.id < 0 ? newKey(item.id) : itemKey(item), nombre: item.nombre }
+                        : null
+                    }
+                    localOptions={newOptions}
+                    onSelectItem={(elegido) => {
                       handleItemChange(elegido);
                       // Como al escanear: elegido, el cursor pasa a la cantidad (decisión del 2026-12-18)
-                      if (elegido) {
+                      cantidadRef.current?.focus();
+                    }}
+                    onSelectLocal={(opcion) => {
+                      const nuevo = productos.find((producto) => newKey(producto.id) === opcion.key);
+                      if (nuevo) {
+                        handleItemChange(nuevo);
                         cantidadRef.current?.focus();
                       }
                     }}

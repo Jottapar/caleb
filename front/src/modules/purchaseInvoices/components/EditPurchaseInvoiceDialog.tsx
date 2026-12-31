@@ -12,7 +12,7 @@ import {
 import { useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
-import { purchaseUnitLabel, type Item } from "../../items";
+import { ItemCombobox, itemKey, purchaseUnitLabel, type Item } from "../../items";
 import { lineTotal, purchaseUnit } from "../purchaseInvoiceLabels";
 import type {
   PurchaseInvoice,
@@ -20,12 +20,10 @@ import type {
   PurchaseInvoiceUpdate,
 } from "../types";
 import { ThirdPartyCombobox, type ThirdPartyOption } from "../../thirdParties";
-import { ProductCombobox } from "./ProductCombobox";
 import { PurchaseLinesTable } from "./PurchaseLinesTable";
 
 type Props = {
   purchaseInvoice: PurchaseInvoice;
-  items: Item[]; // solo productos e insumos activos, para agregar una línea
   onSave: (data: PurchaseInvoiceUpdate) => void;
   onClose: () => void;
   isSubmitting: boolean;
@@ -36,7 +34,6 @@ type Props = {
 // 8n). El número de factura se ve pero no se edita, porque identifica la compra.
 export function EditPurchaseInvoiceDialog({
   purchaseInvoice,
-  items,
   onSave,
   onClose,
   isSubmitting,
@@ -69,11 +66,10 @@ export function EditPurchaseInvoiceDialog({
   );
 
   // La línea que se está escribiendo para agregarla, como en registrar (sin escanear: historia 8n)
-  const [itemId, setItemId] = useState("");
-  const [busqueda, setBusqueda] = useState("");
+  // El producto elegido para la línea nueva; null mientras no se elija (historia 3aa)
+  const [item, setItem] = useState<Item | null>(null);
   const [cantidad, setCantidad] = useState("");
   const [costoUnitario, setCostoUnitario] = useState("");
-  const item = items.find((candidate) => candidate.id.toString() === itemId);
 
   const subtotal = lineas.reduce((suma, linea) => suma + lineTotal(linea), 0);
   const total = subtotal + Number(impuestosTotal || 0);
@@ -101,8 +97,7 @@ export function EditPurchaseInvoiceDialog({
         costoUnitario,
       },
     ]);
-    setItemId("");
-    setBusqueda("");
+    setItem(null);
     setCantidad("");
     setCostoUnitario("");
   }
@@ -174,15 +169,14 @@ export function EditPurchaseInvoiceDialog({
                 </Field.Root>
               )}
               <HStack align="end">
-                <ProductCombobox
-                  products={items}
-                  itemId={itemId}
-                  busqueda={busqueda}
-                  onBusquedaChange={setBusqueda}
-                  onSelect={(elegido) => {
-                    setItemId(elegido ? elegido.id.toString() : "");
-                    setBusqueda(elegido?.nombre ?? "");
-                  }}
+                {/* Busca en el backend productos e insumos activos (historia 3aa) */}
+                <ItemCombobox
+                  label="Producto o insumo"
+                  placeholder="Elige un ítem"
+                  pantalla="todos"
+                  onlyActive
+                  selected={item ? { key: itemKey(item), nombre: item.nombre } : null}
+                  onSelectItem={setItem}
                 />
                 <Field.Root>
                   <Field.Label>

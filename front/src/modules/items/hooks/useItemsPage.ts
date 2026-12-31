@@ -7,10 +7,11 @@ import type { ItemPage } from "../types";
 // busca y filtra (historia 3z): aquí solo se le pasa qué página, qué texto y qué vista. La clave
 // empieza con "items", así que crear, editar, eliminar o agregar existencias la refrescan solas.
 export function useItemsPage(
-  pantalla: "productos" | "insumos",
+  pantalla: "productos" | "insumos" | "todos",
   page: number,
   search: string,
-  activo: boolean,
+  // Sin él llegan activos e inactivos («Agregar existencias» los ofrece todos)
+  activo?: boolean,
 ) {
   return useQuery({
     queryKey: ["items", "page", { pantalla, page, search, activo }],

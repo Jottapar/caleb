@@ -57,6 +57,13 @@ export type TechnicalSheetCreate = {
 
 // Lo minimo que la ventana necesita de un producto para ofrecerlo como insumo.
 // Se declara aqui y no se importa `Item` para que technicalSheets no dependa de items.
+// El selector de insumo que arma quien abre la ficha (historia 3aa): technicalSheets no depende
+// de items. Recibe el insumo elegido (o null) y a quién avisar cuando se elige otro.
+export type SupplyPicker = (
+  selected: Supply | null,
+  onSelect: (supply: Supply) => void,
+) => import("react").ReactNode;
+
 export type Supply = {
   id: number;
   codigo: string;

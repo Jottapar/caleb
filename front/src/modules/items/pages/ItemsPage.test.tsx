@@ -4,7 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
-import { itemsHandler } from "../../../shared/test/itemHelpers";
+import {
+  chooseItem,
+  clickItemOption,
+  itemsHandler,
+  typeInItem,
+} from "../../../shared/test/itemHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -523,10 +528,7 @@ it("agrega una línea al carrito al elegir un producto y una cantidad", async ()
     await screen.findByRole("button", { name: "Agregar existencias" }),
   );
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(
-    within(dialog).getByLabelText(/producto/i),
-    "Harina de trigo",
-  );
+  await chooseItem(user, dialog, "Producto", "Harina de trigo");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "5");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
 
@@ -548,10 +550,7 @@ it("el carrito sigue abierto con sus líneas si cierro y vuelvo a abrir la venta
     await screen.findByRole("button", { name: "Agregar existencias" }),
   );
   let dialog = await screen.findByRole("dialog");
-  await user.selectOptions(
-    within(dialog).getByLabelText(/producto/i),
-    "Harina de trigo",
-  );
+  await chooseItem(user, dialog, "Producto", "Harina de trigo");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "5");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.click(within(dialog).getByRole("button", { name: /cerrar/i }));
@@ -577,10 +576,7 @@ it("quita una línea del carrito", async () => {
     await screen.findByRole("button", { name: "Agregar existencias" }),
   );
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(
-    within(dialog).getByLabelText(/producto/i),
-    "Harina de trigo",
-  );
+  await chooseItem(user, dialog, "Producto", "Harina de trigo");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "5");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.click(within(dialog).getByRole("button", { name: /quitar/i }));
@@ -623,10 +619,7 @@ it("actualiza las existencias de todas las líneas al confirmar", async () => {
     await screen.findByRole("button", { name: "Agregar existencias" }),
   );
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(
-    within(dialog).getByLabelText(/producto/i),
-    "Harina de trigo",
-  );
+  await chooseItem(user, dialog, "Producto", "Harina de trigo");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "5");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.click(
@@ -658,10 +651,7 @@ it("si falla la actualización, el carrito sigue con sus líneas y muestra el er
     await screen.findByRole("button", { name: "Agregar existencias" }),
   );
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(
-    within(dialog).getByLabelText(/producto/i),
-    "Harina de trigo",
-  );
+  await chooseItem(user, dialog, "Producto", "Harina de trigo");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "-1");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.click(
@@ -752,7 +742,10 @@ it("el carrito de Agregar existencias en Productos solo ofrece los productos que
     await screen.findByRole("button", { name: "Agregar existencias" }),
   );
   const dialog = await screen.findByRole("dialog");
-  const opciones = within(within(dialog).getByLabelText(/producto/i))
+// La lista del selector se abre al hacer clic en el campo (historia 3aa)
+  await user.click(within(dialog).getByRole("combobox", { name: "Producto" }));
+  await within(screen.getByRole("listbox")).findByRole("option", { name: "Pan" });
+  const opciones = within(screen.getByRole("listbox"))
     .getAllByRole("option")
     .map((opcion) => opcion.textContent);
 
@@ -1041,7 +1034,10 @@ it("la ficha técnica solo ofrece productos marcados como insumo", async () => {
 
   renderPage();
   const dialog = await openSheetDialog(user);
-  const opciones = within(within(dialog).getByLabelText("Insumo"))
+// La lista del selector se abre al hacer clic en el campo (historia 3aa)
+  await user.click(within(dialog).getByRole("combobox", { name: "Insumo" }));
+  await within(screen.getByRole("listbox")).findByRole("option", { name: "Shampoo" });
+  const opciones = within(screen.getByRole("listbox"))
     .getAllByRole("option")
     .map((option) => option.textContent);
 
@@ -1081,6 +1077,8 @@ it("crea un servicio desde la ficha, entra a ella y se guarda la ficha con insum
     "Corte de pelo para hombre",
   );
   await user.type(within(dialog).getByLabelText(/precio de venta/i), "25000");
+  // Desde la historia 3aa no hay insumo elegido de entrada
+  await chooseItem(user, dialog, "Insumo", "Shampoo");
   await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "2");
   await user.click(
     within(dialog).getByRole("button", { name: "Agregar insumo" }),
@@ -1703,10 +1701,7 @@ it("agregar existencias muestra la unidad con su nombre junto a la cantidad y ab
     await screen.findByRole("button", { name: "Agregar existencias" }),
   );
   const dialog = await screen.findByRole("dialog");
-  await user.selectOptions(
-    within(dialog).getByLabelText(/producto/i),
-    "Leche entera",
-  );
+  await chooseItem(user, dialog, "Producto", "Leche entera");
 
   expect(within(dialog).getByText("(L) Litros")).toBeInTheDocument();
   await user.type(within(dialog).getByLabelText(/cantidad/i), "500");
@@ -1744,7 +1739,7 @@ it("la unidad de un insumo en la ficha ofrece solo las de su familia, con la del
 
   renderPage();
   const dialog = await openSheetDialog(user);
-  await within(dialog).findByRole("option", { name: "Harina en kilos" });
+  await chooseItem(user, dialog, "Insumo", "Harina en kilos");
   const unidad = within(dialog).getByRole("combobox", { name: "Unidad de insumo" });
 
   expect(unidad).toHaveValue("kg");
@@ -1759,7 +1754,7 @@ it("el costo de la línea de un insumo se calcula con la cantidad convertida", a
 
   renderPage();
   const dialog = await openSheetDialog(user);
-  await within(dialog).findByRole("option", { name: "Harina en kilos" });
+  await chooseItem(user, dialog, "Insumo", "Harina en kilos");
   await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "250");
   await user.selectOptions(
     within(dialog).getByRole("combobox", { name: "Unidad de insumo" }),
@@ -1789,6 +1784,8 @@ it("al guardar la ficha envía la unidad de cada insumo", async () => {
   const dialog = await openSheetDialog(user);
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText(/^nombre/i), "Pan");
+  // Desde la historia 3aa no hay insumo elegido de entrada
+  await chooseItem(user, dialog, "Insumo", "Harina en kilos");
   await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "250");
   await user.selectOptions(
     within(dialog).getByRole("combobox", { name: "Unidad de insumo" }),
@@ -1912,6 +1909,8 @@ it("al agregar una ficha hija muestra el costo de su línea y la envía al guard
   const dialog = await openSheetDialog(user);
   await within(dialog).findByRole("option", { name: "Salsa de la casa" });
   await user.type(within(dialog).getByLabelText(/^nombre/i), "Hamburguesa");
+  // Desde la historia 3aa no hay insumo elegido de entrada
+  await chooseItem(user, dialog, "Insumo", "Gel");
   await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "1");
   await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));
   await user.type(within(dialog).getByLabelText("Cantidad de ficha"), "0.05");
@@ -2248,7 +2247,7 @@ it("el costo de la línea de un insumo usa el costo de una unidad", async () => 
 
   renderPage();
   const dialog = await openSheetDialog(user);
-  await within(dialog).findByRole("option", { name: "Shampoo de frasco" });
+  await chooseItem(user, dialog, "Insumo", "Shampoo de frasco");
   await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "10");
   await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));
 
@@ -2408,7 +2407,7 @@ it("la casilla Se vende viene marcada al crear una ficha y al desmarcarla envía
 
   renderPage();
   const dialog = await openSheetDialog(user);
-  await within(dialog).findByRole("option", { name: "Shampoo" });
+  await chooseItem(user, dialog, "Insumo", "Shampoo");
   await user.type(within(dialog).getByLabelText(/^nombre/i), "Salsa de la casa");
   await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "1");
   await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));
@@ -3180,4 +3179,78 @@ it("la pestaña «Fichas técnicas» muestra las fichas y la de productos no las
 
   expect(await screen.findByText("Corte de pelo para hombre")).toBeInTheDocument();
   expect(screen.queryByText("Producto 01")).not.toBeInTheDocument();
+});
+
+// ---------- el producto o insumo se busca escribiendo (historia 3aa) ----------
+
+// Guarda las peticiones a /items, para revisar qué le pidió el selector al backend.
+function itemsConPeticiones(items: unknown[]) {
+  const peticiones: URLSearchParams[] = [];
+  server.use(
+    http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
+    itemsHandler(items, (params) => peticiones.push(params)),
+  );
+  return peticiones;
+}
+
+it("«Agregar existencias» busca en el backend los de su pantalla, activos e inactivos", async () => {
+  const peticiones = itemsConPeticiones([HARINA, AZUCAR]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Agregar existencias" }));
+  const dialog = await screen.findByRole("dialog");
+  await typeInItem(user, dialog, "Producto", "Harina de trigo");
+  // Se elige cuando ya salió la búsqueda completa: sale al dejar de escribir
+  await waitFor(() =>
+    expect(peticiones.some((params) => params.get("search") === "Harina de trigo")).toBe(true),
+  );
+  await clickItemOption(user, "Harina de trigo");
+  await user.type(within(dialog).getByLabelText(/cantidad/i), "5");
+  await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
+
+  expect(within(dialog).getByRole("cell", { name: "Harina de trigo" })).toBeInTheDocument();
+  const delSelector = peticiones.find((params) => params.get("search") === "Harina de trigo");
+  expect(delSelector?.get("pantalla")).toBe("productos");
+  // «Agregar existencias» ofrece también los inactivos: no filtra por activo
+  expect(delSelector?.has("activo")).toBe(false);
+});
+
+it("«Insumo» de la ficha busca en el backend los insumos activos y la línea sale con su unidad y su costo", async () => {
+  const peticiones = itemsConPeticiones([HARINA_KG]);
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await typeInItem(user, dialog, "Insumo", "Harina en kilos");
+  await waitFor(() =>
+    expect(peticiones.some((params) => params.get("search") === "Harina en kilos")).toBe(true),
+  );
+  await clickItemOption(user, "Harina en kilos");
+  await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "250");
+  await user.selectOptions(
+    within(dialog).getByRole("combobox", { name: "Unidad de insumo" }),
+    "Gramo (g)",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));
+
+  // 250 g de una harina de 4.000 el kg = 1.000
+  expect(within(dialog).getByRole("cell", { name: "250 g" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("cell", { name: /^1\.000\sCOP$/ })).toBeInTheDocument();
+  const delSelector = peticiones.find((params) => params.get("search") === "Harina en kilos");
+  expect(delSelector?.get("pantalla")).toBe("insumos");
+  expect(delSelector?.get("activo")).toBe("true");
+});
+
+it("sin ningún insumo, el selector de la ficha avisa que hay que marcar «Es insumo»", async () => {
+  itemsConPeticiones([HARINA]); // se vende, no es insumo
+  const user = userEvent.setup();
+
+  renderPage();
+  const dialog = await openSheetDialog(user);
+  await user.click(within(dialog).getByRole("combobox", { name: "Insumo" }));
+
+  expect(
+    await screen.findByText(/no tienes productos marcados como insumo/i),
+  ).toBeInTheDocument();
 });

@@ -1,12 +1,15 @@
-import { Button, Dialog, Field, HStack, Input, NativeSelect, Stack, Table, Text } from "@chakra-ui/react";
+import { Button, Dialog, Field, HStack, Input, Stack, Table, Text } from "@chakra-ui/react";
 import { useState } from "react";
 
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
 import type { Item, StockCartLine } from "../types";
+import { itemKey } from "../itemKey";
+import { ItemCombobox } from "./ItemCombobox";
 import { unitLabel, unitSymbol } from "../../../shared/lib/units";
 
 type Props = {
-  items: Item[];
+  // La pantalla que abrió el carrito: el selector ofrece solo lo suyo, activos e inactivos
+  pantalla: "productos" | "insumos";
   // «Producto» o «Insumo», según la pantalla que abrió el carrito
   itemLabel: string;
   lineas: StockCartLine[];
@@ -19,7 +22,7 @@ type Props = {
 };
 
 export function AddStockCartDialog({
-  items,
+  pantalla,
   itemLabel,
   lineas,
   onAddLine,
@@ -29,9 +32,9 @@ export function AddStockCartDialog({
   isSubmitting,
   errorMessage,
 }: Props) {
-  const [itemId, setItemId] = useState(items[0]?.id.toString() ?? "");
+  // El producto elegido en el selector; null mientras no se elija (historia 3aa)
+  const [item, setItem] = useState<Item | null>(null);
   const [cantidad, setCantidad] = useState("");
-  const item = items.find((candidate) => candidate.id === Number(itemId));
 
   function handleAddLine() {
     if (!item || !cantidad) {
@@ -51,21 +54,13 @@ export function AddStockCartDialog({
           </Dialog.Header>
           <Dialog.Body>
             <Stack gap="4">
-              <Field.Root required>
-                <Field.Label>{itemLabel}</Field.Label>
-                <NativeSelect.Root>
-                  <NativeSelect.Field
-                    value={itemId}
-                    onChange={(event) => setItemId(event.target.value)}
-                  >
-                    {items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.nombre}
-                      </option>
-                    ))}
-                  </NativeSelect.Field>
-                </NativeSelect.Root>
-              </Field.Root>
+              <ItemCombobox
+                label={itemLabel}
+                placeholder={`Elige un ${itemLabel.toLowerCase()}`}
+                pantalla={pantalla}
+                selected={item ? { key: itemKey(item), nombre: item.nombre } : null}
+                onSelectItem={setItem}
+              />
 
               <Field.Root required>
                 <Field.Label>Cantidad</Field.Label>

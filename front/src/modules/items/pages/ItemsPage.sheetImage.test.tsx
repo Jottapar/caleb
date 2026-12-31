@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { beforeEach, vi } from "vitest";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
-import { itemsHandler } from "../../../shared/test/itemHelpers";
+import { chooseItem, itemsHandler } from "../../../shared/test/itemHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -121,7 +121,7 @@ async function chooseAndCrop(user: ReturnType<typeof userEvent.setup>, container
 async function fillNewSheet(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "Crear ficha técnica" }));
   const dialog = await screen.findByRole("dialog", { name: "Crear ficha técnica" });
-  await within(dialog).findByRole("option", { name: "Gel" });
+  await chooseItem(user, dialog, "Insumo", "Gel");
   await user.type(within(dialog).getByLabelText(/^nombre/i), "Corte de pelo");
   await user.type(within(dialog).getByLabelText("Cantidad de insumo"), "1");
   await user.click(within(dialog).getByRole("button", { name: "Agregar insumo" }));

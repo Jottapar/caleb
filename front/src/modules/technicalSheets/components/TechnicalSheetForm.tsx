@@ -1,4 +1,5 @@
 import {
+  Box,
   Button,
   Checkbox,
   Field,
@@ -23,7 +24,7 @@ import { convertQuantity, unitSymbol, unitsOfFamily } from "../../../shared/lib/
 import { AddServiceDialog, useServices } from "../../services";
 import { useTaxes } from "../../taxes";
 import { useTechnicalSheets } from "../hooks/useTechnicalSheets";
-import type { Supply, TechnicalSheet, TechnicalSheetCreate } from "../types";
+import type { Supply, SupplyPicker, TechnicalSheet, TechnicalSheetCreate } from "../types";
 
 // Una linea guarda solo el id y la cantidad: el nombre y el costo se buscan en la lista
 // del momento, para no tener los mismos datos copiados en dos sitios.
@@ -36,7 +37,8 @@ type SheetLine = {
 type SupplyLine = SheetLine & { unidad: string };
 
 type Props = {
-  supplies: Supply[]; // solo productos activos marcados como insumo
+  // El selector de insumo, que busca escribiendo (historia 3aa): lo arma quien abre el formulario
+  renderSupplyPicker: SupplyPicker;
   initialValues?: TechnicalSheet; // si viene, el formulario edita esa ficha; si no, crea una
   onSubmit: (data: TechnicalSheetCreate, imagen: PendingImage) => void;
   // La miniatura de la imagen actual, si la tiene. La arma quien abre el formulario, para que
@@ -49,7 +51,7 @@ type Props = {
 };
 
 export function TechnicalSheetForm({
-  supplies,
+  renderSupplyPicker,
   initialValues,
   onSubmit,
   currentImage = null,
@@ -72,11 +74,14 @@ export function TechnicalSheetForm({
     initialValues?.impuesto_id.toString() ?? "",
   );
 
-  const [supplyId, setSupplyId] = useState(supplies[0]?.id.toString() ?? "");
+  // El insumo elegido en el selector; null mientras no se elija
+  const [selectedSupply, setSelectedSupply] = useState<Supply | null>(null);
+  // Los insumos que se han ido eligiendo, para pintar el nombre y el costo de sus líneas: ya no
+  // hay una lista completa de insumos donde buscarlos
+  const [knownSupplies, setKnownSupplies] = useState<Supply[]>([]);
   const [supplyCantidad, setSupplyCantidad] = useState("");
   // La unidad en que se escribe la cantidad: arranca en la del insumo y solo ofrece su familia
-  const [supplyUnidad, setSupplyUnidad] = useState(supplies[0]?.unidad ?? "");
-  const selectedSupply = supplies.find((supply) => supply.id === Number(supplyId));
+  const [supplyUnidad, setSupplyUnidad] = useState("");
   const [supplyLines, setSupplyLines] = useState<SupplyLine[]>(
     (initialValues?.insumos ?? []).map((l) => ({
       id: l.item_id,
@@ -117,7 +122,7 @@ export function TechnicalSheetForm({
   // Cada linea con los datos de su insumo o servicio, para pintar nombre y costo.
   const supplyRows = supplyLines.flatMap((linea) => {
     const supply =
-      supplies.find((candidate) => candidate.id === linea.id) ??
+      knownSupplies.find((candidate) => candidate.id === linea.id) ??
       initialValues?.insumos
         .filter((previa) => previa.item_id === linea.id)
         .map((previa) => ({
@@ -189,10 +194,10 @@ export function TechnicalSheetForm({
   const hasLines = supplyLines.length + serviceLines.length + childLines.length > 0;
 
   function handleAddSupply() {
-    if (!supplyId || !supplyCantidad || Number(supplyCantidad) <= 0) {
+    if (!selectedSupply || !supplyCantidad || Number(supplyCantidad) <= 0) {
       return;
     }
-    const id = Number(supplyId);
+    const id = selectedSupply.id;
     // Si el insumo ya estaba, se reemplaza su cantidad: un insumo no se repite en la ficha.
     setSupplyLines((actuales) => [
       ...actuales.filter((linea) => linea.id !== id),
@@ -317,66 +322,49 @@ export function TechnicalSheetForm({
 
         <Heading size="sm">Insumos que gasta una unidad</Heading>
 
-        {supplies.length === 0 ? (
-          <Text color="fg.muted">
-            No tienes productos marcados como insumo. Marca "Es insumo" en un
-            producto para poder usarlo aquí.
-          </Text>
-        ) : (
-          <HStack align="end" wrap="wrap">
-            <Field.Root flex="2" minW="40">
-              <Field.Label>Insumo</Field.Label>
-              <NativeSelect.Root>
-                <NativeSelect.Field
-                  value={supplyId}
-                  onChange={(event) => {
-                    setSupplyId(event.target.value);
-                    const elegido = supplies.find(
-                      (supply) => supply.id === Number(event.target.value),
-                    );
-                    setSupplyUnidad(elegido?.unidad ?? "");
-                  }}
-                >
-                  {supplies.map((supply) => (
-                    <option key={supply.id} value={supply.id}>
-                      {supply.nombre}
+        {/* Sin ningún insumo, el aviso de marcar «Es insumo» lo muestra el selector */}
+        <HStack align="end" wrap="wrap">
+          <Box flex="2" minW="40">
+            {renderSupplyPicker(selectedSupply, (supply) => {
+              setSelectedSupply(supply);
+              setSupplyUnidad(supply.unidad);
+              setKnownSupplies((conocidos) => [
+                ...conocidos.filter((conocido) => conocido.id !== supply.id),
+                supply,
+              ]);
+            })}
+          </Box>
+          <Field.Root flex="1" minW="28">
+            <Field.Label>Cantidad de insumo</Field.Label>
+            <Input
+              inputMode="decimal"
+              value={supplyCantidad}
+              onChange={(event) =>
+                setSupplyCantidad(sanitizeDecimal(event.target.value))
+              }
+            />
+          </Field.Root>
+          <Field.Root flex="1" minW="28">
+            <Field.Label>Unidad de insumo</Field.Label>
+            <NativeSelect.Root>
+              <NativeSelect.Field
+                value={supplyUnidad}
+                onChange={(event) => setSupplyUnidad(event.target.value)}
+              >
+                {unitsOfFamily(selectedSupply?.unidad ?? "").map(
+                  ({ abreviatura, simbolo, nombre }) => (
+                    <option key={abreviatura} value={abreviatura}>
+                      {nombre} ({simbolo})
                     </option>
-                  ))}
-                </NativeSelect.Field>
-              </NativeSelect.Root>
-            </Field.Root>
-            <Field.Root flex="1" minW="28">
-              <Field.Label>Cantidad de insumo</Field.Label>
-              <Input
-                inputMode="decimal"
-                value={supplyCantidad}
-                onChange={(event) =>
-                  setSupplyCantidad(sanitizeDecimal(event.target.value))
-                }
-              />
-            </Field.Root>
-            <Field.Root flex="1" minW="28">
-              <Field.Label>Unidad de insumo</Field.Label>
-              <NativeSelect.Root>
-                <NativeSelect.Field
-                  value={supplyUnidad}
-                  onChange={(event) => setSupplyUnidad(event.target.value)}
-                >
-                  {unitsOfFamily(selectedSupply?.unidad ?? "").map(
-                    ({ abreviatura, simbolo, nombre }) => (
-                      <option key={abreviatura} value={abreviatura}>
-                        {nombre} ({simbolo})
-                      </option>
-                    ),
-                  )}
-                </NativeSelect.Field>
-              </NativeSelect.Root>
-            </Field.Root>
-            <Button type="button" onClick={handleAddSupply}>
-              Agregar insumo
-            </Button>
-          </HStack>
-        )}
+                  ),
+                )}
+              </NativeSelect.Field>
+            </NativeSelect.Root>
+          </Field.Root>
+          <Button type="button" onClick={handleAddSupply}>
+            Agregar insumo
+          </Button>
+        </HStack>
 
         {childOptions.length > 0 && (
           <>

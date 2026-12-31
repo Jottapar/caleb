@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
+import { clickItemOption, itemsHandler, typeInItem } from "../../../shared/test/itemHelpers";
 import { chooseThirdParty, clickThirdPartyOption, thirdPartiesHandler, typeInThirdParty } from "../../../shared/test/thirdPartyHelpers";
 import { PurchaseInvoicesPage } from "./PurchaseInvoicesPage";
 
@@ -64,7 +65,7 @@ const COMPRA = {
 function mockBase() {
   server.use(
     thirdPartiesHandler([PROVEEDOR]),
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA])),
+    itemsHandler([HARINA]),
     http.get(BANKS_URL, () => HttpResponse.json([])),
     // La página pide la lista de compras (historia 8b); por defecto no hay ninguna
     http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([])),
@@ -204,8 +205,7 @@ it("el desplegable de proveedores ofrece solo los activos, y el de ítems solo p
         { ...PROVEEDOR, id: 2, nombre: "Proveedor Inactivo", activo: false },
         { ...PROVEEDOR, id: 3, tipo: "cliente", nombre: "Un Cliente" },
       ]),
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([
+    itemsHandler([
         HARINA,
         {
           ...HARINA,
@@ -217,7 +217,6 @@ it("el desplegable de proveedores ofrece solo los activos, y el de ítems solo p
         },
         { ...HARINA, id: 3, nombre: "Azúcar Inactiva", activo: false },
       ]),
-    ),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
   const user = userEvent.setup();
@@ -249,7 +248,7 @@ it("un producto por botella pide «Cantidad (botellas)» y «Costo por botella»
   let body: Record<string, unknown> = {};
   mockBase();
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([JABON])),
+    itemsHandler([JABON]),
     http.post(PURCHASE_INVOICES_URL, async ({ request }) => {
       body = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json(COMPRA, { status: 201 });
@@ -1155,9 +1154,7 @@ async function openDialogWithBarcodes(
 ) {
   mockBase();
   server.use(
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([HARINA, ACEITE, VINAGRE_INACTIVO]),
-    ),
+    itemsHandler([HARINA, ACEITE, VINAGRE_INACTIVO]),
   );
   return openDialog(user);
 }
@@ -1761,8 +1758,7 @@ it("después de registrar la compra, el producto nuevo aparece en la lista de pr
   await scanUnknownAndCreateProduct(dialog, user);
   // Ya guardado, el backend lo devuelve en la lista de productos con su id y su código P
   server.use(
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([
+    itemsHandler([
         HARINA,
         ACEITE,
         {
@@ -1773,7 +1769,6 @@ it("después de registrar la compra, el producto nuevo aparece en la lista de pr
           nombre: "Shampoo",
         },
       ]),
-    ),
   );
   await user.click(
     within(dialog).getByRole("button", { name: "Registrar compra" }),
@@ -1819,9 +1814,7 @@ const SAL_INACTIVA = {
 async function openDialogToAssign(user: ReturnType<typeof userEvent.setup>) {
   mockBase();
   server.use(
-    http.get(ITEMS_URL, () =>
-      HttpResponse.json([HARINA, ACEITE, AZUCAR, SAL_INACTIVA]),
-    ),
+    itemsHandler([HARINA, ACEITE, AZUCAR, SAL_INACTIVA]),
   );
   return openDialog(user);
 }
@@ -1920,9 +1913,8 @@ it("después de asignar, escanear ese código encuentra el producto", async () =
     http.patch(`${ITEMS_URL}/5`, () => {
       // Ya guardado, el backend devuelve el producto con su código en la lista
       server.use(
-        http.get(ITEMS_URL, () => {
+        itemsHandler([HARINA, ACEITE, azucarConCodigo], () => {
           listaActualizada = true;
-          return HttpResponse.json([HARINA, ACEITE, azucarConCodigo]);
         }),
       );
       return HttpResponse.json(azucarConCodigo);
@@ -1985,7 +1977,7 @@ it("al crear un producto nuevo desde la compra, escribir «Harina de trigo» mue
   mockBase();
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(ITEMS_URL, () => HttpResponse.json([{ ...HARINA, codigo: "P0012" }])),
+    itemsHandler([{ ...HARINA, codigo: "P0012" }]),
   );
   const user = userEvent.setup();
 
@@ -2005,7 +1997,7 @@ const AZUCAR_8M = { ...HARINA, id: 41, codigo: "P0041", nombre: "Azúcar" };
 async function openDialogToSearch(user: ReturnType<typeof userEvent.setup>) {
   mockBase();
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA, HARINA_MAIZ, AZUCAR_8M])),
+    itemsHandler([HARINA, HARINA_MAIZ, AZUCAR_8M]),
   );
   return openDialog(user);
 }
@@ -2023,7 +2015,8 @@ it("escribir «harin» en «Producto o insumo» muestra solo «Harina» y «Hari
 
   await typeInItemField(dialog, user, "harin");
 
-  expect(listedItems()).toEqual(["Harina", "Harina de maíz"]);
+  // La búsqueda sale cuando se deja de escribir (historia 3z)
+  await waitFor(() => expect(listedItems()).toEqual(["Harina", "Harina de maíz"]));
 });
 
 it("escribir «azucar» en «Producto o insumo» muestra «Azúcar»", async () => {
@@ -2032,7 +2025,7 @@ it("escribir «azucar» en «Producto o insumo» muestra «Azúcar»", async () 
 
   await typeInItemField(dialog, user, "azucar");
 
-  expect(listedItems()).toEqual(["Azúcar"]);
+  await waitFor(() => expect(listedItems()).toEqual(["Azúcar"]));
 });
 
 it("elegir con el mouse deja el producto en la línea («Cantidad (kg)», «Costo por kg») y pasa el cursor a «Cantidad»", async () => {
@@ -2077,14 +2070,15 @@ it("al agregar la línea, «Producto o insumo» queda vacío", async () => {
   ).toHaveValue("");
 });
 
-it("escribir «xyz» dice «No hay productos con ese nombre» y no elige ninguno", async () => {
+it("escribir «xyz» dice «No hay coincidencias» y no elige ninguno", async () => {
   const user = userEvent.setup();
   const dialog = await openDialogToSearch(user);
 
   await typeInItemField(dialog, user, "xyz");
 
+  // El selector compartido (historia 3aa) lo dice igual que el de terceros
   expect(
-    within(screen.getByRole("listbox")).getByText("No hay productos con ese nombre"),
+    await within(screen.getByRole("listbox")).findByText("No hay coincidencias"),
   ).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Cantidad")).toBeInTheDocument();
 });
@@ -2253,7 +2247,7 @@ it("al editar, quita una línea y agrega otra con el buscador por nombre", async
   let enviado: Record<string, unknown> = {};
   mockBase();
   server.use(
-    http.get(ITEMS_URL, () => HttpResponse.json([HARINA, AZUCAR])),
+    itemsHandler([HARINA, AZUCAR]),
     http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([COMPRA_DETALLE])),
     http.patch(`${PURCHASE_INVOICES_URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
@@ -2315,9 +2309,8 @@ it("al corregir una compra, vuelve a pedir los productos para ver sus existencia
   let pedidosDeProductos = 0;
   mockBase();
   server.use(
-    http.get(ITEMS_URL, () => {
+    itemsHandler([HARINA], () => {
       pedidosDeProductos += 1;
-      return HttpResponse.json([HARINA]);
     }),
     http.get(PURCHASE_INVOICES_URL, () => HttpResponse.json([COMPRA_DETALLE])),
     http.patch(`${PURCHASE_INVOICES_URL}/:id`, () => HttpResponse.json(COMPRA_DETALLE)),
@@ -2463,4 +2456,25 @@ it("el proveedor al registrar una compra busca en el backend solo activos", asyn
   expect(ultima?.get("tipo")).toBe("proveedor");
   expect(ultima?.get("activo")).toBe("true");
   expect(ultima?.get("search")).toBe("Distribuidora Uno");
+});
+
+// ---------- el producto o insumo se busca escribiendo (historia 3aa) ----------
+
+it("«Producto o insumo» le pide al backend productos e insumos activos", async () => {
+  const peticiones: URLSearchParams[] = [];
+  mockBase();
+  server.use(itemsHandler([HARINA], (params) => peticiones.push(params)));
+  const user = userEvent.setup();
+
+  const dialog = await openDialog(user);
+  await typeInItem(user, dialog, "Producto o insumo", "Harina");
+  await waitFor(() =>
+    expect(peticiones.some((params) => params.get("search") === "Harina")).toBe(true),
+  );
+  await clickItemOption(user, "Harina");
+
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveValue("Harina");
+  const delSelector = peticiones.find((params) => params.get("search") === "Harina");
+  expect(delSelector?.get("pantalla")).toBe("todos");
+  expect(delSelector?.get("activo")).toBe("true");
 });

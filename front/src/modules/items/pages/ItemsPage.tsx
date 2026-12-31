@@ -23,6 +23,7 @@ import {
   EditTechnicalSheetDrawer,
   SheetImageSaveError,
   type TechnicalSheet,
+  type SupplyPicker,
   type TechnicalSheetCreate,
   useCreateTechnicalSheet,
   useDeleteTechnicalSheet,
@@ -31,6 +32,8 @@ import {
   useUpdateTechnicalSheet,
 } from "../../technicalSheets";
 import { AddStockCartDialog } from "../components/AddStockCartDialog";
+import { ItemCombobox } from "../components/ItemCombobox";
+import { itemKey } from "../itemKey";
 import { ItemFilters } from "../components/ItemFilters";
 import { ItemForm } from "../components/ItemForm";
 import { ItemTable } from "../components/ItemTable";
@@ -40,7 +43,6 @@ import { RestoreItemsDialog } from "../components/RestoreItemsDialog";
 import { useAddStockBulk } from "../hooks/useAddStockBulk";
 import { ItemImageSaveError, useCreateItem } from "../hooks/useCreateItem";
 import { useDeleteItem } from "../hooks/useDeleteItem";
-import { useItems } from "../hooks/useItems";
 import { useItemsPage } from "../hooks/useItemsPage";
 import { useUpdateItem } from "../hooks/useUpdateItem";
 import type {
@@ -102,7 +104,6 @@ export function ItemsPage({ kind = "products" }: Props) {
   // Los errores genéricos de guardar y eliminar nombran lo que se estaba guardando o eliminando
   const errorGuardar = `No se pudo guardar el ${noun}. Intenta de nuevo.`;
   const errorEliminar = `No se pudo eliminar el ${noun}. Intenta de nuevo.`;
-  const items = useItems();
   const sheets = useTechnicalSheets();
   const createSheet = useCreateTechnicalSheet();
   const updateSheet = useUpdateTechnicalSheet();
@@ -135,14 +136,19 @@ export function ItemsPage({ kind = "products" }: Props) {
   // La fila (producto o ficha) que se está por desactivar: mientras haya una, se pide confirmación.
   const [deactivating, setDeactivating] = useState<ProductRow | null>(null);
 
-  // Los ítems de esta pantalla: en Productos los que se venden, en Insumos los que son insumo.
-  // Un ítem con las dos marcas sale en las dos. Los usan la tabla y el carrito de «Agregar existencias».
-  const screenItems = (items.data ?? []).filter((item) =>
-    isSupplies ? item.es_insumo : item.se_vende,
-  );
-  // Solo los productos activos marcados como insumo pueden entrar en una ficha tecnica.
-  const supplies = (items.data ?? []).filter(
-    (item) => item.es_insumo && item.activo,
+  // El selector de insumo de la ficha técnica (historia 3aa): busca en el backend los insumos
+  // activos, los únicos que pueden entrar en una ficha. Se arma aquí porque technicalSheets no
+  // depende de items.
+  const renderSupplyPicker: SupplyPicker = (selected, onSelect) => (
+    <ItemCombobox
+      label="Insumo"
+      placeholder="Elige un insumo"
+      pantalla="insumos"
+      onlyActive
+      selected={selected ? { key: itemKey(selected), nombre: selected.nombre } : null}
+      onSelectItem={onSelect}
+      emptyText='No tienes productos marcados como insumo. Marca "Es insumo" en un producto para poder usarlo aquí.'
+    />
   );
   const showingSheets = !isSupplies && tab === "sheets";
   // Al backend va lo escrito cuando se deja de escribir, no cada letra
@@ -677,7 +683,7 @@ export function ItemsPage({ kind = "products" }: Props) {
 
       {creatingSheet && (
         <CreateTechnicalSheetDialog
-          supplies={supplies}
+          renderSupplyPicker={renderSupplyPicker}
           onSubmit={handleCreateSheet}
           onClose={() => setCreatingSheet(false)}
           isSubmitting={createSheet.isPending}
@@ -692,7 +698,7 @@ export function ItemsPage({ kind = "products" }: Props) {
       {editingSheet && (
         <EditTechnicalSheetDrawer
           sheet={editingSheet}
-          supplies={supplies}
+          renderSupplyPicker={renderSupplyPicker}
           onSubmit={handleUpdateSheet}
           currentImage={
             editingSheet.imagen_ruta ? (
@@ -721,9 +727,9 @@ export function ItemsPage({ kind = "products" }: Props) {
         <ProductLabelsDialog label={labels} onClose={() => setLabels(null)} />
       )}
 
-      {isAddStockDialogOpen && items.data && (
+      {isAddStockDialogOpen && (
         <AddStockCartDialog
-          items={screenItems}
+          pantalla={isSupplies ? "insumos" : "productos"}
           itemLabel={isSupplies ? "Insumo" : "Producto"}
           lineas={cartLines}
           onAddLine={handleAddCartLine}

@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { beforeEach } from "vitest";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
-import { itemsHandler } from "../../../shared/test/itemHelpers";
+import { chooseItem, itemsHandler } from "../../../shared/test/itemHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -164,12 +164,16 @@ it("el carrito de Insumos solo ofrece insumos, y al confirmar la tabla muestra l
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Agregar existencias" }));
   const dialog = await screen.findByRole("dialog");
-  const opciones = within(within(dialog).getByLabelText("Insumo"))
+// La lista del selector se abre al hacer clic en el campo (historia 3aa)
+  await user.click(within(dialog).getByRole("combobox", { name: "Insumo" }));
+  await within(screen.getByRole("listbox")).findByRole("option", { name: "Harina" });
+  const opciones = within(screen.getByRole("listbox"))
     .getAllByRole("option")
     .map((opcion) => opcion.textContent);
   expect(opciones).toEqual(["Harina", "Agua"]);
+  await user.keyboard("{Escape}");
 
-  await user.selectOptions(within(dialog).getByLabelText("Insumo"), "Harina");
+  await chooseItem(user, dialog, "Insumo", "Harina");
   await user.type(within(dialog).getByLabelText(/cantidad/i), "4");
   await user.click(within(dialog).getByRole("button", { name: "Agregar" }));
   await user.click(within(dialog).getByRole("button", { name: "Actualizar existencias" }));

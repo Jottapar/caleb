@@ -25,7 +25,7 @@ import {
 } from "../../thirdParties";
 import { formatMargin, margin, round2 } from "../margin";
 import type { ReceiptCartLine } from "../types";
-import { saleUnitLabel } from "../../items";
+import { ItemCombobox, itemKey, saleUnitLabel } from "../../items";
 
 type Props = {
   items: Item[]; // solo productos activos que se venden
@@ -47,6 +47,21 @@ type Props = {
   errorMessage: string | null;
 };
 
+// Un producto como opción del selector: lo que necesita la línea del recibo
+function itemOption(item: Item) {
+  return {
+    key: itemKey(item),
+    kind: "item" as const,
+    id: item.id,
+    nombre: item.nombre,
+    unidad: item.unidad_venta,
+    // Lo que se dice al lado de Cantidad: «botellas», «m»
+    unidadLabel: saleUnitLabel(item, true),
+    precio: item.precio_venta,
+    label: item.nombre,
+  };
+}
+
 export function CreateReceiptDialog({
   items,
   sheets,
@@ -66,21 +81,10 @@ export function CreateReceiptDialog({
   isSubmitting,
   errorMessage,
 }: Props) {
-  // Productos y fichas van en una sola lista. La clave ("item-1", "sheet-1") distingue un
-  // producto de una ficha con el mismo id.
-  const options = [
-    ...items.map((item) => ({
-      key: `item-${item.id}`,
-      kind: "item" as const,
-      id: item.id,
-      nombre: item.nombre,
-      unidad: item.unidad_venta,
-      // Lo que se dice al lado de Cantidad: «botellas», «m»
-      unidadLabel: saleUnitLabel(item, true),
-      precio: item.precio_venta,
-      label: item.nombre,
-    })),
-    ...sheets.map((sheet) => ({
+  // Productos y fichas van en un solo selector. La clave ("item-1", "sheet-1") distingue un
+  // producto de una ficha con el mismo id. Los productos los busca el backend (historia 3aa); las
+  // fichas se filtran aquí, con lo escrito, hasta la historia 7k.
+  const sheetOptions = sheets.map((sheet) => ({
       key: `sheet-${sheet.id}`,
       kind: "sheet" as const,
       id: sheet.id,
@@ -90,12 +94,18 @@ export function CreateReceiptDialog({
       unidadLabel: "",
       precio: sheet.precio_venta,
       label: `${sheet.nombre} (ficha ${sheet.codigo})`,
-    })),
-  ];
-  const [selectedKey, setSelectedKey] = useState("");
-  // Mientras no se haya elegido nada (o lo elegido ya no está), se ofrece el primero.
-  const selected =
-    options.find((option) => option.key === selectedKey) ?? options[0];
+  }));
+  type SaleOption = ReturnType<typeof itemOption> | (typeof sheetOptions)[number];
+  // Lo elegido en el selector; null mientras no se elija (ya no se ofrece el primero de entrada)
+  const [selected, setSelected] = useState<SaleOption | null>(null);
+  // Los productos que se han ido eligiendo, para el costo y el margen de sus líneas: ya no hay
+  // una lista completa de productos donde buscarlos
+  const [knownItems, setKnownItems] = useState<Item[]>([]);
+
+  function handleSelectItem(item: Item) {
+    setSelected(itemOption(item));
+    setKnownItems((conocidos) => [...conocidos.filter((i) => i.id !== item.id), item]);
+  }
   const [cantidad, setCantidad] = useState("");
   const [creatingClient, setCreatingClient] = useState(false);
   // Lo que el usuario escribe en «Buscar por documento».
@@ -206,7 +216,9 @@ export function CreateReceiptDialog({
   // ficha: el backend copia el suyo al crear el recibo. Se redondea cada línea, como el backend.
   const cartLines = lineas.map((linea) => {
     const item =
-      linea.kind === "item" ? items.find((i) => i.id === linea.id) : undefined;
+      linea.kind === "item"
+        ? [...knownItems, ...items].find((i) => i.id === linea.id)
+        : undefined;
     const sheet =
       linea.kind === "sheet"
         ? sheets.find((s) => s.id === linea.id)
@@ -372,21 +384,18 @@ export function CreateReceiptDialog({
 
                 {/* Producto o ficha y cantidad en la misma fila, con el botón de agregar al lado */}
                 <HStack align="end">
-                  <Field.Root required flex="2">
-                    <Field.Label>Producto</Field.Label>
-                    <NativeSelect.Root>
-                      <NativeSelect.Field
-                        value={selected?.key ?? ""}
-                        onChange={(event) => setSelectedKey(event.target.value)}
-                      >
-                        {options.map((option) => (
-                          <option key={option.key} value={option.key}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </NativeSelect.Field>
-                    </NativeSelect.Root>
-                  </Field.Root>
+                  <Box flex="2">
+                    <ItemCombobox
+                      label="Producto"
+                      placeholder="Elige un producto o una ficha"
+                      pantalla="productos"
+                      onlyActive
+                      selected={selected ? { key: selected.key, nombre: selected.label } : null}
+                      onSelectItem={handleSelectItem}
+                      localOptions={sheetOptions}
+                      onSelectLocal={setSelected}
+                    />
+                  </Box>
                   <Field.Root required flex="1">
                     <Field.Label>Cantidad</Field.Label>
                     {/* En qué se vende lo elegido, para saber qué número escribir: 2 m, 1 botella */}
