@@ -334,8 +334,13 @@ def list_deleted_items(session: Session, empresa_id: int) -> list[ItemRead]:
 
 
 # La pantalla decide que items se listan: Productos los que se venden, Insumos los que son insumo.
-# Un item con las dos marcas sale en las dos (historia 3z).
-SCREENS = {"productos": Item.se_vende, "insumos": Item.es_insumo}
+# Un item con las dos marcas sale en las dos (historia 3z). «todos» trae productos e insumos
+# juntos, como los ofrece la compra (historia 3aa): todo item se vende, es insumo o las dos.
+SCREENS = {
+    "productos": Item.se_vende.is_(True),
+    "insumos": Item.es_insumo.is_(True),
+    "todos": Item.se_vende.is_(True) | Item.es_insumo.is_(True),
+}
 
 
 def list_items(
@@ -351,7 +356,7 @@ def list_items(
     cuenta solo los que coinciden."""
     if pantalla not in SCREENS:
         raise BusinessError(f"Pantalla invalida: {pantalla}")
-    query = active_items().where(Item.empresa_id == empresa_id, SCREENS[pantalla].is_(True))
+    query = active_items().where(Item.empresa_id == empresa_id, SCREENS[pantalla])
     if search.strip():
         # Sin mayusculas ni tildes, como en terceros (historia 2q)
         query = query.where(

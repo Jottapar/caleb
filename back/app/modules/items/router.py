@@ -35,7 +35,7 @@ def list_items(
     empresa_id: CurrentCompanyId,
     # Las paginas van de 1 a MAX_PAGE: fuera de eso se rechazan con 422.
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)],
-    # "productos" (los que se venden) o "insumos" (los que son insumo)
+    # "productos" (los que se venden), "insumos" (los que son insumo) o "todos" (la compra)
     pantalla: str,
     # Opcional: sin texto no se filtra por nombre.
     search: str = "",

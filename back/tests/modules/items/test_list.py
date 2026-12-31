@@ -172,3 +172,12 @@ def test_search_treats_percent_and_underscore_as_letters(logged_in_client, sessi
 
     assert _list(logged_in_client, search="%") == ["Descuento 10%"]
     assert _list(logged_in_client, search="_") == ["pan_blanco"]
+
+
+def test_list_screen_todos_brings_products_and_supplies_once(logged_in_client, session):
+    # La compra ofrece productos e insumos juntos (historia 3aa)
+    _create(logged_in_client, session, "Pan")  # solo se vende
+    _create(logged_in_client, session, "Harina", se_vende=False, es_insumo=True)
+    _create(logged_in_client, session, "Azúcar", es_insumo=True)  # las dos marcas
+
+    assert _list(logged_in_client, "todos") == ["Azúcar", "Harina", "Pan"]
