@@ -9,3 +9,4 @@ export {
   type LocalOption,
 } from "./components/ItemCombobox";
 export { itemKey } from "./itemKey";
+export { useFindItemByCode } from "./hooks/useFindItemByCode";

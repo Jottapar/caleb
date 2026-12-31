@@ -19,6 +19,10 @@ type Props<L extends LocalOption> = {
   placeholder: string;
   pantalla: "productos" | "insumos" | "todos";
   onlyActive?: boolean; // true: solo ofrece los activos
+  withoutManufacturerCode?: boolean; // true: solo los que no tienen código del fabricante
+  // El texto de cada ítem en la lista, si no es solo el nombre: «Harina · P0012» (historia 3ab).
+  // Quien lo pasa también pone ese texto en `selected.nombre`, que es lo que muestra el campo.
+  itemLabel?: (item: Item) => string;
   selected: ItemComboboxSelected;
   onSelectItem: (item: Item) => void;
   localOptions?: L[]; // se filtran aquí con el mismo texto y van después de los ítems
@@ -35,6 +39,8 @@ export function ItemCombobox<L extends LocalOption>({
   placeholder,
   pantalla,
   onlyActive,
+  withoutManufacturerCode,
+  itemLabel,
   selected,
   onSelectItem,
   localOptions = [],
@@ -54,14 +60,24 @@ export function ItemCombobox<L extends LocalOption>({
   // se ven los demás. Al backend va lo escrito cuando se deja de escribir, no cada letra.
   const term = selected && search === selected.nombre ? "" : search;
   const debouncedTerm = useDebouncedValue(term);
-  const found = useItemsPage(pantalla, 1, debouncedTerm, onlyActive ? true : undefined);
+  const found = useItemsPage(
+    pantalla,
+    1,
+    debouncedTerm,
+    onlyActive ? true : undefined,
+    withoutManufacturerCode,
+  );
 
   const items = found.data?.items ?? [];
   const locales = localOptions.filter((option) =>
     normalizeText(option.label ?? option.nombre).includes(normalizeText(term)),
   );
   const options: LocalOption[] = [
-    ...items.map((item) => ({ key: itemKey(item), nombre: item.nombre })),
+    ...items.map((item) => ({
+      key: itemKey(item),
+      nombre: item.nombre,
+      label: itemLabel?.(item),
+    })),
     ...locales,
   ];
   // Lo elegido siempre está entre las opciones, aunque la búsqueda no lo traiga

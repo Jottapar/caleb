@@ -17,7 +17,6 @@ import {
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { useCompany } from "../../company";
-import { useItems } from "../../items/hooks/useItems";
 import { useTaxes } from "../../taxes";
 import { useTechnicalSheets } from "../../technicalSheets";
 import {
@@ -83,7 +82,6 @@ function sortNewestFirst(receipts: Receipt[]) {
 
 export function ReceiptsPage() {
   const receipts = useReceipts();
-  const items = useItems();
   const sheets = useTechnicalSheets();
   // El porcentaje de cada impuesto, para los totales del carrito (historia 4j)
   const taxes = useTaxes();
@@ -113,11 +111,6 @@ export function ReceiptsPage() {
   // El recibo recién creado, mientras se pregunta si imprimirlo (null: no hay pregunta abierta)
   const [printingReceipt, setPrintingReceipt] = useState<Receipt | null>(null);
 
-  // Solo clientes pueden ir en un recibo. Se vende lo que está activo: productos
-  // marcados para venderse y fichas técnicas.
-  const vendibles = (items.data ?? []).filter(
-    (item) => item.se_vende && item.activo,
-  );
   // Una ficha que no se vende solo va dentro de otras: no se ofrece en el recibo (historia 7g)
   const fichasVendibles = (sheets.data ?? []).filter((sheet) => sheet.activo && sheet.se_vende);
 
@@ -192,6 +185,24 @@ export function ReceiptsPage() {
     setIsCreateDialogOpen(false);
     setCartLines([]);
     createReceipt.reset();
+  }
+
+  // Un escaneo suma 1 a la línea de ese producto o ficha, o la crea con 1 (historia 3ab). La suma
+  // vive aquí, con la función que recibe el carrito de ese momento, porque los escaneos llegan
+  // uno tras otro y cada uno tarda lo de una búsqueda: si la cuenta se hiciera en la ventana,
+  // dos escaneos seguidos leerían el mismo carrito viejo y el recibo quedaría con 1 en vez de 2.
+  function handleScanCartLine(linea: Omit<ReceiptCartLine, "cantidad">) {
+    setCartLines((lineas) => {
+      const enCarrito = lineas.find((l) => l.kind === linea.kind && l.id === linea.id);
+      if (!enCarrito) {
+        return [...lineas, { ...linea, cantidad: "1" }];
+      }
+      // Conserva el precio que le hubieran cambiado a la línea
+      return [
+        ...lineas.filter((l) => l !== enCarrito),
+        { ...enCarrito, cantidad: String(Number(enCarrito.cantidad) + 1) },
+      ];
+    });
   }
 
   function handleAddCartLine(linea: ReceiptCartLine) {
@@ -334,7 +345,6 @@ export function ReceiptsPage() {
 
       {isCreateDialogOpen && (
         <CreateReceiptDialog
-          items={vendibles}
           sheets={fichasVendibles}
           taxes={taxes.data ?? []}
           cliente={cliente}
@@ -345,6 +355,7 @@ export function ReceiptsPage() {
           onFechaVencimientoChange={setFechaVencimiento}
           lineas={cartLines}
           onAddLine={handleAddCartLine}
+          onScanLine={handleScanCartLine}
           onPriceChange={handleCartPriceChange}
           onRemoveLine={handleRemoveCartLine}
           onConfirm={handleConfirmCreate}

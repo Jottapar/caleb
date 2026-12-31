@@ -25,10 +25,9 @@ import {
 } from "../../thirdParties";
 import { formatMargin, margin, round2 } from "../margin";
 import type { ReceiptCartLine } from "../types";
-import { ItemCombobox, itemKey, saleUnitLabel } from "../../items";
+import { ItemCombobox, itemKey, saleUnitLabel, useFindItemByCode } from "../../items";
 
 type Props = {
-  items: Item[]; // solo productos activos que se venden
   sheets: TechnicalSheet[]; // solo fichas técnicas activas
   taxes: Tax[]; // para los impuestos del carrito
   cliente: ThirdParty | null; // el cliente elegido; null mientras no se elija
@@ -39,6 +38,8 @@ type Props = {
   onFechaVencimientoChange: (fecha: string) => void;
   lineas: ReceiptCartLine[];
   onAddLine: (linea: ReceiptCartLine) => void;
+  // Un escaneo: suma 1 a la línea o la crea con 1. La suma la hace el carrito (historia 3ab)
+  onScanLine: (linea: Omit<ReceiptCartLine, "cantidad">) => void;
   onPriceChange: (linea: ReceiptCartLine, precio: string) => void;
   onRemoveLine: (linea: ReceiptCartLine) => void;
   onConfirm: () => void;
@@ -63,7 +64,6 @@ function itemOption(item: Item) {
 }
 
 export function CreateReceiptDialog({
-  items,
   sheets,
   taxes,
   cliente,
@@ -74,6 +74,7 @@ export function CreateReceiptDialog({
   onFechaVencimientoChange,
   lineas,
   onAddLine,
+  onScanLine,
   onPriceChange,
   onRemoveLine,
   onConfirm,
@@ -147,19 +148,34 @@ export function CreateReceiptDialog({
   // El código del último intento que no encontró nada ("" = no hay aviso que mostrar).
   const [codigoNoEncontrado, setCodigoNoEncontrado] = useState("");
 
+  // La búsqueda de un código va al backend y puede fallar (red, sesión, servidor)
+  const [errorCodigo, setErrorCodigo] = useState(false);
+  const findByCode = useFindItemByCode("productos");
+
   // El lector escribe el código y da Enter: se agrega de una vez con cantidad 1, sin pulsar
   // Agregar, y el campo queda vacío para el siguiente escaneo.
-  function handleAddByCode() {
+  async function handleAddByCode() {
     // Exacto, sin los espacios de los extremos: al escribirlo a mano es fácil dejar alguno
     const buscado = codigo.trim();
+    // El campo se vacía de una vez, sin esperar la respuesta: el lector ya está mandando el
+    // siguiente código.
+    setCodigo("");
+    setErrorCodigo(false);
+    // Un Enter con el campo vacío no pregunta nada: el backend lo tomaría como «sin filtro» y
+    // devolvería cualquier producto. Tampoco deja un aviso.
+    if (buscado === "") {
+      setCodigoNoEncontrado("");
+      return;
+    }
     // Por su código de Caleb o por el del fabricante (historia 3v); nunca chocan, porque el del
-    // fabricante es solo números. `buscado !== ""`: los productos sin código del fabricante lo
-    // tienen en "", y un Enter con el campo vacío no debe encontrar ninguno.
-    const item = items.find(
-      (producto) =>
-        producto.codigo === buscado ||
-        (buscado !== "" && producto.codigo_fabricante === buscado),
-    );
+    // fabricante es solo números. El backend devuelve solo productos activos que se venden.
+    let item: Item | null;
+    try {
+      item = await findByCode("codigo", buscado);
+    } catch {
+      setErrorCodigo(true);
+      return;
+    }
     const sheet = sheets.find((ficha) => ficha.codigo === buscado);
     // Primero los productos: si un código escrito a mano coincidiera con el F- de una ficha,
     // gana el producto (pendiente en «08. Pendientes»).
@@ -178,23 +194,15 @@ export function CreateReceiptDialog({
           unidad: "",
           precio: sheet.precio_venta,
         };
+    if (item) {
+      // Para el costo y el margen de su línea: ya no hay una lista completa donde buscarlo
+      setKnownItems((conocidos) => [...conocidos.filter((i) => i.id !== item.id), item]);
+    }
     if (encontrado) {
-      // Si ya está en el carrito, su línea suma 1: onAddLine reemplaza la línea, así que se le
-      // pasa la cantidad que tenía más 1 y el precio que tenía, por si se lo cambiaron. Si no
-      // está, entra con 1 y el precio de venta.
-      const enCarrito = lineas.find(
-        (linea) => linea.kind === encontrado.kind && linea.id === encontrado.id,
-      );
-      const cantidad = enCarrito ? Number(enCarrito.cantidad) + 1 : 1;
-      onAddLine({
-        ...encontrado,
-        cantidad: String(cantidad),
-        precio: enCarrito ? enCarrito.precio : encontrado.precio,
-      });
+      onScanLine(encontrado);
     }
     // Cada intento reemplaza el aviso del anterior: solo queda si este tampoco encontró nada
     setCodigoNoEncontrado(encontrado ? "" : buscado);
-    setCodigo("");
   }
 
   function handleAddLine() {
@@ -217,7 +225,7 @@ export function CreateReceiptDialog({
   const cartLines = lineas.map((linea) => {
     const item =
       linea.kind === "item"
-        ? [...knownItems, ...items].find((i) => i.id === linea.id)
+        ? knownItems.find((i) => i.id === linea.id)
         : undefined;
     const sheet =
       linea.kind === "sheet"
@@ -366,7 +374,10 @@ export function CreateReceiptDialog({
                   <Field.Label>Código</Field.Label>
                   <Input
                     value={codigo}
-                    onChange={(event) => setCodigo(event.target.value)}
+                    onChange={(event) => {
+                      setCodigo(event.target.value);
+                      setErrorCodigo(false);
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") {
                         handleAddByCode();
@@ -374,6 +385,12 @@ export function CreateReceiptDialog({
                     }}
                   />
                 </Field.Root>
+
+                {errorCodigo && (
+                  <Text color="fg.error">
+                    No pudimos buscar el código. Intenta de nuevo.
+                  </Text>
+                )}
 
                 {codigoNoEncontrado && (
                   <Text color="fg.muted">

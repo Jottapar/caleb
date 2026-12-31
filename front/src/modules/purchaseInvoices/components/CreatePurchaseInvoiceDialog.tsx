@@ -12,7 +12,13 @@ import {
 import { useRef, useState } from "react";
 
 import { formatCop, sanitizeDecimal } from "../../../shared/lib/formatters";
-import { ItemCombobox, itemKey, purchaseUnitLabel, type Item } from "../../items";
+import {
+  ItemCombobox,
+  itemKey,
+  purchaseUnitLabel,
+  useFindItemByCode,
+  type Item,
+} from "../../items";
 import {
   CreateThirdPartyDialog,
   ThirdPartyCombobox,
@@ -46,7 +52,6 @@ function newKey(id: number) {
 }
 
 type Props = {
-  items: Item[]; // solo productos e insumos activos
   onConfirm: (data: PurchaseInvoiceCreate) => void;
   onClose: () => void;
   isSubmitting: boolean;
@@ -54,7 +59,6 @@ type Props = {
 };
 
 export function CreatePurchaseInvoiceDialog({
-  items,
   onConfirm,
   onClose,
   isSubmitting,
@@ -96,21 +100,19 @@ export function CreatePurchaseInvoiceDialog({
   const cantidadRef = useRef<HTMLInputElement>(null);
   const costoRef = useRef<HTMLInputElement>(null);
   // Los ítems nuevos llevan un id provisional negativo: -1 es el primero de `nuevos`
-  const productos: LineProduct[] = [
-    ...items,
-    ...nuevos.map((nuevo, index) => ({
-      id: -(index + 1),
-      nombre: nuevo.nombre,
-      unidad: nuevo.unidad ?? "und",
-      codigo_fabricante: nuevo.codigo_fabricante ?? "",
-      contenido: nuevo.contenido,
-      presentacion: nuevo.presentacion ?? "",
-    })),
-  ];
+  const productos: LineProduct[] = nuevos.map((nuevo, index) => ({
+    id: -(index + 1),
+    nombre: nuevo.nombre,
+    unidad: nuevo.unidad ?? "und",
+    codigo_fabricante: nuevo.codigo_fabricante ?? "",
+    contenido: nuevo.contenido,
+    presentacion: nuevo.presentacion ?? "",
+  }));
   // Los ítems nuevos como opciones del selector: no están en el backend hasta registrar la compra
-  const newOptions = productos
-    .filter((producto) => producto.id < 0)
-    .map((producto) => ({ key: newKey(producto.id), nombre: producto.nombre }));
+  const newOptions = productos.map((producto) => ({
+    key: newKey(producto.id),
+    nombre: producto.nombre,
+  }));
   const subtotal = lineas.reduce((suma, linea) => suma + lineTotal(linea), 0);
   const total = subtotal + Number(impuestosTotal || 0);
 
@@ -128,14 +130,19 @@ export function CreatePurchaseInvoiceDialog({
     cantidadRef.current?.focus();
   }
 
+  // La búsqueda de un código va al backend y puede fallar (red, sesión, servidor)
+  const [errorCodigo, setErrorCodigo] = useState(false);
+  const findByCode = useFindItemByCode("todos");
+  // Cuál es el último escaneo: si la respuesta de uno anterior llega tarde, se ignora (historia 3ab)
+  const ultimoEscaneo = useRef(0);
+
   // El lector escribe el código y da Enter. Solo busca por el código del fabricante: en la compra
-  // no se busca por el de Caleb (decisión del 2026-12-15). `buscado !== ""`: los productos sin
-  // código del fabricante lo tienen en "", y un Enter con el campo vacío no debe encontrar ninguno.
-  function handleScan() {
+  // no se busca por el de Caleb (decisión del 2026-12-15). Un código vacío no pregunta nada: los
+  // productos sin código del fabricante lo tienen en "", y un Enter con el campo vacío no debe
+  // encontrar ninguno.
+  async function handleScan() {
     const buscado = codigo.trim();
-    const scanned = productos.find(
-      (candidate) => buscado !== "" && candidate.codigo_fabricante === buscado,
-    );
+    const escaneo = ++ultimoEscaneo.current;
     // Cada escaneo empieza de cero: la línea queda vacía (sin la cantidad ni el costo de otro
     // producto, que no se llenan solos) y se cierra la pregunta de un repetido anterior.
     setCodigo("");
@@ -143,6 +150,27 @@ export function CreatePurchaseInvoiceDialog({
     setCantidad("");
     setCostoUnitario("");
     setRepetido(null);
+    setErrorCodigo(false);
+    if (buscado === "") {
+      setCodigoNoEncontrado("");
+      return;
+    }
+    // Los productos del backend (activos, productos e insumos) y, si no, los ítems nuevos de esta
+    // compra, que todavía no existen allá.
+    let scanned: LineProduct | null | undefined;
+    try {
+      scanned = await findByCode("codigo_fabricante", buscado);
+    } catch {
+      if (escaneo === ultimoEscaneo.current) {
+        setErrorCodigo(true);
+      }
+      return;
+    }
+    scanned ??= productos.find((candidate) => candidate.codigo_fabricante === buscado);
+    // Si mientras tanto se escaneó otro código, este ya no cuenta: gana el último
+    if (escaneo !== ultimoEscaneo.current) {
+      return;
+    }
     setCodigoNoEncontrado(scanned ? "" : buscado);
     if (!scanned) {
       return;
@@ -330,7 +358,10 @@ export function CreatePurchaseInvoiceDialog({
                     <Input
                       ref={codigoRef}
                       value={codigo}
-                      onChange={(event) => setCodigo(event.target.value)}
+                      onChange={(event) => {
+                        setCodigo(event.target.value);
+                        setErrorCodigo(false);
+                      }}
                       onKeyDown={(event) => {
                         if (event.key === "Enter") {
                           event.preventDefault();
@@ -442,6 +473,12 @@ export function CreatePurchaseInvoiceDialog({
                     Crear nuevo insumo
                   </Button>
                 </HStack>
+
+                {errorCodigo && (
+                  <Text color="fg.error">
+                    No pudimos buscar el código. Intenta de nuevo.
+                  </Text>
+                )}
 
                 {codigoNoEncontrado && (
                   <Stack role="group" aria-label="Código no encontrado" gap="2">
@@ -565,7 +602,6 @@ export function CreatePurchaseInvoiceDialog({
       {assigningCode && (
         <AssignManufacturerCodeDialog
           codigoFabricante={assigningCode}
-          items={items}
           onAssigned={handleCodeAssigned}
           onClose={() => setAssigningCode("")}
           finalFocusEl={() => cantidadRef.current}

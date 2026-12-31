@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
@@ -16,6 +16,7 @@ import { ReceiptsPage } from "./ReceiptsPage";
 
 const RECEIPTS_URL = "/api/v1/receipts";
 const THIRD_PARTIES_URL = "/api/v1/third-parties";
+const ITEMS_URL = "/api/v1/items";
 const BANKS_URL = "/api/v1/banks";
 const SHEETS_URL = "/api/v1/technical-sheets";
 const TAXES_URL = "/api/v1/taxes";
@@ -136,19 +137,6 @@ function renderPage() {
   renderWithProviders([{ path: "/", element: <ReceiptsPage /> }]);
 }
 
-
-// Antes de escanear, espera a que el catálogo esté cargado: abre la lista de «Producto», espera
-// la opción y la cierra. Hasta la historia 3ab el código se busca en la lista completa, que la
-// pantalla pide al cargar; cuando el selector ya muestra opciones, esa lista también llegó.
-async function waitForCatalog(
-  user: ReturnType<typeof userEvent.setup>,
-  dialog: HTMLElement,
-  nombre: string | RegExp,
-) {
-  await user.click(within(dialog).getByRole("combobox", { name: "Producto" }));
-  await within(screen.getByRole("listbox")).findByRole("option", { name: nombre });
-  await user.keyboard("{Escape}");
-}
 
 it("muestra un mensaje cuando no hay recibos registrados todavía", async () => {
   server.use(http.get(RECEIPTS_URL, () => HttpResponse.json([])));
@@ -824,7 +812,6 @@ it("escanear el código del fabricante de un producto lo agrega al carrito con c
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await waitForCatalog(user, dialog, /Gaseosa/);
   await user.type(within(dialog).getByLabelText("Código"), "7702004003508{Enter}");
 
   const fila = within(dialog).getByRole("cell", { name: "Gaseosa" }).closest("tr");
@@ -840,7 +827,6 @@ it("dar Enter con el campo Código vacío no agrega nada", async () => {
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await waitForCatalog(user, dialog, /Pan/);
   await user.type(within(dialog).getByLabelText("Código"), "{Enter}");
 
   expect(within(dialog).queryByRole("cell", { name: "Pan" })).not.toBeInTheDocument();
@@ -853,7 +839,6 @@ it("el código de una ficha también la agrega al carrito con cantidad 1", async
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await waitForCatalog(user, dialog, "Corte completo (ficha F-0001)");
   await user.type(within(dialog).getByLabelText("Código"), "F-0001{Enter}");
 
   const fila = within(dialog)
@@ -909,7 +894,6 @@ it("el código se busca exacto, sin los espacios de los extremos", async () => {
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await waitForCatalog(user, dialog, "Pan grande");
   await user.type(within(dialog).getByLabelText("Código"), "  P-0001  {Enter}");
 
   expect(within(dialog).getByRole("cell", { name: "Pan" })).toBeInTheDocument();
@@ -953,7 +937,6 @@ it("el código de un producto inactivo, de uno que no se vende o de una ficha qu
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await waitForCatalog(user, dialog, "Pan");
 
   for (const codigo of ["P-0002", "P-0003", "F-0002"]) {
     await user.type(within(dialog).getByLabelText("Código"), `${codigo}{Enter}`);
@@ -1849,7 +1832,6 @@ it("el carrito usa el costo de la ficha con 4 decimales, como lo copia el recibo
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
   const dialog = await screen.findByRole("dialog");
-  await waitForCatalog(user, dialog, "Corte completo (ficha F-0001)");
   await user.type(within(dialog).getByLabelText("Código"), "F-0001{Enter}");
   await changePrice(user, dialog, "Corte completo", "10");
 
@@ -2613,4 +2595,68 @@ it("con más de 10 productos que coinciden avisa que escriba más", async () => 
   expect(
     await screen.findByText("Hay más coincidencias: escribe más para ver otras"),
   ).toBeInTheDocument();
+});
+
+// ---------- el código se busca en el backend (historia 3ab) ----------
+
+it("escanear un código le pide al backend los productos activos que se venden con ese código", async () => {
+  const peticiones = productosBackend([
+    { ...PRODUCTO, nombre: "Gaseosa", codigo_fabricante: "7702004003508" },
+  ]);
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await user.type(within(dialog).getByLabelText("Código"), "7702004003508{Enter}");
+
+  const fila = (await within(dialog).findByRole("cell", { name: "Gaseosa" })).closest("tr");
+  expect(within(fila as HTMLElement).getByRole("cell", { name: "1 und" })).toBeInTheDocument();
+  const delCodigo = peticiones.find((params) => params.has("codigo"));
+  expect(delCodigo?.get("codigo")).toBe("7702004003508");
+  expect(delCodigo?.get("pantalla")).toBe("productos");
+  expect(delCodigo?.get("activo")).toBe("true");
+});
+
+it("escanear dos veces seguidas el mismo producto, aunque el backend tarde, deja una línea con cantidad 2", async () => {
+  // Las dos búsquedas salen antes de que vuelva la primera: ninguna puede leer un carrito viejo
+  server.use(
+    thirdPartiesHandler([CLIENTE]),
+    http.get(ITEMS_URL, async () => {
+      await delay(40);
+      return HttpResponse.json({ items: [PRODUCTO], total: 1 });
+    }),
+    http.get(SHEETS_URL, () => HttpResponse.json([])),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+
+  await waitFor(() => {
+    const fila = within(dialog).getByRole("cell", { name: "Pan" }).closest("tr");
+    expect(within(fila as HTMLElement).getByRole("cell", { name: "2 und" })).toBeInTheDocument();
+  });
+  expect(within(dialog).getAllByRole("cell", { name: "Pan" })).toHaveLength(1);
+});
+
+it("si falla la búsqueda del código, avisa que no se pudo buscar", async () => {
+  productosBackend([PRODUCTO]);
+  server.use(
+    http.get(ITEMS_URL, ({ request }) =>
+      new URL(request.url).searchParams.has("codigo")
+        ? new HttpResponse(null, { status: 500 })
+        : HttpResponse.json({ items: [], total: 0 }),
+    ),
+  );
+  const user = userEvent.setup();
+
+  const dialog = await openCreateDialog(user);
+  await user.type(within(dialog).getByLabelText("Código"), "P-0001{Enter}");
+
+  expect(
+    await within(dialog).findByText("No pudimos buscar el código. Intenta de nuevo."),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByRole("cell", { name: "Pan" })).not.toBeInTheDocument();
 });

@@ -6,14 +6,21 @@ import { normalizeText } from "../lib/normalizeText";
 
 const ITEMS_URL = "/api/v1/items";
 
-type Item = { nombre: string; se_vende: boolean; es_insumo: boolean; activo: boolean };
+type Item = {
+  nombre: string;
+  se_vende: boolean;
+  es_insumo: boolean;
+  activo: boolean;
+  codigo?: string;
+  codigo_fabricante?: string;
+};
 
 // El GET /items simulado.
-// - Con `page` (la tabla de Productos e Insumos, historia 3z) responde como el backend:
-//   { items, total }, solo los de la pantalla pedida, con la búsqueda y el filtro de activo, de
-//   a 10 y en el orden en que vienen.
-// - Sin `page` responde la lista completa, como antes: la siguen pidiendo «Agregar existencias»,
-//   los insumos de la ficha, el recibo y la compra hasta las historias 3aa, 3ab y 3ac.
+// - Con `page` (los selectores y las tablas, historias 3z, 3aa y 3ab) responde como el backend:
+//   { items, total }, solo los de la pantalla pedida, con la búsqueda, el filtro de activo y los
+//   de código, de a 10 y en el orden en que vienen.
+// - Sin `page` responde la lista completa, como antes: solo la pide el aviso de productos
+//   parecidos del formulario (historia 3ac).
 // `items` puede ser una función, para los tests en que la lista cambia (al crear o editar uno).
 // Las listas de los tests suelen ir sin tipo (`unknown[]`): aquí se leen como ítems.
 // `onRequest`, si viene, recibe los parámetros de cada petición, para revisar qué pidió la pantalla.
@@ -32,8 +39,15 @@ export function itemsHandler(
     const pantalla = params.get("pantalla");
     const search = normalizeText(params.get("search") ?? "");
     const activo = params.get("activo");
+    // Los filtros de código (historia 3ab): exactos y sin los espacios de los extremos
+    const codigo = (params.get("codigo") ?? "").trim();
+    const codigoFabricante = (params.get("codigo_fabricante") ?? "").trim();
+    const sinCodigoFabricante = params.get("codigo_fabricante_vacio") === "true";
     const filtrados = lista.filter(
       (item) =>
+        (!codigo || item.codigo === codigo || item.codigo_fabricante === codigo) &&
+        (!codigoFabricante || item.codigo_fabricante === codigoFabricante) &&
+        (!sinCodigoFabricante || (item.codigo_fabricante ?? "") === "") &&
         (pantalla === "todos"
           ? item.se_vende || item.es_insumo
           : pantalla === "insumos"

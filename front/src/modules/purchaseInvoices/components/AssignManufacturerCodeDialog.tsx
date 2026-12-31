@@ -1,22 +1,19 @@
 import {
   Button,
   Dialog,
-  Field,
   HStack,
-  NativeSelect,
   Stack,
   Text,
 } from "@chakra-ui/react";
 import { useState } from "react";
 
 import { backendMessage } from "../../../shared/lib/backendMessage";
-import { useUpdateItem, type Item } from "../../items";
+import { ItemCombobox, itemKey, useUpdateItem, type Item } from "../../items";
 
 const GENERIC_ERROR = "No se pudo asignar el código. Intenta de nuevo.";
 
 type Props = {
   codigoFabricante: string; // el código escaneado que no existía
-  items: Item[]; // solo productos e insumos activos
   onAssigned: (item: Item) => void;
   onClose: () => void;
   // Adónde va el cursor al cerrar: a «Cantidad», para seguir con la línea
@@ -27,24 +24,25 @@ type Props = {
 // momento, en su propia petición: el código es del producto, no de la compra.
 export function AssignManufacturerCodeDialog({
   codigoFabricante,
-  items,
   onAssigned,
   onClose,
   finalFocusEl,
 }: Props) {
   const updateItem = useUpdateItem();
-  const [itemId, setItemId] = useState("");
-  // También los que tienen marcada «No trae código de barras»: asignarles uno quita la casilla
-  const sinCodigo = items.filter((item) => item.codigo_fabricante === "");
+  // El producto elegido; null mientras no se elija
+  const [item, setItem] = useState<Item | null>(null);
 
   const errorMessage = !updateItem.isError
     ? null
     : (backendMessage(updateItem.error) ?? GENERIC_ERROR);
 
   function handleAssign() {
+    if (!item) {
+      return;
+    }
     updateItem.mutate(
       {
-        id: Number(itemId),
+        id: item.id,
         data: {
           codigo_fabricante: codigoFabricante,
           sin_codigo_fabricante: false,
@@ -68,23 +66,23 @@ export function AssignManufacturerCodeDialog({
           </Dialog.Header>
           <Dialog.Body>
             <Stack gap="4">
-              <Field.Root>
-                <Field.Label>Producto sin código</Field.Label>
-                <NativeSelect.Root>
-                  <NativeSelect.Field
-                    value={itemId}
-                    onChange={(event) => setItemId(event.target.value)}
-                  >
-                    <option value="">Elige un producto</option>
-                    {/* Con su código de Caleb, para reconocerlo: «Harina · P0012» */}
-                    {sinCodigo.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.nombre} · {item.codigo}
-                      </option>
-                    ))}
-                  </NativeSelect.Field>
-                </NativeSelect.Root>
-              </Field.Root>
+              {/* Con su código de Caleb, para reconocerlo: «Harina · P0012». Busca en el backend los
+                  productos e insumos activos sin código del fabricante, también los de la casilla
+                  «No trae código de barras»: asignarles uno quita la casilla (historia 3ab). */}
+              <ItemCombobox
+                label="Producto sin código"
+                placeholder="Elige un producto"
+                pantalla="todos"
+                onlyActive
+                withoutManufacturerCode
+                itemLabel={(candidato) => `${candidato.nombre} · ${candidato.codigo}`}
+                selected={
+                  item
+                    ? { key: itemKey(item), nombre: `${item.nombre} · ${item.codigo}` }
+                    : null
+                }
+                onSelectItem={setItem}
+              />
               {errorMessage && <Text color="fg.error">{errorMessage}</Text>}
             </Stack>
           </Dialog.Body>
@@ -95,7 +93,7 @@ export function AssignManufacturerCodeDialog({
               </Button>
               <Button
                 onClick={handleAssign}
-                disabled={!itemId}
+                disabled={!item}
                 loading={updateItem.isPending}
               >
                 Asignar

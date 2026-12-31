@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { server } from "../../../shared/test/server";
@@ -1838,20 +1838,24 @@ async function scanUnknownAndOpenAssign(
   });
 }
 
-it("«Asignar a un producto que ya tengo» ofrece solo los productos e insumos activos sin código del fabricante, con su código de Caleb", async () => {
+it("«Asignar a un producto que ya tengo» busca en el backend los activos sin código del fabricante, con su código de Caleb", async () => {
+  const peticiones: URLSearchParams[] = [];
   const user = userEvent.setup();
   const dialog = await openDialogToAssign(user);
+  server.use(
+    itemsHandler([HARINA, ACEITE, AZUCAR, SAL_INACTIVA], (params) => peticiones.push(params)),
+  );
 
   const asignar = await scanUnknownAndOpenAssign(dialog, user);
+  await user.click(within(asignar).getByRole("combobox", { name: "Producto sin código" }));
+  await within(screen.getByRole("listbox")).findByRole("option", { name: "Harina · P0001" });
 
-  const opciones = within(within(asignar).getByLabelText("Producto sin código"))
-    .getAllByRole("option")
-    .map((option) => option.textContent);
-  expect(opciones).toEqual([
-    "Elige un producto",
-    "Harina · P0001",
-    "Azúcar · P0005",
-  ]);
+  // Sin Aceite (ya tiene código) ni Sal (inactiva), y cada uno con su código de Caleb
+  expect(listedItems()).toEqual(["Harina · P0001", "Azúcar · P0005"]);
+  const delSelector = peticiones.find((params) => params.has("codigo_fabricante_vacio"));
+  expect(delSelector?.get("codigo_fabricante_vacio")).toBe("true");
+  expect(delSelector?.get("pantalla")).toBe("todos");
+  expect(delSelector?.get("activo")).toBe("true");
 });
 
 it("al asignar, guarda el código y quita la casilla en su propia petición; el producto queda elegido en cómo se compra y el cursor en Cantidad", async () => {
@@ -1875,10 +1879,8 @@ it("al asignar, guarda el código y quita la casilla en su propia petición; el 
   );
 
   const asignar = await scanUnknownAndOpenAssign(dialog, user);
-  await user.selectOptions(
-    within(asignar).getByLabelText("Producto sin código"),
-    "Azúcar · P0005",
-  );
+  await user.click(within(asignar).getByRole("combobox", { name: "Producto sin código" }));
+  await clickItemOption(user, "Azúcar · P0005");
   await user.click(within(asignar).getByRole("button", { name: "Asignar" }));
 
   await waitFor(() =>
@@ -1922,10 +1924,8 @@ it("después de asignar, escanear ese código encuentra el producto", async () =
   );
 
   const asignar = await scanUnknownAndOpenAssign(dialog, user);
-  await user.selectOptions(
-    within(asignar).getByLabelText("Producto sin código"),
-    "Azúcar · P0005",
-  );
+  await user.click(within(asignar).getByRole("combobox", { name: "Producto sin código" }));
+  await clickItemOption(user, "Azúcar · P0005");
   await user.click(within(asignar).getByRole("button", { name: "Asignar" }));
   await waitFor(() => expect(listaActualizada).toBe(true));
   // Elige otro a mano y vuelve a escanear el código asignado
@@ -1951,10 +1951,8 @@ it("si el backend rechaza la asignación, muestra el mensaje, la lista sigue abi
   );
 
   const asignar = await scanUnknownAndOpenAssign(dialog, user);
-  await user.selectOptions(
-    within(asignar).getByLabelText("Producto sin código"),
-    "Azúcar · P0005",
-  );
+  await user.click(within(asignar).getByRole("combobox", { name: "Producto sin código" }));
+  await clickItemOption(user, "Azúcar · P0005");
   await user.click(within(asignar).getByRole("button", { name: "Asignar" }));
 
   expect(
@@ -2477,4 +2475,82 @@ it("«Producto o insumo» le pide al backend productos e insumos activos", async
   const delSelector = peticiones.find((params) => params.get("search") === "Harina");
   expect(delSelector?.get("pantalla")).toBe("todos");
   expect(delSelector?.get("activo")).toBe("true");
+});
+
+// ---------- el código se busca en el backend (historia 3ab) ----------
+
+it("escanear le pide al backend productos e insumos activos con ese código del fabricante", async () => {
+  const peticiones: URLSearchParams[] = [];
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+  server.use(
+    itemsHandler([HARINA, ACEITE, VINAGRE_INACTIVO], (params) => peticiones.push(params)),
+  );
+
+  await scan(dialog, user, "7702004003508");
+
+  await waitFor(() =>
+    expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveDisplayValue(
+      "Aceite",
+    ),
+  );
+  const delCodigo = peticiones.find((params) => params.has("codigo_fabricante"));
+  expect(delCodigo?.get("codigo_fabricante")).toBe("7702004003508");
+  expect(delCodigo?.get("pantalla")).toBe("todos");
+  expect(delCodigo?.get("activo")).toBe("true");
+});
+
+it("dos escaneos seguidos, aunque el primero tarde más en responder, dejan elegido el último", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+  const HARINA_CON_CODIGO = { ...HARINA, codigo_fabricante: "123" };
+  // La respuesta del aceite llega después que la de la harina, aunque se escaneó primero. El
+  // segundo código es corto y la respuesta del primero tarda, para que se escriba entero antes: al
+  // elegir un producto el cursor pasa a «Cantidad» y se llevaría los dígitos que faltaran.
+  server.use(
+    http.get(ITEMS_URL, async ({ request }) => {
+      const codigo = new URL(request.url).searchParams.get("codigo_fabricante");
+      if (codigo === "7702004003508") {
+        await delay(400);
+        return HttpResponse.json({ items: [ACEITE], total: 1 });
+      }
+      if (codigo === "123") {
+        return HttpResponse.json({ items: [HARINA_CON_CODIGO], total: 1 });
+      }
+      return HttpResponse.json({ items: [], total: 0 });
+    }),
+  );
+
+  await scan(dialog, user, "7702004003508");
+  await scan(dialog, user, "123");
+  await waitFor(() =>
+    expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveDisplayValue(
+      "Harina",
+    ),
+  );
+  // Ya llegó la del aceite y no cambia nada
+  await delay(500);
+
+  expect(within(dialog).getByRole("combobox", { name: "Producto o insumo" })).toHaveDisplayValue(
+    "Harina",
+  );
+});
+
+it("si falla la búsqueda del código, avisa que no se pudo buscar y no dice que el código no existe", async () => {
+  const user = userEvent.setup();
+  const dialog = await openDialogWithBarcodes(user);
+  server.use(
+    http.get(ITEMS_URL, ({ request }) =>
+      new URL(request.url).searchParams.has("codigo_fabricante")
+        ? new HttpResponse(null, { status: 500 })
+        : HttpResponse.json({ items: [], total: 0 }),
+    ),
+  );
+
+  await scan(dialog, user, "7702004003508");
+
+  expect(
+    await within(dialog).findByText("No pudimos buscar el código. Intenta de nuevo."),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByRole("group", { name: "Código no encontrado" })).not.toBeInTheDocument();
 });

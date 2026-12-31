@@ -16,7 +16,6 @@ import {
 } from "../../../shared/components/DocumentFilters";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
-import { useItems } from "../../items/hooks/useItems";
 import { ThirdPartyCombobox, type ThirdPartyOption } from "../../thirdParties";
 import { CreatePurchaseInvoiceDialog } from "../components/CreatePurchaseInvoiceDialog";
 import { PurchaseInvoiceDetailDialog } from "../components/PurchaseInvoiceDetailDialog";
@@ -76,7 +75,6 @@ function filterPurchaseInvoices(
 
 export function PurchaseInvoicesPage() {
   const purchaseInvoices = usePurchaseInvoices();
-  const items = useItems();
   const createPurchaseInvoice = useCreatePurchaseInvoice();
   const cancelPurchaseInvoice = useCancelPurchaseInvoice();
   const updatePurchaseInvoice = useUpdatePurchaseInvoice();
@@ -160,8 +158,6 @@ export function PurchaseInvoicesPage() {
     setPage(1);
   }
 
-  // Se compran productos e insumos por igual: solo cuenta que estén activos
-  const activeItems = (items.data ?? []).filter((item) => item.activo);
 
   function handleOpen() {
     createPurchaseInvoice.reset();
@@ -420,7 +416,6 @@ export function PurchaseInvoicesPage() {
       )}
       {creating && (
         <CreatePurchaseInvoiceDialog
-          items={activeItems}
           onConfirm={handleConfirm}
           onClose={() => setCreating(false)}
           isSubmitting={createPurchaseInvoice.isPending}
