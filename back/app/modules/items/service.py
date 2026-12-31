@@ -1,6 +1,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import case, func
+from sqlalchemy import case, false, func
+from sqlalchemy.dialects.postgresql import array as pg_array
 from sqlmodel import Session, select
 
 from app.core.codes import next_code
@@ -336,6 +337,25 @@ def list_deleted_items(session: Session, empresa_id: int) -> list[ItemRead]:
 # La pantalla decide que items se listan: Productos los que se venden, Insumos los que son insumo.
 # Un item con las dos marcas sale en las dos (historia 3z). «todos» trae productos e insumos
 # juntos, como los ofrece la compra (historia 3aa): todo item se vende, es insumo o las dos.
+# Las palabras de menos de 3 letras no hacen parecidos a dos productos: «de» o «x» no cuentan
+# (decision del 2026-12-18).
+MIN_SIMILAR_WORD = 3
+
+
+def _shares_a_word(nombre: str):
+    """La condicion «el nombre del item comparte una palabra de 3 letras o mas con `nombre`», sin
+    mayusculas ni tildes: «harina de trigo» encuentra «Harina», y «pan» no encuentra «Empanada»
+    porque se comparan palabras enteras, no pedazos. Si lo escrito no tiene ninguna palabra de
+    3 letras o mas no hay con que comparar: no coincide ninguno (no «todos»)."""
+    palabras = {palabra for palabra in nombre.split() if len(palabra) >= MIN_SIMILAR_WORD}
+    if not palabras:
+        return false()
+    escritas = pg_array([func.lower(func.unaccent(palabra)) for palabra in palabras])
+    del_item = func.regexp_split_to_array(func.lower(func.unaccent(Item.nombre)), r"\s+")
+    # `&&` es «tienen algun elemento en comun» entre dos arreglos de Postgres
+    return del_item.op("&&")(escritas)
+
+
 SCREENS = {
     "productos": Item.se_vende.is_(True),
     "insumos": Item.es_insumo.is_(True),
@@ -353,10 +373,12 @@ def list_items(
     codigo: str,
     codigo_fabricante: str,
     codigo_fabricante_vacio: bool,
+    parecido: str,
 ) -> tuple[list[ItemRead], int]:
     """Una pagina de los items de una pantalla, ordenados por nombre, y cuantos hay en total.
     `search` filtra por parte del nombre y `activo`, si viene, por activos o inactivos; los tres
-    filtros de codigo son para escanear (historia 3ab). El total cuenta solo los que coinciden."""
+    filtros de codigo son para escanear (historia 3ab) y `parecido` para el aviso de nombres
+    parecidos (historia 3ac). El total cuenta solo los que coinciden."""
     if pantalla not in SCREENS:
         raise BusinessError(f"Pantalla invalida: {pantalla}")
     query = active_items().where(Item.empresa_id == empresa_id, SCREENS[pantalla])
@@ -381,6 +403,8 @@ def list_items(
     if codigo_fabricante.strip():
         # Solo el del fabricante: la compra no busca por el de Caleb (decision del 2026-12-15)
         query = query.where(Item.codigo_fabricante == codigo_fabricante.strip())
+    if parecido.strip():
+        query = query.where(_shares_a_word(parecido))
     if codigo_fabricante_vacio:
         # Los de la lista de «Asignar a un producto que ya tengo» (8h): tambien los que tienen
         # marcada la casilla «No trae codigo de barras», porque asignarles uno la quita

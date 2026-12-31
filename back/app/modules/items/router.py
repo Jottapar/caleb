@@ -45,6 +45,8 @@ def list_items(
     codigo: str = "",  # el de Caleb o el del fabricante (recibo)
     codigo_fabricante: str = "",  # solo el del fabricante (compra)
     codigo_fabricante_vacio: bool = False,  # los que no lo tienen (asignar un codigo)
+    # Opcional: el nombre que se escribe al crear, para avisar de los parecidos (historia 3ac)
+    parecido: str = "",
 ):
     items, total = service.list_items(
         session,
@@ -56,6 +58,7 @@ def list_items(
         codigo,
         codigo_fabricante,
         codigo_fabricante_vacio,
+        parecido,
     )
     return Page(items=items, total=total)
 

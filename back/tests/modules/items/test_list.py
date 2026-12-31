@@ -238,3 +238,54 @@ def test_list_filters_items_with_an_empty_manufacturer_code(logged_in_client, se
     # Asignarle uno al de la casilla se la quita: por eso la lista de asignar los ofrece
     assert _list(logged_in_client, "todos", codigo_fabricante_vacio="true") == ["Sin código"]
     assert _list(logged_in_client, "todos") == ["Con código", "Sin código"]
+
+
+# ---------- el aviso de nombres parecidos (historia 3ac) ----------
+
+
+def test_similar_finds_items_sharing_a_word_of_3_letters_or_more(logged_in_client, session):
+    _create_many(
+        logged_in_client,
+        session,
+        ["Harina", "HARINA de maíz", "Leche de soya", "Empanada", "Pan", "Pan integral"],
+    )
+
+    # Una palabra en común, sin mayúsculas ni tildes: "harina" aparece en dos nombres
+    assert _list(logged_in_client, "todos", parecido="harina de trigo") == [
+        "Harina",
+        "HARINA de maíz",
+    ]
+    assert _list(logged_in_client, "todos", parecido="MAIZ") == ["HARINA de maíz"]
+    # "de" tiene menos de 3 letras: no hace parecidos a «Harina de maíz» con «Leche de soya»
+    assert "Leche de soya" not in _list(logged_in_client, "todos", parecido="harina de trigo")
+    # Compara palabras enteras, no pedazos: "pan" no encuentra "Empanada"
+    assert _list(logged_in_client, "todos", parecido="pan") == ["Pan", "Pan integral"]
+
+
+def test_similar_brings_products_and_supplies_active_and_inactive_but_not_deleted(
+    logged_in_client, session
+):
+    _create(logged_in_client, session, "Aceite")  # no se parece: no debe salir
+    _create(logged_in_client, session, "Harina de trigo")  # producto
+    _create(logged_in_client, session, "Harina de maíz", se_vende=False, es_insumo=True)  # insumo
+    inactivo = _create(logged_in_client, session, "Harina integral")
+    logged_in_client.patch(
+        f"{URL}/{inactivo['id']}", json={"activo": False}, headers=_csrf_headers(logged_in_client)
+    )
+    eliminado = _create(logged_in_client, session, "Harina vieja")
+    logged_in_client.delete(f"{URL}/{eliminado['id']}", headers=_csrf_headers(logged_in_client))
+
+    assert _list(logged_in_client, "todos", parecido="harina") == [
+        "Harina de maíz",
+        "Harina de trigo",
+        "Harina integral",
+    ]
+
+
+def test_similar_with_only_short_words_brings_none(logged_in_client, session):
+    _create_many(logged_in_client, session, ["Pan de bono", "X"])
+
+    # Sin ninguna palabra de 3 letras o más no hay con qué comparar: ninguno, no «todos»
+    assert _list(logged_in_client, "todos", parecido="de x") == []
+    # Vacío sí es «sin filtro», como los demás
+    assert _list(logged_in_client, "todos", parecido="") == ["Pan de bono", "X"]
