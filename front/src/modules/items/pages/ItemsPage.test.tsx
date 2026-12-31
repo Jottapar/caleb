@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import {
@@ -2953,7 +2953,8 @@ it("al crear un producto, escribir «harina de trigo» avisa que ya tiene «Hari
   await within(dialog).findByRole("option", { name: "Sin impuesto" });
   await user.type(within(dialog).getByLabelText("Nombre"), "harina de trigo");
 
-  expect(within(dialog).getByText(AVISO_PARECIDO)).toBeInTheDocument();
+  // El aviso sale cuando se deja de escribir (historia 3ac)
+  expect(await within(dialog).findByText(AVISO_PARECIDO)).toBeInTheDocument();
   expect(within(dialog).getByText("Harina · P0012")).toBeInTheDocument();
 
   await user.click(within(dialog).getByRole("button", { name: /guardar/i }));
@@ -2969,7 +2970,7 @@ it("al crear un insumo en Insumos, escribir «harina de trigo» muestra el mismo
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByLabelText("Nombre"), "harina de trigo");
 
-  expect(within(dialog).getByText(AVISO_PARECIDO)).toBeInTheDocument();
+  expect(await within(dialog).findByText(AVISO_PARECIDO)).toBeInTheDocument();
   expect(within(dialog).getByText("Harina · P0012")).toBeInTheDocument();
 });
 
@@ -2985,7 +2986,7 @@ it("con «Harina» inactiva y «Azúcar», escribir «harina» avisa «Harina ·
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByLabelText("Nombre"), "harina");
 
-  expect(within(dialog).getByText("Harina · P0012 (inactivo)")).toBeInTheDocument();
+  expect(await within(dialog).findByText("Harina · P0012 (inactivo)")).toBeInTheDocument();
   expect(within(dialog).queryByText(/Azúcar/)).not.toBeInTheDocument();
 });
 
@@ -2998,11 +2999,13 @@ it("el aviso ignora las tildes: «azucar morena» encuentra «Azúcar»", async 
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByLabelText("Nombre"), "azucar morena");
 
-  expect(within(dialog).getByText("Azúcar · P0020")).toBeInTheDocument();
+  expect(await within(dialog).findByText("Azúcar · P0020")).toBeInTheDocument();
 });
 
 it("una palabra de menos de 3 letras en común no avisa: con «Pan de queso», escribir «Té de limón» no muestra aviso", async () => {
-  mockItems([{ ...HARINA, id: 30, codigo: "P0030", nombre: "Pan de queso" }]);
+  const peticiones = itemsConPeticiones([
+    { ...HARINA, id: 30, codigo: "P0030", nombre: "Pan de queso" },
+  ]);
   const user = userEvent.setup();
 
   renderPage();
@@ -3010,20 +3013,40 @@ it("una palabra de menos de 3 letras en común no avisa: con «Pan de queso», e
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByLabelText("Nombre"), "Té de limón");
 
+  // Se le preguntó al backend (lleva «limón») y no encontró nada en común de 3 letras o más
+  await waitFor(() =>
+    expect(peticiones.some((params) => params.get("parecido") === "Té de limón")).toBe(true),
+  );
   expect(within(dialog).queryByText(AVISO_PARECIDO)).not.toBeInTheDocument();
 });
 
-it("al editar un producto no hay aviso, aunque otro tenga un nombre parecido", async () => {
-  mockItems([HARINA_P0012, HARINA]);
+it("si lo escrito no tiene ninguna palabra de 3 letras o más, ni siquiera le pregunta al backend", async () => {
+  const peticiones = itemsConPeticiones([{ ...HARINA, id: 30, codigo: "P0030", nombre: "Pan" }]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Nombre"), "de x");
+  await delay(500);
+
+  expect(peticiones.some((params) => params.has("parecido"))).toBe(false);
+  expect(within(dialog).queryByText(AVISO_PARECIDO)).not.toBeInTheDocument();
+});
+
+it("al editar un producto no hay aviso, aunque otro tenga un nombre parecido, ni se le pregunta al backend", async () => {
+  const peticiones = itemsConPeticiones([HARINA_P0012, HARINA]);
   const user = userEvent.setup();
 
   renderPage();
   const fila = await screen.findByRole("row", { name: /Harina de trigo/ });
   await user.click(within(fila).getByRole("button", { name: /editar/i }));
   const drawer = await screen.findByRole("dialog");
+  await delay(500);
 
   expect(within(drawer).getByDisplayValue("Harina de trigo")).toBeInTheDocument();
   expect(within(drawer).queryByText(AVISO_PARECIDO)).not.toBeInTheDocument();
+  expect(peticiones.some((params) => params.has("parecido"))).toBe(false);
 });
 
 // ---------- paginación y búsqueda en el backend (historia 3z) ----------
@@ -3045,10 +3068,6 @@ function paginatedItems() {
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
     http.get(ITEMS_URL, ({ request }) => {
       const params = new URL(request.url).searchParams;
-      // Sin página la piden «Agregar existencias» y los insumos de la ficha (hasta la 3aa)
-      if (!params.has("page")) {
-        return HttpResponse.json([...PAGINA_1, ...PAGINA_2]);
-      }
       peticiones.push(params);
       const items = params.get("page") === "2" ? PAGINA_2 : PAGINA_1;
       return HttpResponse.json({ items, total: 12 });
@@ -3120,9 +3139,6 @@ it("si la página de productos llega vacía, muestra la última que existe", asy
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
     http.get(ITEMS_URL, ({ request }) => {
       const params = new URL(request.url).searchParams;
-      if (!params.has("page")) {
-        return HttpResponse.json(PAGINA_1);
-      }
       const page = params.get("page");
       if (eliminado) {
         return HttpResponse.json({ items: page === "1" ? PAGINA_1 : [], total: 10 });
@@ -3253,4 +3269,46 @@ it("sin ningún insumo, el selector de la ficha avisa que hay que marcar «Es in
   expect(
     await screen.findByText(/no tienes productos marcados como insumo/i),
   ).toBeInTheDocument();
+});
+
+// ---------- el aviso de parecidos lo busca el backend (historia 3ac) ----------
+
+it("el aviso le pide al backend los parecidos de productos e insumos, activos e inactivos, al terminar de escribir", async () => {
+  const peticiones = itemsConPeticiones([
+    { ...HARINA_P0012, activo: false },
+    { ...HARINA, id: 20, codigo: "P0020", nombre: "Azúcar" },
+  ]);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Nombre"), "harina");
+
+  expect(await within(dialog).findByText("Harina · P0012 (inactivo)")).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Azúcar/)).not.toBeInTheDocument();
+  const delAviso = peticiones.filter((params) => params.has("parecido"));
+  // Una sola, con lo escrito completo: no una por letra
+  expect(delAviso).toHaveLength(1);
+  expect(delAviso[0].get("parecido")).toBe("harina");
+  expect(delAviso[0].get("pantalla")).toBe("todos");
+  // Inactivos también: el aviso no filtra por activo
+  expect(delAviso[0].has("activo")).toBe(false);
+});
+
+it("con más de 10 parecidos muestra los 10 primeros y cuántos más hay", async () => {
+  const doce = Array.from({ length: 12 }, (_, index) =>
+    producto(index + 1, `Harina ${String(index + 1).padStart(2, "0")}`),
+  );
+  itemsConPeticiones(doce);
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear producto" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Nombre"), "harina");
+
+  expect(await within(dialog).findByText("Harina 10 · P0010")).toBeInTheDocument();
+  expect(within(dialog).queryByText("Harina 11 · P0011")).not.toBeInTheDocument();
+  expect(within(dialog).getByText("y 2 más con un nombre parecido")).toBeInTheDocument();
 });

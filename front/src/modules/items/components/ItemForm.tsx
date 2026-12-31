@@ -3,9 +3,9 @@ import { useId, useState } from "react";
 
 import { ImageField, type PendingImage } from "../../../shared/components/ui/ImageField";
 import { useTaxes } from "../../taxes/hooks/useTaxes";
-import { useItems } from "../hooks/useItems";
+import { useSimilarItems } from "../hooks/useSimilarItems";
 import { sanitizeDecimal } from "../../../shared/lib/formatters";
-import { normalizeText } from "../../../shared/lib/normalizeText";
+import { useDebouncedValue } from "../../../shared/lib/useDebouncedValue";
 import type { Item, ItemCreate, ItemUpdate } from "../types";
 import { ProductImage } from "./ProductImage";
 import {
@@ -30,18 +30,6 @@ function measureLabel(abreviatura: string) {
   }
   const nombre = unitWord(abreviatura);
   return `${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} (${unitSymbol(abreviatura)})`;
-}
-
-// Los ítems con una palabra en común con el nombre que se escribe (historia 8l): «harina de trigo»
-// encuentra «Harina». Así no se crea el mismo producto dos veces. Sin tildes ni mayúsculas, y solo
-// palabras de 3 letras o más: «de» o «x» no hacen parecidos a dos productos.
-function similarItems(nombre: string, items: Item[]) {
-  const palabras = normalizeText(nombre)
-    .split(/\s+/)
-    .filter((palabra) => palabra.length >= 3);
-  return items.filter((item) =>
-    normalizeText(item.nombre).split(/\s+/).some((palabra) => palabras.includes(palabra)),
-  );
 }
 
 // Cómo se compra un producto que ya existe: por empaque, o por su medida
@@ -75,8 +63,6 @@ export function ItemForm({
   errorMessage,
 }: Props) {
   const taxes = useTaxes();
-  // La misma consulta que ya hizo la pantalla (Productos, Insumos o la compra): sale de la caché
-  const items = useItems();
   const [nombre, setNombre] = useState(initialValues?.nombre ?? "");
   const [codigoFabricante, setCodigoFabricante] = useState(
     initialValues?.codigo_fabricante ?? initialCodigoFabricante,
@@ -111,8 +97,15 @@ export function ItemForm({
   // La imagen elegida o quitada todavia no se sube: viaja al pulsar Guardar.
   const [pendingImage, setPendingImage] = useState<PendingImage>(null);
 
-  // Solo al crear: al editar, el producto ya existe y saldría parecido a sí mismo
-  const parecidos = initialValues ? [] : similarItems(nombre, items.data ?? []);
+  // Solo al crear: al editar, el producto ya existe y saldría parecido a sí mismo. Se le pregunta
+  // al backend cuando se deja de escribir, no con cada letra. Si lo escrito no tiene ninguna
+  // palabra de 3 letras o más («de», «x»), no hay con qué comparar y no se pregunta.
+  const nombreEsperado = useDebouncedValue(nombre);
+  const hayPalabra = nombreEsperado.split(/\s+/).some((palabra) => palabra.length >= 3);
+  const similares = useSimilarItems(nombreEsperado, !initialValues && hayPalabra);
+  // Sin consulta (al editar, o sin palabras de 3 letras) no hay aviso, aunque quede una respuesta vieja
+  const parecidos = !initialValues && hayPalabra ? (similares.data?.items ?? []) : [];
+  const masParecidos = !initialValues && hayPalabra ? (similares.data?.total ?? 0) - parecidos.length : 0;
   const impuestoSeleccionado = impuestoId || taxes.data?.[0]?.id.toString() || "";
   // Para que el campo del nombre ofrezca sus sugerencias, aunque haya dos formularios abiertos
   const sugerenciasId = useId();
@@ -187,6 +180,7 @@ export function ItemForm({
                 {`${item.nombre} · ${item.codigo}${item.activo ? "" : " (inactivo)"}`}
               </Text>
             ))}
+            {masParecidos > 0 && <Text>{`y ${masParecidos} más con un nombre parecido`}</Text>}
           </Stack>
         )}
       </Field.Root>

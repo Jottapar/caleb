@@ -1984,7 +1984,7 @@ it("al crear un producto nuevo desde la compra, escribir «Harina de trigo» mue
   const form = await screen.findByRole("dialog", { name: "Crear nuevo producto" });
   await user.type(within(form).getByLabelText("Nombre"), "Harina de trigo");
 
-  expect(within(form).getByText("Ya tienes con un nombre parecido:")).toBeInTheDocument();
+  expect(await within(form).findByText("Ya tienes con un nombre parecido:")).toBeInTheDocument();
   expect(within(form).getByText("Harina · P0012")).toBeInTheDocument();
 });
 

@@ -16,11 +16,9 @@ type Item = {
 };
 
 // El GET /items simulado.
-// - Con `page` (los selectores y las tablas, historias 3z, 3aa y 3ab) responde como el backend:
-//   { items, total }, solo los de la pantalla pedida, con la búsqueda, el filtro de activo y los
-//   de código, de a 10 y en el orden en que vienen.
-// - Sin `page` responde la lista completa, como antes: solo la pide el aviso de productos
-//   parecidos del formulario (historia 3ac).
+// Responde como el backend (historias 3z, 3aa, 3ab y 3ac): { items, total }, solo los de la
+// pantalla pedida, con la búsqueda, el filtro de activo, los de código y el de parecidos, de a 10 y
+// en el orden en que vienen.
 // `items` puede ser una función, para los tests en que la lista cambia (al crear o editar uno).
 // Las listas de los tests suelen ir sin tipo (`unknown[]`): aquí se leen como ítems.
 // `onRequest`, si viene, recibe los parámetros de cada petición, para revisar qué pidió la pantalla.
@@ -32,9 +30,6 @@ export function itemsHandler(
     const lista = (typeof items === "function" ? items() : items) as Item[];
     const params = new URL(request.url).searchParams;
     onRequest?.(params);
-    if (!params.has("page")) {
-      return HttpResponse.json(lista);
-    }
     const page = Number(params.get("page"));
     const pantalla = params.get("pantalla");
     const search = normalizeText(params.get("search") ?? "");
@@ -43,11 +38,21 @@ export function itemsHandler(
     const codigo = (params.get("codigo") ?? "").trim();
     const codigoFabricante = (params.get("codigo_fabricante") ?? "").trim();
     const sinCodigoFabricante = params.get("codigo_fabricante_vacio") === "true";
+    // El aviso de nombres parecidos (historia 3ac): comparten una palabra de 3 letras o más. Si lo
+    // escrito no tiene ninguna, no coincide ninguno (no «todos»).
+    const hayParecido = (params.get("parecido") ?? "").trim() !== "";
+    const palabrasParecido = normalizeText(params.get("parecido") ?? "")
+      .split(/\s+/)
+      .filter((palabra) => palabra.length >= 3);
     const filtrados = lista.filter(
       (item) =>
         (!codigo || item.codigo === codigo || item.codigo_fabricante === codigo) &&
         (!codigoFabricante || item.codigo_fabricante === codigoFabricante) &&
         (!sinCodigoFabricante || (item.codigo_fabricante ?? "") === "") &&
+        (!hayParecido ||
+          normalizeText(item.nombre)
+            .split(/\s+/)
+            .some((palabra) => palabrasParecido.includes(palabra))) &&
         (pantalla === "todos"
           ? item.se_vende || item.es_insumo
           : pantalla === "insumos"
