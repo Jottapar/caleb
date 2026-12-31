@@ -181,3 +181,60 @@ def test_list_screen_todos_brings_products_and_supplies_once(logged_in_client, s
     _create(logged_in_client, session, "Azúcar", es_insumo=True)  # las dos marcas
 
     assert _list(logged_in_client, "todos") == ["Azúcar", "Harina", "Pan"]
+
+
+# ---------- filtrar por código (historia 3ab) ----------
+
+
+def _con_codigo(logged_in_client, session, nombre: str, codigo_fabricante: str) -> dict:
+    return _create(
+        logged_in_client,
+        session,
+        nombre,
+        codigo_fabricante=codigo_fabricante,
+        sin_codigo_fabricante=False,
+    )
+
+
+def test_list_filters_by_exact_code_of_caleb_or_of_the_manufacturer(logged_in_client, session):
+    harina = _con_codigo(logged_in_client, session, "Harina", "7702004003508")
+    _con_codigo(logged_in_client, session, "Aceite", "7702004003515")
+    for i in range(10):  # el décimo primero de Caleb es P0012: no se confunde con P0001
+        _create(logged_in_client, session, f"Relleno {i}")
+
+    por_caleb = _list(logged_in_client, codigo=harina["codigo"])
+    por_fabricante = _list(logged_in_client, codigo="7702004003508")
+    con_espacios = _list(logged_in_client, codigo=f" {harina['codigo']} ")
+    prefijo = _list(logged_in_client, codigo="P000")
+
+    assert por_caleb == ["Harina"]
+    assert por_fabricante == ["Harina"]
+    assert con_espacios == ["Harina"]
+    # Exacto: un pedazo de un código no encuentra nada
+    assert prefijo == []
+
+
+def test_list_with_empty_code_does_not_filter(logged_in_client, session):
+    _create_many(logged_in_client, session, ["Aceite", "Bicarbonato"])
+
+    # Un código vacío no filtra: el front no debe preguntar con el campo vacío
+    assert _list(logged_in_client, codigo="") == ["Aceite", "Bicarbonato"]
+
+
+def test_list_filters_by_manufacturer_code_only_not_by_the_one_of_caleb(logged_in_client, session):
+    harina = _con_codigo(logged_in_client, session, "Harina", "7702004003508")
+
+    assert _list(logged_in_client, codigo_fabricante="7702004003508") == ["Harina"]
+    assert _list(logged_in_client, codigo_fabricante=f" 7702004003508 ") == ["Harina"]
+    # La compra no busca por el código de Caleb (decisión del 2026-12-15)
+    assert _list(logged_in_client, codigo_fabricante=harina["codigo"]) == []
+
+
+def test_list_filters_items_with_an_empty_manufacturer_code(logged_in_client, session):
+    _con_codigo(logged_in_client, session, "Con código", "7702004003508")
+    # Sin código del fabricante solo se crea con la casilla «No trae código de barras» (3w)
+    _create(logged_in_client, session, "Sin código")
+
+    # Asignarle uno al de la casilla se la quita: por eso la lista de asignar los ofrece
+    assert _list(logged_in_client, "todos", codigo_fabricante_vacio="true") == ["Sin código"]
+    assert _list(logged_in_client, "todos") == ["Con código", "Sin código"]

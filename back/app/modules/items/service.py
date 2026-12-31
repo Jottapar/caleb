@@ -350,10 +350,13 @@ def list_items(
     pantalla: str,
     search: str,
     activo: bool | None,
+    codigo: str,
+    codigo_fabricante: str,
+    codigo_fabricante_vacio: bool,
 ) -> tuple[list[ItemRead], int]:
     """Una pagina de los items de una pantalla, ordenados por nombre, y cuantos hay en total.
-    `search` filtra por parte del nombre y `activo`, si viene, por activos o inactivos; el total
-    cuenta solo los que coinciden."""
+    `search` filtra por parte del nombre y `activo`, si viene, por activos o inactivos; los tres
+    filtros de codigo son para escanear (historia 3ab). El total cuenta solo los que coinciden."""
     if pantalla not in SCREENS:
         raise BusinessError(f"Pantalla invalida: {pantalla}")
     query = active_items().where(Item.empresa_id == empresa_id, SCREENS[pantalla])
@@ -366,6 +369,22 @@ def list_items(
         )
     if activo is not None:
         query = query.where(Item.activo == activo)
+    # Los codigos se comparan exactos y sin los espacios de los extremos, como se guardan. Vacio
+    # no filtra: un codigo vacio no identifica a nadie, y el front no debe preguntar con el.
+    if codigo.strip():
+        # El de Caleb o el del fabricante (recibo, historia 3v): nunca chocan, el del fabricante
+        # es solo numeros. Los items sin codigo del fabricante lo tienen en "", pero aqui
+        # `codigo` no esta vacio, asi que "" nunca coincide.
+        query = query.where(
+            (Item.codigo == codigo.strip()) | (Item.codigo_fabricante == codigo.strip())
+        )
+    if codigo_fabricante.strip():
+        # Solo el del fabricante: la compra no busca por el de Caleb (decision del 2026-12-15)
+        query = query.where(Item.codigo_fabricante == codigo_fabricante.strip())
+    if codigo_fabricante_vacio:
+        # Los de la lista de «Asignar a un producto que ya tengo» (8h): tambien los que tienen
+        # marcada la casilla «No trae codigo de barras», porque asignarles uno la quita
+        query = query.where(Item.codigo_fabricante == "")
     total = session.exec(select(func.count()).select_from(query.subquery())).one()
     items = session.exec(
         # El id desempata los nombres repetidos, para que un item no salte de una pagina a otra

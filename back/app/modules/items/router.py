@@ -41,8 +41,22 @@ def list_items(
     search: str = "",
     # Opcional: sin el salen activos e inactivos juntos.
     activo: bool | None = None,
+    # Opcionales, para escanear (historia 3ab): exactos y sin los espacios de los extremos
+    codigo: str = "",  # el de Caleb o el del fabricante (recibo)
+    codigo_fabricante: str = "",  # solo el del fabricante (compra)
+    codigo_fabricante_vacio: bool = False,  # los que no lo tienen (asignar un codigo)
 ):
-    items, total = service.list_items(session, empresa_id, page, pantalla, search, activo)
+    items, total = service.list_items(
+        session,
+        empresa_id,
+        page,
+        pantalla,
+        search,
+        activo,
+        codigo,
+        codigo_fabricante,
+        codigo_fabricante_vacio,
+    )
     return Page(items=items, total=total)
 
 
