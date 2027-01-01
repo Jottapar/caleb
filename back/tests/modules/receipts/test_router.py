@@ -23,6 +23,7 @@ from app.modules.third_parties.schemas import ThirdPartyCreate
 from app.modules.users.models import User
 from tests.modules.receipts.conftest import EMAIL, PASSWORD
 from tests.items_list import all_items
+from tests.sheets_list import all_sheets
 
 URL = "/api/v1/receipts"
 ITEMS_URL = "/api/v1/items"
@@ -1823,7 +1824,7 @@ def test_selling_at_another_price_keeps_the_price_of_the_product_and_the_sheet(
     assert response.status_code == 201
     items = all_items(logged_in_client)
     assert next(i for i in items if i["id"] == item["id"])["precio_venta"] == "5000.00"
-    fichas = logged_in_client.get(SHEETS_URL).json()
+    fichas = all_sheets(logged_in_client)
     assert next(f for f in fichas if f["id"] == ficha["id"])["precio_venta"] == "25000.00"
 
 

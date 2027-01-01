@@ -1,6 +1,6 @@
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import union_all
+from sqlalchemy import func, union_all
 from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import Session, select
 
@@ -14,6 +14,7 @@ from app.core.images import (
 )
 from app.core.logger import logger
 from app.core.mixins import utc_now
+from app.core.pagination import PAGE_SIZE, contains_pattern, offset
 from app.core.storage import Storage
 from app.core.units import convert, same_family
 from app.modules.companies.models import Company
@@ -427,11 +428,30 @@ def create_technical_sheet(
     return _to_read(session, sheet)
 
 
-def list_technical_sheets(session: Session, empresa_id: int) -> list[TechnicalSheetRead]:
+def list_technical_sheets(
+    session: Session, empresa_id: int, page: int, search: str, activo: bool | None
+) -> tuple[list[TechnicalSheetRead], int]:
+    """Una pagina de las fichas de la empresa, ordenadas por nombre, y cuantas hay en total
+    (historia 7k). `search` filtra por parte del nombre y `activo`, si viene, por activas o
+    inactivas; el total cuenta solo las que coinciden."""
+    query = active_sheets().where(TechnicalSheet.empresa_id == empresa_id)
+    if search.strip():
+        # Sin mayusculas ni tildes, como en productos (historia 3z)
+        query = query.where(
+            func.unaccent(TechnicalSheet.nombre).ilike(
+                func.unaccent(contains_pattern(search.strip())), escape="\\"
+            )
+        )
+    if activo is not None:
+        query = query.where(TechnicalSheet.activo == activo)
+    total = session.exec(select(func.count()).select_from(query.subquery())).one()
     sheets = session.exec(
-        active_sheets().where(TechnicalSheet.empresa_id == empresa_id).order_by(TechnicalSheet.id)
+        # El id desempata los nombres repetidos, para que una ficha no salte de una pagina a otra
+        query.order_by(TechnicalSheet.nombre, TechnicalSheet.id)
+        .offset(offset(page))
+        .limit(PAGE_SIZE)
     ).all()
-    return [_to_read(session, sheet) for sheet in sheets]
+    return [_to_read(session, sheet) for sheet in sheets], total
 
 
 def get_by_id(session: Session, sheet_id: int, empresa_id: int) -> TechnicalSheet:

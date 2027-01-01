@@ -6,6 +6,7 @@ from sqlmodel import select
 from app.modules.companies.models import Company
 from app.modules.taxes.models import Tax
 from app.modules.users import service as users_service
+from tests.sheets_list import all_sheets
 
 URL = "/api/v1/technical-sheets"
 
@@ -51,7 +52,7 @@ def _upload(logged_in_client, sheet_id, contenido: bytes, nombre="corte.png", ti
 
 
 def _ficha(logged_in_client, sheet_id) -> dict:
-    return next(f for f in logged_in_client.get(URL).json() if f["id"] == sheet_id)
+    return next(f for f in all_sheets(logged_in_client) if f["id"] == sheet_id)
 
 
 def test_uploaded_sheet_image_can_be_downloaded(logged_in_client, session, storage):

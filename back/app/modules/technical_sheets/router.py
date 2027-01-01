@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Depends, Response, UploadFile, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Response, UploadFile, status
 
 from app.core.database import SessionDep
 from app.core.images import MAX_FILE_SIZE
+from app.core.pagination import MAX_PAGE, Page
 from app.core.security import auth
 from app.core.storage import StorageDep
 from app.modules.auth.dependencies import CurrentCompanyId
@@ -27,9 +30,19 @@ def create_technical_sheet(
     return service.create_technical_sheet(session, empresa_id, data)
 
 
-@router.get("", response_model=list[TechnicalSheetRead])
-def list_technical_sheets(session: SessionDep, empresa_id: CurrentCompanyId):
-    return service.list_technical_sheets(session, empresa_id)
+@router.get("", response_model=Page[TechnicalSheetRead])
+def list_technical_sheets(
+    session: SessionDep,
+    empresa_id: CurrentCompanyId,
+    # Las paginas van de 1 a MAX_PAGE: fuera de eso se rechazan con 422.
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)],
+    # Opcional: sin texto no se filtra por nombre.
+    search: str = "",
+    # Opcional: sin el salen activas e inactivas juntas.
+    activo: bool | None = None,
+):
+    sheets, total = service.list_technical_sheets(session, empresa_id, page, search, activo)
+    return Page(items=sheets, total=total)
 
 
 @router.get("/deleted", response_model=list[TechnicalSheetRead])

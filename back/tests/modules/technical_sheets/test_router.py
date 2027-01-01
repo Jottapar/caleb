@@ -17,6 +17,7 @@ from app.modules.technical_sheets.models import (
 from app.modules.users.models import User
 from tests.modules.technical_sheets.conftest import EMAIL
 from tests.items_list import all_items
+from tests.sheets_list import all_sheets
 
 URL = "/api/v1/technical-sheets"
 
@@ -141,10 +142,10 @@ def test_sheet_cost_follows_the_current_cost_of_supplies_and_services(logged_in_
     corte.costo = Decimal(9000)
     session.add(corte)
     session.flush()
-    response = logged_in_client.get(URL)
+    fichas = all_sheets(logged_in_client)
 
     # 2 x 1500 + 1 x 9000
-    assert response.json()[0]["costo"] == "12000.00"
+    assert fichas[0]["costo"] == "12000.00"
 
 
 def test_create_sheet_accepts_supply_that_is_also_sold(logged_in_client, session):
@@ -348,7 +349,7 @@ def test_update_sheet_rejects_without_any_line_and_keeps_the_old_ones(logged_in_
     response = _put(logged_in_client, session, creada["id"])
 
     assert response.status_code == 422
-    listadas = logged_in_client.get(URL).json()
+    listadas = all_sheets(logged_in_client)
     assert [s["nombre"] for s in listadas[0]["servicios"]] == ["Corte de pelo"]
 
 
@@ -435,7 +436,7 @@ def test_delete_sheet_soft_deletes_it_and_keeps_its_lines(logged_in_client, sess
     )
 
     assert response.status_code == 204
-    assert logged_in_client.get(URL).json() == []
+    assert all_sheets(logged_in_client) == []
     # Borrado logico (historia 7d): la fila sigue, marcada con la fecha y quien la elimino
     fila = session.exec(select(TechnicalSheet).where(TechnicalSheet.id == creada["id"])).one()
     session.refresh(fila)
@@ -954,7 +955,7 @@ def test_parent_cost_follows_the_current_cost_of_a_child_supply(logged_in_client
         json={"costo": "4000"},
         headers=_csrf_headers(logged_in_client),
     )
-    hamburguesa = [f for f in logged_in_client.get(URL).json() if f["nombre"] == "Hamburguesa"][0]
+    hamburguesa = [f for f in all_sheets(logged_in_client) if f["nombre"] == "Hamburguesa"][0]
 
     # 1 x 500 del pan + 0,05 x 4000: la salsa ahora cuesta el doble
     assert hamburguesa["costo"] == "700.00"
@@ -1180,7 +1181,7 @@ def test_delete_parent_sheet_keeps_its_child_lines_and_the_child(logged_in_clien
 
     assert response.status_code == 204
     # La salsa es otra ficha: sigue existiendo
-    assert [f["nombre"] for f in logged_in_client.get(URL).json()] == ["Salsa de la casa"]
+    assert [f["nombre"] for f in all_sheets(logged_in_client)] == ["Salsa de la casa"]
     # La linea de la hamburguesa hacia la salsa se conserva (borrado logico, historia 7d)
     lineas = session.exec(
         select(TechnicalSheetChildLine).where(
@@ -1248,7 +1249,7 @@ def _eliminar_ficha(logged_in_client, sheet_id):
 
 
 def _ficha(logged_in_client, sheet_id) -> dict | None:
-    fichas = logged_in_client.get(URL).json()
+    fichas = all_sheets(logged_in_client)
     return next((f for f in fichas if f["id"] == sheet_id), None)
 
 
