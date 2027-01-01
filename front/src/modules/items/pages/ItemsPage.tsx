@@ -15,7 +15,6 @@ import type { PendingImage } from "../../../shared/components/ui/ImageField";
 import { TablePagination } from "../../../shared/components/ui/TablePagination";
 import { backendMessage } from "../../../shared/lib/backendMessage";
 import { formatStock } from "../../../shared/lib/formatters";
-import { normalizeText } from "../../../shared/lib/normalizeText";
 import { PAGE_SIZE } from "../../../shared/lib/pagination";
 import { useDebouncedValue } from "../../../shared/lib/useDebouncedValue";
 import {
@@ -28,7 +27,7 @@ import {
   useCreateTechnicalSheet,
   useDeleteTechnicalSheet,
   useSetTechnicalSheetActive,
-  useTechnicalSheets,
+  useTechnicalSheetsPage,
   useUpdateTechnicalSheet,
 } from "../../technicalSheets";
 import { AddStockCartDialog } from "../components/AddStockCartDialog";
@@ -80,15 +79,6 @@ function rowName(row: ProductRow) {
   return row.kind === "sheet" ? row.sheet.nombre : row.item.nombre;
 }
 
-// La pestaña de fichas técnicas todavía filtra y pagina en el navegador: la lista de fichas llega
-// completa hasta la historia 7k. Sin mayúsculas ni tildes, como la búsqueda del backend.
-function filterSheets(sheets: TechnicalSheet[], name: string, activos: boolean) {
-  const search = normalizeText(name);
-  return sheets.filter(
-    (sheet) => sheet.activo === activos && normalizeText(sheet.nombre).includes(search),
-  );
-}
-
 // En Productos se elige qué se ve: los productos o las fichas técnicas (historia 3z).
 type Tab = "items" | "sheets";
 
@@ -104,7 +94,6 @@ export function ItemsPage({ kind = "products" }: Props) {
   // Los errores genéricos de guardar y eliminar nombran lo que se estaba guardando o eliminando
   const errorGuardar = `No se pudo guardar el ${noun}. Intenta de nuevo.`;
   const errorEliminar = `No se pudo eliminar el ${noun}. Intenta de nuevo.`;
-  const sheets = useTechnicalSheets();
   const createSheet = useCreateTechnicalSheet();
   const updateSheet = useUpdateTechnicalSheet();
   const setSheetActive = useSetTechnicalSheetActive();
@@ -162,15 +151,16 @@ export function ItemsPage({ kind = "products" }: Props) {
     view === "activos",
   );
 
+  // La pestaña de fichas: lo mismo, con su propio listado (historia 7k). Solo pide mientras esa
+  // pestaña está a la vista.
+  const sheetsPage = useTechnicalSheetsPage(page, search, view === "activos", showingSheets);
+
   // Lo que se muestra: una página de productos o de insumos, o una de fichas
-  const sheetsFiltered = filterSheets(sheets.data ?? [], search, view === "activos");
-  const shown = showingSheets ? sheets : itemsPage;
-  const total = showingSheets ? sheetsFiltered.length : (itemsPage.data?.total ?? 0);
+  const shown = showingSheets ? sheetsPage : itemsPage;
+  const total = shown.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageRows: ProductRow[] = showingSheets
-    ? sheetsFiltered
-        .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-        .map((sheet): ProductRow => ({ kind: "sheet", sheet }))
+    ? (sheetsPage.data?.items ?? []).map((sheet): ProductRow => ({ kind: "sheet", sheet }))
     : (itemsPage.data?.items ?? []).map((item): ProductRow => ({ kind: "item", item }));
 
   // Si al eliminar se vacía la última página, se pasa a la última que existe. Se ajusta durante

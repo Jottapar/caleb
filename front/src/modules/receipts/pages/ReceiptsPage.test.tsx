@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
+import { sheetsHandler } from "../../../shared/test/sheetHelpers";
 import { server } from "../../../shared/test/server";
 import {
   chooseItem,
@@ -18,7 +19,6 @@ const RECEIPTS_URL = "/api/v1/receipts";
 const THIRD_PARTIES_URL = "/api/v1/third-parties";
 const ITEMS_URL = "/api/v1/items";
 const BANKS_URL = "/api/v1/banks";
-const SHEETS_URL = "/api/v1/technical-sheets";
 const TAXES_URL = "/api/v1/taxes";
 const COMPANY_URL = "/api/v1/company";
 
@@ -30,7 +30,7 @@ const IVA_19 = { id: 2, nombre: "IVA 19%", porcentaje: "19.00", activo: true };
 // que tiene prioridad sobre este.
 beforeEach(() => {
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([])),
+    sheetsHandler([]),
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO, IVA_19])),
     // Los datos de la empresa van en el recibo impreso (historia 4f)
     http.get(COMPANY_URL, () => HttpResponse.json(EMPRESA)),
@@ -660,12 +660,10 @@ it("el desplegable ofrece los productos activos que se venden y las fichas activ
         { ...PRODUCTO, id: 2, nombre: "Gel", se_vende: false, es_insumo: true },
         { ...PRODUCTO, id: 3, nombre: "Pan viejo", activo: false },
       ]),
-    http.get(SHEETS_URL, () =>
-      HttpResponse.json([
+    sheetsHandler([
         FICHA,
         { ...FICHA, id: 2, nombre: "Ficha apagada", activo: false },
       ]),
-    ),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -685,16 +683,43 @@ it("el desplegable ofrece los productos activos que se venden y las fichas activ
   expect(opciones).toEqual(["Pan", "Corte completo (ficha F-0001)"]);
 });
 
+it("el desplegable ofrece también las fichas que pasan de la primera página de 10", async () => {
+  // Hasta la historia 7l el recibo elige entre todas las fichas, aunque el backend las mande de a 10
+  const doce = Array.from({ length: 12 }, (_, index) => ({
+    ...FICHA,
+    id: index + 1,
+    codigo: `F-${String(index + 1).padStart(4, "0")}`,
+    nombre: `Ficha ${String(index + 1).padStart(2, "0")}`,
+  }));
+  server.use(
+    thirdPartiesHandler([CLIENTE]),
+    itemsHandler([]),
+    sheetsHandler(doce),
+    http.get(RECEIPTS_URL, () => HttpResponse.json([])),
+    http.get(BANKS_URL, () => HttpResponse.json([])),
+  );
+  const user = userEvent.setup();
+
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Crear Recibo" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(await within(dialog).findByRole("combobox", { name: "Producto" }));
+
+  expect(
+    await within(screen.getByRole("listbox")).findByRole("option", {
+      name: "Ficha 12 (ficha F-0012)",
+    }),
+  ).toBeInTheDocument();
+});
+
 it("el desplegable no ofrece las fichas que no se venden", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
     itemsHandler([PRODUCTO]),
-    http.get(SHEETS_URL, () =>
-      HttpResponse.json([
+    sheetsHandler([
         FICHA,
         { ...FICHA, id: 2, codigo: "F-0002", nombre: "Salsa de la casa", se_vende: false },
       ]),
-    ),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -719,7 +744,7 @@ it("vende una ficha: la agrega al carrito y envía lineas_fichas", async () => {
   server.use(
     thirdPartiesHandler([CLIENTE]),
     itemsHandler([PRODUCTO]),
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
+    sheetsHandler([FICHA]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
     http.post(RECEIPTS_URL, async ({ request }) => {
@@ -760,7 +785,7 @@ it("un producto y una ficha con el mismo id no se confunden en el carrito", asyn
   server.use(
     thirdPartiesHandler([CLIENTE]),
     itemsHandler([PRODUCTO]), // id 1
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA])), // id 1
+    sheetsHandler([FICHA]), // id 1
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -833,7 +858,7 @@ it("dar Enter con el campo Código vacío no agrega nada", async () => {
 });
 
 it("el código de una ficha también la agrega al carrito con cantidad 1", async () => {
-  mockBase([http.get(SHEETS_URL, () => HttpResponse.json([FICHA]))]);
+  mockBase([sheetsHandler([FICHA])]);
   const user = userEvent.setup();
 
   renderPage();
@@ -924,11 +949,9 @@ it("el código de un producto inactivo, de uno que no se vende o de una ficha qu
         { ...PRODUCTO, id: 2, codigo: "P-0002", nombre: "Pan viejo", activo: false },
         { ...PRODUCTO, id: 3, codigo: "P-0003", nombre: "Gel", se_vende: false, es_insumo: true },
       ]),
-    http.get(SHEETS_URL, () =>
-      HttpResponse.json([
+    sheetsHandler([
         { ...FICHA, id: 2, codigo: "F-0002", nombre: "Salsa de la casa", se_vende: false },
       ]),
-    ),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -1589,7 +1612,7 @@ it("muestra el nombre del cliente de un recibo aunque ya no esté en la lista de
 // --- Precio de la línea (historia 4e) ---
 
 it("al agregar un producto o una ficha, su línea muestra el precio de venta en un campo que se puede cambiar", async () => {
-  mockBase([http.get(SHEETS_URL, () => HttpResponse.json([FICHA]))]);
+  mockBase([sheetsHandler([FICHA])]);
   const user = userEvent.setup();
 
   renderPage();
@@ -1615,7 +1638,7 @@ it("al agregar un producto o una ficha, su línea muestra el precio de venta en 
 it("al crear el recibo se envía el precio cambiado de cada línea", async () => {
   let body: Record<string, unknown> = {};
   mockBase([
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
+    sheetsHandler([FICHA]),
     http.post(RECEIPTS_URL, async ({ request }) => {
       body = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json(RECIBO, { status: 201 });
@@ -1754,7 +1777,7 @@ const CAMISA = {
 };
 
 it("cada línea del carrito muestra su costo unitario, su costo total y su margen, y se recalculan al cambiar la cantidad o el precio", async () => {
-  mockBase([http.get(SHEETS_URL, () => HttpResponse.json([FICHA]))]);
+  mockBase([sheetsHandler([FICHA])]);
   const user = userEvent.setup();
   const dialog = await openCreateDialog(user);
 
@@ -1826,7 +1849,7 @@ it("con precio 0 el margen de la línea queda vacío", async () => {
 it("el carrito usa el costo de la ficha con 4 decimales, como lo copia el recibo", async () => {
   // Cuesta $10,0049: redondeado a $10,00 parecería que venderla en $10 no es pérdida
   const ficha = { ...FICHA, costo: "10.00", costo_unidad: "10.0049" };
-  mockBase([http.get(SHEETS_URL, () => HttpResponse.json([ficha]))]);
+  mockBase([sheetsHandler([ficha])]);
   const user = userEvent.setup();
 
   renderPage();
@@ -2542,7 +2565,7 @@ function productosBackend(productos: unknown[], fichas: unknown[] = []) {
   server.use(
     thirdPartiesHandler([CLIENTE]),
     itemsHandler(productos, (params) => peticiones.push(params)),
-    http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
+    sheetsHandler(fichas),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );
@@ -2624,7 +2647,7 @@ it("escanear dos veces seguidas el mismo producto, aunque el backend tarde, deja
       await delay(40);
       return HttpResponse.json({ items: [PRODUCTO], total: 1 });
     }),
-    http.get(SHEETS_URL, () => HttpResponse.json([])),
+    sheetsHandler([]),
     http.get(RECEIPTS_URL, () => HttpResponse.json([])),
     http.get(BANKS_URL, () => HttpResponse.json([])),
   );

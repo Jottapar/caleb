@@ -71,3 +71,10 @@ export type Supply = {
   costo_unidad: string; // el costo de una unidad (costo / contenido), calculado por el backend
   unidad: string; // en la que estan su costo y sus existencias ("kg")
 };
+
+// Una página de GET /technical-sheets (historia 7k): las fichas de esa página y cuántas hay en
+// total con los filtros puestos. → { items: [...10 fichas], total: 23 }
+export type TechnicalSheetPage = {
+  items: TechnicalSheet[];
+  total: number;
+};

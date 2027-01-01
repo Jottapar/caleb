@@ -5,6 +5,7 @@ import { beforeEach, vi } from "vitest";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { chooseItem, itemsHandler } from "../../../shared/test/itemHelpers";
+import { sheetsHandler } from "../../../shared/test/sheetHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -145,7 +146,7 @@ it("al crear una ficha con imagen, la recorta y la sube después de crearla", as
   const pedidos: string[] = [];
   let imagenSubida: string | null = null;
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([])),
+    sheetsHandler([]),
     http.post(SHEETS_URL, () => {
       pedidos.push("crear");
       return HttpResponse.json({ ...FICHA, id: 7 }, { status: 201 });
@@ -173,7 +174,7 @@ it("al crear una ficha con imagen, la recorta y la sube después de crearla", as
 it("si la imagen falla al crear, la ficha queda creada y avisa que se guardó pero la imagen no", async () => {
   let fichas: (typeof FICHA)[] = [];
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
+    sheetsHandler(() => fichas),
     http.post(SHEETS_URL, () => {
       fichas = [FICHA];
       return HttpResponse.json(FICHA, { status: 201 });
@@ -205,7 +206,7 @@ it("si la imagen falla al crear, la ficha queda creada y avisa que se guardó pe
 it("al editar una ficha se puede reemplazar la imagen y se sube al guardar", async () => {
   const pedidos: string[] = [];
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA_CON_IMAGEN])),
+    sheetsHandler([FICHA_CON_IMAGEN]),
     http.put(`${SHEETS_URL}/1`, () => {
       pedidos.push("datos");
       return HttpResponse.json(FICHA_CON_IMAGEN);
@@ -232,7 +233,7 @@ it("al editar una ficha se puede reemplazar la imagen y se sube al guardar", asy
 it("al editar una ficha se puede quitar la imagen y se borra al guardar", async () => {
   const pedidos: string[] = [];
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA_CON_IMAGEN])),
+    sheetsHandler([FICHA_CON_IMAGEN]),
     http.put(`${SHEETS_URL}/1`, () => {
       pedidos.push("datos");
       return HttpResponse.json(FICHA_CON_IMAGEN);
@@ -256,12 +257,10 @@ it("al editar una ficha se puede quitar la imagen y se borra al guardar", async 
 
 it("la tabla muestra la miniatura de la ficha con imagen y nada si no tiene", async () => {
   server.use(
-    http.get(SHEETS_URL, () =>
-      HttpResponse.json([
+    sheetsHandler([
         FICHA_CON_IMAGEN,
         { ...FICHA, id: 2, codigo: "F-0002", nombre: "Barba" },
       ]),
-    ),
   );
 
   renderPage();
@@ -277,7 +276,7 @@ it("la tabla muestra la miniatura de la ficha con imagen y nada si no tiene", as
 it("el aviso de que la imagen de la ficha no se guardó se borra al abrir otra vez Crear ficha técnica", async () => {
   let fichas: (typeof FICHA)[] = [];
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
+    sheetsHandler(() => fichas),
     http.post(SHEETS_URL, () => {
       fichas = [FICHA];
       return HttpResponse.json(FICHA, { status: 201 });

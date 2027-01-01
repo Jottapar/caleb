@@ -10,6 +10,7 @@ import {
   itemsHandler,
   typeInItem,
 } from "../../../shared/test/itemHelpers";
+import { sheetsHandler } from "../../../shared/test/sheetHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -23,7 +24,7 @@ const SHEETS_URL = "/api/v1/technical-sheets";
 // server.use, que tiene prioridad sobre estos.
 beforeEach(() => {
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([])),
+    sheetsHandler([]),
     http.get(SERVICES_URL, () => HttpResponse.json([])),
   );
 });
@@ -716,7 +717,7 @@ it("Productos muestra los ítems que se venden y las fichas, pero no los que sol
         { ...HARINA, id: 2, codigo: "P-2", nombre: "Harina", se_vende: false, es_insumo: true },
         { ...HARINA, id: 3, codigo: "P-3", nombre: "Agua", se_vende: true, es_insumo: true },
       ]),
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
+    sheetsHandler([FICHA]),
   );
 
   renderPage();
@@ -1012,7 +1013,7 @@ it("muestra las fichas técnicas en la tabla de productos con su código F, cost
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
     itemsHandler([HARINA]),
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
+    sheetsHandler([FICHA]),
   );
 
   renderPage();
@@ -1053,7 +1054,7 @@ it("crea un servicio desde la ficha, entra a ella y se guarda la ficha con insum
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
     itemsHandler([SHAMPOO]),
     http.get(SERVICES_URL, () => HttpResponse.json(servicios)),
-    http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
+    sheetsHandler(() => fichas),
     http.post(SERVICES_URL, async ({ request }) => {
       servicioEnviado = (await request.json()) as Record<string, unknown>;
       servicios = [CORTE_SERVICIO];
@@ -1160,7 +1161,7 @@ const FICHA_CON_LINEAS = {
 
 it("el drawer de editar una ficha muestra sus datos y sus líneas, sin el código editable", async () => {
   mockItems([GEL]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA_CON_LINEAS])));
+  server.use(sheetsHandler([FICHA_CON_LINEAS]));
   const user = userEvent.setup();
 
   renderPage();
@@ -1189,7 +1190,7 @@ it("al guardar la edición de una ficha envía la ficha completa y la tabla se a
   let enviado: Record<string, unknown> = {};
   mockItems([GEL]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([ficha])),
+    sheetsHandler(() => [ficha]),
     http.put(`${SHEETS_URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       ficha = { ...ficha, nombre: enviado.nombre as string };
@@ -1227,7 +1228,7 @@ it("al guardar la edición de una ficha envía la ficha completa y la tabla se a
 it("muestra en el drawer de la ficha el error del backend y lo deja abierto", async () => {
   mockItems([GEL]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA_CON_LINEAS])),
+    sheetsHandler([FICHA_CON_LINEAS]),
     http.put(`${SHEETS_URL}/:id`, () =>
       HttpResponse.json(
         { message: "El nombre de la ficha tecnica es obligatorio" },
@@ -1260,7 +1261,7 @@ it("desactiva una ficha tras confirmar y pasa a Inactivos", async () => {
   let enviado: Record<string, unknown> = {};
   mockItems([]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([ficha])),
+    sheetsHandler(() => [ficha]),
     http.patch(`${SHEETS_URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       ficha = { ...ficha, ...enviado } as typeof FICHA;
@@ -1293,7 +1294,7 @@ it("elimina una ficha tras confirmar y desaparece de la tabla", async () => {
   let fichas: unknown[] = [FICHA];
   mockItems([HARINA]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
+    sheetsHandler(() => fichas),
     http.delete(`${SHEETS_URL}/:id`, () => {
       fichas = [];
       return new HttpResponse(null, { status: 204 });
@@ -1327,7 +1328,7 @@ it("elimina una ficha tras confirmar y desaparece de la tabla", async () => {
 
 it("cancelar el diálogo de eliminar una ficha no la elimina", async () => {
   mockItems([]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
+  server.use(sheetsHandler([FICHA]));
   const user = userEvent.setup();
 
   renderPage();
@@ -1805,8 +1806,7 @@ it("el drawer de editar una ficha muestra cada insumo con su unidad y su costo c
   // La harina no viene en GET /items (por ejemplo, la desactivaron): el drawer usa lo que trae la ficha
   mockItems([]);
   server.use(
-    http.get(SHEETS_URL, () =>
-      HttpResponse.json([
+    sheetsHandler([
         {
           ...FICHA,
           nombre: "Pan",
@@ -1823,7 +1823,6 @@ it("el drawer de editar una ficha muestra cada insumo con su unidad y su costo c
           ],
         },
       ]),
-    ),
   );
   const user = userEvent.setup();
 
@@ -1876,9 +1875,7 @@ async function openSheetDrawer(user: ReturnType<typeof userEvent.setup>, nombre:
 it("al agregar una hija, la ficha solo ofrece fichas activas que no llevan hijas, sin la que se está editando", async () => {
   mockItems([GEL]);
   server.use(
-    http.get(SHEETS_URL, () =>
-      HttpResponse.json([SALSA, ADEREZO, SALSA_INACTIVA, HAMBURGUESA]),
-    ),
+    sheetsHandler([SALSA, ADEREZO, SALSA_INACTIVA, HAMBURGUESA]),
   );
   const user = userEvent.setup();
 
@@ -1893,11 +1890,29 @@ it("al agregar una hija, la ficha solo ofrece fichas activas que no llevan hijas
   expect(opciones).toEqual(["Aderezo"]);
 });
 
+it("al agregar una hija, la ficha ofrece también las fichas que pasan de la primera página de 10", async () => {
+  // Hasta la historia 7l el selector elige entre todas las fichas, aunque el backend las mande de a 10
+  mockItems([GEL]);
+  server.use(sheetsHandler(DOCE_FICHAS));
+  const user = userEvent.setup();
+
+  renderPage();
+  await showSheetsTab();
+  const drawer = await openSheetDrawer(user, "Ficha 01");
+  const opciones = within(within(drawer).getByLabelText("Ficha"))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+
+  // Las 11 que no son la que se edita, la 12 incluida
+  expect(opciones).toHaveLength(11);
+  expect(opciones).toContain("Ficha 12");
+});
+
 it("al agregar una ficha hija muestra el costo de su línea y la envía al guardar", async () => {
   let fichaEnviada: Record<string, unknown> = {};
   mockItems([GEL]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([SALSA])),
+    sheetsHandler([SALSA]),
     http.post(SHEETS_URL, async ({ request }) => {
       fichaEnviada = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...FICHA, nombre: "Hamburguesa" }, { status: 201 });
@@ -1935,7 +1950,7 @@ it("al agregar una ficha hija muestra el costo de su línea y la envía al guard
 
 it("agregar de nuevo una hija que ya está en la ficha reemplaza su cantidad", async () => {
   mockItems([GEL]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA])));
+  server.use(sheetsHandler([SALSA]));
   const user = userEvent.setup();
 
   renderPage();
@@ -1952,7 +1967,7 @@ it("agregar de nuevo una hija que ya está en la ficha reemplaza su cantidad", a
 
 it("deja crear una ficha que solo lleva fichas hijas", async () => {
   mockItems([GEL]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA])));
+  server.use(sheetsHandler([SALSA]));
   const user = userEvent.setup();
 
   renderPage();
@@ -1970,7 +1985,7 @@ it("el drawer de editar una ficha muestra sus fichas hijas precargadas", async (
   let enviado: Record<string, unknown> = {};
   mockItems([GEL]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([SALSA, HAMBURGUESA])),
+    sheetsHandler([SALSA, HAMBURGUESA]),
     http.put(`${SHEETS_URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json(HAMBURGUESA);
@@ -2263,7 +2278,7 @@ it("desactivar una ficha que otra lleva muestra el mensaje del backend y deja el
     "No se puede desactivar Salsa de la casa porque la ficha tecnica Hamburguesa la esta utilizando";
   mockItems([]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([SALSA])),
+    sheetsHandler([SALSA]),
     http.patch(`${SHEETS_URL}/:id`, () =>
       HttpResponse.json({ error: "business_error", message: mensaje }, { status: 422 }),
     ),
@@ -2286,7 +2301,7 @@ it("eliminar una ficha que otra lleva muestra el mensaje del backend y deja el d
     "No se puede eliminar Salsa de la casa porque la ficha tecnica Hamburguesa la esta utilizando. Primero quitala de esa ficha";
   mockItems([]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([SALSA])),
+    sheetsHandler([SALSA]),
     http.delete(`${SHEETS_URL}/:id`, () =>
       HttpResponse.json({ error: "business_error", message: mensaje }, { status: 422 }),
     ),
@@ -2315,7 +2330,7 @@ function mockHamburguesaInactiva() {
   let intentos = 0;
   mockItems([]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([ficha])),
+    sheetsHandler(() => [ficha]),
     http.patch(`${SHEETS_URL}/:id`, async ({ request }) => {
       intentos += 1;
       if (intentos === 1) {
@@ -2351,7 +2366,7 @@ it("el aviso de activar se reemplaza al volver a intentarlo", async () => {
   let intentos = 0;
   mockItems([]);
   server.use(
-    http.get(SHEETS_URL, () => HttpResponse.json([{ ...HAMBURGUESA, activo: false }])),
+    sheetsHandler([{ ...HAMBURGUESA, activo: false }]),
     http.patch(`${SHEETS_URL}/:id`, () => {
       intentos += 1;
       return HttpResponse.json(
@@ -2423,9 +2438,7 @@ it("el drawer de editar una ficha precarga Se vende y lo envía al guardar", asy
   let enviado: Record<string, unknown> = {};
   mockItems([GEL]);
   server.use(
-    http.get(SHEETS_URL, () =>
-      HttpResponse.json([{ ...FICHA_CON_LINEAS, se_vende: false }]),
-    ),
+    sheetsHandler([{ ...FICHA_CON_LINEAS, se_vende: false }]),
     http.put(`${SHEETS_URL}/:id`, async ({ request }) => {
       enviado = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json({ ...FICHA_CON_LINEAS, ...enviado });
@@ -2449,7 +2462,7 @@ it("el drawer de editar una ficha precarga Se vende y lo envía al guardar", asy
 
 it("la fila de una ficha que no se vende la marca No se vende junto al nombre", async () => {
   mockItems([]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA_NO_SE_VENDE, FICHA])));
+  server.use(sheetsHandler([SALSA_NO_SE_VENDE, FICHA]));
 
   renderPage();
   await showSheetsTab();
@@ -2464,7 +2477,7 @@ it("la fila de una ficha que no se vende la marca No se vende junto al nombre", 
 
 it("una ficha que se vende ofrece Etiquetas con su nombre, el código de barras de F-0001 y su precio sin unidad, tantas como copias pida", async () => {
   mockItems([]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
+  server.use(sheetsHandler([FICHA]));
   const user = userEvent.setup();
 
   renderPage();
@@ -2490,9 +2503,7 @@ it("una ficha que se vende ofrece Etiquetas con su nombre, el código de barras 
 it("una ficha que no se vende no ofrece Etiquetas", async () => {
   mockItems([]);
   server.use(
-    http.get(SHEETS_URL, () =>
-      HttpResponse.json([{ ...FICHA, id: 2, codigo: "F-0002", nombre: "Salsa de la casa", se_vende: false }]),
-    ),
+    sheetsHandler([{ ...FICHA, id: 2, codigo: "F-0002", nombre: "Salsa de la casa", se_vende: false }]),
   );
 
   renderPage();
@@ -2506,7 +2517,7 @@ it("una ficha que no se vende no ofrece Etiquetas", async () => {
 
 it("el diálogo de eliminar una ficha dice que los recibos viejos la conservan", async () => {
   mockItems([]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
+  server.use(sheetsHandler([FICHA]));
   const user = userEvent.setup();
 
   renderPage();
@@ -2525,7 +2536,7 @@ it("el diálogo de eliminar una ficha dice que los recibos viejos la conservan",
 
 it("con fichas hijas, la casilla Se vende queda marcada y bloqueada, y se libera al quitarlas", async () => {
   mockItems([GEL]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([SALSA])));
+  server.use(sheetsHandler([SALSA]));
   const user = userEvent.setup();
 
   renderPage();
@@ -2717,7 +2728,7 @@ it("un producto sin código del fabricante tiene un solo campo Copias, como ante
 
 it("la etiqueta de una ficha técnica sigue con un solo campo Copias", async () => {
   mockItems([]);
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
+  server.use(sheetsHandler([FICHA]));
   const user = userEvent.setup();
 
   renderPage();
@@ -3185,7 +3196,7 @@ it("no ofrece elegir cuántos ver por página ni «Filtrar por uso»", async () 
 
 it("la pestaña «Fichas técnicas» muestra las fichas y la de productos no las muestra", async () => {
   paginatedItems();
-  server.use(http.get(SHEETS_URL, () => HttpResponse.json([FICHA])));
+  server.use(sheetsHandler([FICHA]));
   const user = userEvent.setup();
 
   renderPage();
@@ -3195,6 +3206,70 @@ it("la pestaña «Fichas técnicas» muestra las fichas y la de productos no las
 
   expect(await screen.findByText("Corte de pelo para hombre")).toBeInTheDocument();
   expect(screen.queryByText("Producto 01")).not.toBeInTheDocument();
+});
+
+// ---------- la pestaña «Fichas técnicas» pagina y busca en el backend (historia 7k) ----------
+
+// Doce fichas: "Ficha 01" ... "Ficha 12". El backend simulado las manda de a 10 y guarda las
+// peticiones, para revisar qué parámetros mandó la pantalla.
+const DOCE_FICHAS = Array.from({ length: 12 }, (_, index) => ({
+  ...FICHA,
+  id: index + 1,
+  codigo: `F${String(index + 1).padStart(4, "0")}`,
+  nombre: `Ficha ${String(index + 1).padStart(2, "0")}`,
+}));
+
+function paginatedSheets(fichas: unknown[] = DOCE_FICHAS) {
+  const peticiones: URLSearchParams[] = [];
+  mockItems([]);
+  server.use(sheetsHandler(fichas, (params) => peticiones.push(params)));
+  return peticiones;
+}
+
+it("la pestaña de fichas muestra la primera página de 10 que manda el backend y el total", async () => {
+  const peticiones = paginatedSheets();
+
+  renderPage();
+  await showSheetsTab();
+
+  expect(await screen.findByText("Ficha 01")).toBeInTheDocument();
+  expect(screen.getByText("Ficha 10")).toBeInTheDocument();
+  expect(screen.queryByText("Ficha 11")).not.toBeInTheDocument();
+  expect(screen.getByText("Mostrando 1–10 de 12")).toBeInTheDocument();
+  expect(peticiones.at(-1)?.get("page")).toBe("1");
+  expect(peticiones.at(-1)?.get("activo")).toBe("true");
+});
+
+it("en la pestaña de fichas, al buscar le pide la búsqueda al backend desde la página 1", async () => {
+  const peticiones = paginatedSheets();
+  const user = userEvent.setup();
+
+  renderPage();
+  await showSheetsTab();
+  await screen.findByText("Ficha 01");
+  await user.click(screen.getByRole("button", { name: "Página 2" }));
+  await screen.findByText("Ficha 11");
+  await user.type(screen.getByLabelText("Buscar producto"), "ficha 1");
+
+  await waitFor(() => expect(peticiones.at(-1)?.get("search")).toBe("ficha 1"));
+  expect(peticiones.at(-1)?.get("page")).toBe("1");
+  // Una sola petición con búsqueda: no una por letra
+  expect(peticiones.filter((params) => params.has("search"))).toHaveLength(1);
+});
+
+it("en la pestaña de fichas, al pasar a Inactivos pide las inactivas desde la página 1", async () => {
+  const peticiones = paginatedSheets();
+  const user = userEvent.setup();
+
+  renderPage();
+  await showSheetsTab();
+  await screen.findByText("Ficha 01");
+  await user.click(screen.getByRole("button", { name: "Página 2" }));
+  await screen.findByText("Ficha 11");
+  await user.click(screen.getByRole("button", { name: "Inactivos" }));
+
+  await waitFor(() => expect(peticiones.at(-1)?.get("activo")).toBe("false"));
+  expect(peticiones.at(-1)?.get("page")).toBe("1");
 });
 
 // ---------- el producto o insumo se busca escribiendo (historia 3aa) ----------

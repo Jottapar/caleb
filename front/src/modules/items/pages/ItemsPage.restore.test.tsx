@@ -5,6 +5,7 @@ import { beforeEach } from "vitest";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { itemsHandler } from "../../../shared/test/itemHelpers";
+import { sheetsHandler } from "../../../shared/test/sheetHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -50,7 +51,7 @@ const AZUCAR_ELIMINADO = {
 beforeEach(() => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get("/api/v1/technical-sheets", () => HttpResponse.json([])),
+    sheetsHandler([]),
     // Las fichas eliminadas también salen en «Restaurar productos» (historia 7j)
     http.get(SHEETS_DELETED_URL, () => HttpResponse.json([])),
     http.get("/api/v1/services", () => HttpResponse.json([])),
@@ -332,7 +333,7 @@ it("«Restaurar productos» también lista las fichas eliminadas, sin existencia
   server.use(
     itemsHandler([HARINA]),
     http.get(DELETED_URL, () => HttpResponse.json([AZUCAR_ELIMINADO])),
-    http.get(SHEETS_URL, () => HttpResponse.json(fichas)),
+    sheetsHandler(() => fichas),
     http.get(SHEETS_DELETED_URL, () => HttpResponse.json(eliminadas)),
     http.post(`${SHEETS_URL}/:id/restore`, ({ params }) => {
       restaurada = String(params.id);

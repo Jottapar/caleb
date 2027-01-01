@@ -5,6 +5,7 @@ import { beforeEach } from "vitest";
 
 import { renderWithProviders } from "../../../shared/test/renderWithProviders";
 import { chooseItem, itemsHandler } from "../../../shared/test/itemHelpers";
+import { sheetsHandler } from "../../../shared/test/sheetHelpers";
 import { server } from "../../../shared/test/server";
 import { ItemsPage } from "./ItemsPage";
 
@@ -49,7 +50,7 @@ const FICHA = {
 beforeEach(() => {
   server.use(
     http.get(TAXES_URL, () => HttpResponse.json([SIN_IMPUESTO])),
-    http.get(SHEETS_URL, () => HttpResponse.json([FICHA])),
+    sheetsHandler([FICHA]),
     http.get("/api/v1/services", () => HttpResponse.json([])),
   );
 });
